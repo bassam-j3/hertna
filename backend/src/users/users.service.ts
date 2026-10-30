@@ -1,46 +1,76 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { Allow, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { UploadService } from '../upload/upload.service';
 import type { StrictUploadedFile } from '../upload/interfaces/uploaded-file.interface';
+import {
+  OWNER_PROFILE_SELECT,
+  ownerProfile,
+} from '../common/projections/user.projections';
 
 export class UpdateProfileDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   name?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   city?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   neighborhood?: string;
+
+  @IsOptional()
+  @IsString()
   avatar?: string;
+
+  @IsOptional()
+  @IsString()
   bio?: string;
-  phone?: string;
-  job?: string;
+
+  // Preserve this field through ValidationPipe only to explicitly reject it,
+  // including null/empty input. There is no generic phone-change capability.
+  @Allow()
+  phone?: unknown;
 }
 
 @Injectable()
 export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly uploadService: UploadService
+    private readonly uploadService: UploadService,
   ) {}
 
   async updateProfile(userId: string, data: UpdateProfileDto) {
-    const { name, city, neighborhood, avatar, bio, phone, job } = data;
-    return this.prisma.user.update({
+    if (data.phone !== undefined) {
+      throw new ForbiddenException('PROFILE_PHONE_CHANGE_UNAVAILABLE');
+    }
+    const { name, city, neighborhood, avatar, bio } = data;
+    const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
-        ...(name && { name }),
-        ...(city && { city }),
-        ...(neighborhood && { neighborhood }),
-        ...(avatar && { avatar }),
-        ...(bio && { bio }),
-        ...(phone && { phone }),
-        ...(job && { job }),
+        ...(typeof name === 'string' && { name }),
+        ...(typeof city === 'string' && { city }),
+        ...(typeof neighborhood === 'string' && { neighborhood }),
+        ...(typeof avatar === 'string' && { avatar }),
+        ...(typeof bio === 'string' && { bio }),
       },
+      select: OWNER_PROFILE_SELECT,
     });
+    return ownerProfile(user);
   }
 
   async updateAvatar(userId: string, avatarUrl: string) {
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       where: { id: userId },
       data: { avatar: avatarUrl },
+      select: OWNER_PROFILE_SELECT,
     });
+    return ownerProfile(user);
   }
 
   async uploadAndUpdateAvatar(userId: string, file: StrictUploadedFile) {

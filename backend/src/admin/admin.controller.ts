@@ -1,102 +1,73 @@
-import { Controller, Get, Patch, Param, UseGuards, Request, ForbiddenException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Patch,
+  Param,
+  UseGuards,
+  Request,
+} from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-
-export interface AuthenticatedUser {
-  id: string;
-  userId: string;
-  email: string;
-  userType: string;
-}
-
-export interface AuthenticatedRequest {
-  user: AuthenticatedUser;
-}
+import type { AuthenticatedRequest } from '../auth/auth-policy';
 
 /**
  * متحكم الإدارة (Admin Controller)
- * 
- * هذا المتحكم محمي بالكامل ويُسمح فقط للجنة الحي (Committee) بالوصول لمساراته.
- * يوفر واجهات برمجية (APIs) لإدارة المستخدمين والتذاكر الفنية.
+ *
+ * Legacy administration is Super Admin-only until canonical committee
+ * assignments exist. The service applies actor and target checks as well.
  */
 @Controller('admin')
+@UseGuards(JwtAuthGuard)
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
-  // التحقق من الصلاحيات (Role-Based Access Control): يتم رفض أي طلب لا يحمل رتبة "لجنة" أو "مشرف"
-  private checkCommittee(req: AuthenticatedRequest) {
-    if (req.user.userType !== 'committee' && req.user.userType !== 'admin') {
-      throw new ForbiddenException('Access denied. Committee members only.');
-    }
-  }
-
   @Get('users')
-  @UseGuards(JwtAuthGuard)
   getAllUsers(@Request() req: AuthenticatedRequest) {
-    this.checkCommittee(req);
-    return this.adminService.getAllUsers();
+    return this.adminService.getAllUsers(req.user);
   }
 
   @Patch('users/:id/warn')
-  @UseGuards(JwtAuthGuard)
   warnUser(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.warnUser(id);
+    return this.adminService.warnUser(req.user, id);
   }
 
   @Patch('users/:id/block')
-  @UseGuards(JwtAuthGuard)
   blockUser(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.blockUser(id);
+    return this.adminService.blockUser(req.user, id);
   }
 
   @Patch('users/:id/activate')
-  @UseGuards(JwtAuthGuard)
   activateUser(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.activateUser(id);
+    return this.adminService.activateUser(req.user, id);
   }
 
   @Patch('users/:id/promote')
-  @UseGuards(JwtAuthGuard)
   promoteUser(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.promoteUser(id);
+    return this.adminService.promoteUser(req.user, id);
   }
 
   @Get('tickets')
-  @UseGuards(JwtAuthGuard)
   getAllTickets(@Request() req: AuthenticatedRequest) {
-    this.checkCommittee(req);
-    return this.adminService.getAllTickets();
+    return this.adminService.getAllTickets(req.user);
   }
 
   @Patch('tickets/:id/resolve')
-  @UseGuards(JwtAuthGuard)
   resolveTicket(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.resolveTicket(id);
+    return this.adminService.resolveTicket(req.user, id);
   }
 
   @Get('initiatives')
-  @UseGuards(JwtAuthGuard)
   getAllInitiatives(@Request() req: AuthenticatedRequest) {
-    this.checkCommittee(req);
-    return this.adminService.getAllInitiatives();
+    return this.adminService.getAllInitiatives(req.user);
   }
 
   @Patch('initiatives/:id/approve')
-  @UseGuards(JwtAuthGuard)
-  approveInitiative(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.approveInitiative(id);
+  approveInitiative(@Request() req: AuthenticatedRequest) {
+    return this.adminService.denyInitiativeCuration(req.user);
   }
 
   @Patch('initiatives/:id/reject')
-  @UseGuards(JwtAuthGuard)
-  rejectInitiative(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
-    this.checkCommittee(req);
-    return this.adminService.rejectInitiative(id);
+  rejectInitiative(@Request() req: AuthenticatedRequest) {
+    return this.adminService.denyInitiativeCuration(req.user);
   }
 }

@@ -1,29 +1,27 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
+import { assertNoPrivateData, requireStatus } from './helpers/privacy.cjs';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+describe('W00 actual AppModule startup (owned DB only)', () => {
+  let owned: OwnedApp;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+  beforeAll(async () => {
+    owned = await createOwnedApp();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  it('has no obsolete root greeting endpoint', async () => {
+    const response = await request(owned.app.getHttpServer()).get('/api');
+    requireStatus(response, 404);
+    assertNoPrivateData(response.body);
   });
 
-  afterEach(async () => {
-    await app.close();
+  it('protects request browsing with the real Passport guard', async () => {
+    const response = await request(owned.app.getHttpServer()).get('/api/posts');
+    requireStatus(response, 401);
+    assertNoPrivateData(response.body);
+  });
+
+  afterAll(async () => {
+    await owned?.close();
   });
 });

@@ -98,11 +98,11 @@ jobs:
           TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
             -H "Content-Type: application/json" \
             -d '{"phone":"0933000000","password":"password123"}' | jq -r '.token')
-          echo "Token: $TOKEN"
           if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
             echo "Login failed"
             exit 1
           fi
+          echo "Authentication smoke check succeeded"
           
           # Test 2: GET /posts requires auth
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/posts)

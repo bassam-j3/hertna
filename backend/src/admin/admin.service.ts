@@ -1,79 +1,108 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
+import type { AuthenticatedActor } from '../auth/auth-policy';
+import { MODERATOR_USER_SELECT } from '../common/projections/user.projections';
+import {
+  MODERATOR_INITIATIVE_SELECT,
+  MODERATOR_TICKET_SELECT,
+} from '../common/projections/moderation.projections';
 
 @Injectable()
 export class AdminService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async getAllUsers() {
+  private requireSuperAdmin(actor: AuthenticatedActor): void {
+    if (actor.status !== 'active' || actor.userType !== 'super_admin') {
+      throw new ForbiddenException('ADMIN_FORBIDDEN');
+    }
+  }
+
+  async getAllUsers(actor: AuthenticatedActor) {
+    this.requireSuperAdmin(actor);
     return this.prisma.user.findMany({
-      select: { id: true, name: true, phone: true, status: true, warnings: true, userType: true }
+      select: MODERATOR_USER_SELECT,
     });
   }
 
-  async warnUser(id: string) {
-    return this.prisma.user.update({
-      where: { id },
-      data: { warnings: { increment: 1 } },
+  private async updateRegularUser(
+    actor: AuthenticatedActor,
+    id: string,
+    data: Prisma.UserUpdateManyMutationInput,
+  ) {
+    this.requireSuperAdmin(actor);
+    if (id === actor.userId) {
+      throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
+    }
+    // Check the target in the write itself, so a concurrent promotion cannot
+    // turn a checked regular user into a privileged sanction target.
+    const [user] = await this.prisma.user.updateManyAndReturn({
+      where: { id, userType: 'user', status: { in: ['active', 'blocked'] } },
+      data,
+      select: MODERATOR_USER_SELECT,
     });
+    if (!user) {
+      // The same denial for unknown, invalid and privileged target IDs.
+      throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
+    }
+    return user;
   }
 
-  async blockUser(id: string) {
-    return this.prisma.user.update({
-      where: { id },
-      data: { status: 'blocked' },
-    });
+  warnUser(actor: AuthenticatedActor, id: string) {
+    return this.updateRegularUser(actor, id, { warnings: { increment: 1 } });
   }
 
-  async activateUser(id: string) {
-    return this.prisma.user.update({
-      where: { id },
-      data: { status: 'active' },
-    });
+  blockUser(actor: AuthenticatedActor, id: string) {
+    return this.updateRegularUser(actor, id, { status: 'blocked' });
   }
 
-  async promoteUser(id: string) {
-    return this.prisma.user.update({
-      where: { id },
-      data: { userType: 'committee' },
-    });
+  activateUser(actor: AuthenticatedActor, id: string) {
+    return this.updateRegularUser(actor, id, { status: 'active' });
   }
 
-  async getAllTickets() {
+  promoteUser(actor: AuthenticatedActor, id: string) {
+    // This legacy command has exactly one approved destination role. It never
+    // consumes a caller-supplied role or grants Super Admin.
+    return this.updateRegularUser(actor, id, { userType: 'committee' });
+  }
+
+  async getAllTickets(actor: AuthenticatedActor) {
+    this.requireSuperAdmin(actor);
     return this.prisma.supportTicket.findMany({
-      include: { user: { select: { name: true } } },
-      orderBy: { createdAt: 'desc' }
+      select: MODERATOR_TICKET_SELECT,
+      orderBy: { createdAt: 'desc' },
     });
   }
 
-  async resolveTicket(id: string) {
-    return this.prisma.supportTicket.update({
+  async resolveTicket(actor: AuthenticatedActor, id: string) {
+    this.requireSuperAdmin(actor);
+    const [ticket] = await this.prisma.supportTicket.updateManyAndReturn({
       where: { id },
       data: { status: 'resolved' },
+      select: MODERATOR_TICKET_SELECT,
     });
+    if (!ticket) throw new NotFoundException('ADMIN_RESOURCE_UNAVAILABLE');
+    return ticket;
   }
 
-  async getAllInitiatives() {
-    return this.prisma.communityInitiative.findMany({
-      include: {
-        organizer: { select: { id: true, name: true, phone: true, avatar: true } },
-        _count: { select: { participants: true } }
-      },
-      orderBy: { createdAt: 'desc' }
+  async getAllInitiatives(actor: AuthenticatedActor) {
+    this.requireSuperAdmin(actor);
+    const initiatives = await this.prisma.communityInitiative.findMany({
+      select: MODERATOR_INITIATIVE_SELECT,
+      orderBy: { createdAt: 'desc' },
     });
+    return initiatives.map((initiative) => ({
+      ...initiative,
+      publication: 'quarantined' as const,
+    }));
   }
 
-  async approveInitiative(id: string) {
-    return this.prisma.communityInitiative.update({
-      where: { id },
-      data: { status: 'ACTIVE' },
-    });
-  }
-
-  async rejectInitiative(id: string) {
-    return this.prisma.communityInitiative.update({
-      where: { id },
-      data: { status: 'COMPLETED' },
-    });
+  denyInitiativeCuration(actor: AuthenticatedActor): never {
+    this.requireSuperAdmin(actor);
+    throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
   }
 }

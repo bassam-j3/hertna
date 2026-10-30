@@ -1,4 +1,10 @@
-import { IsString, IsNotEmpty, IsDateString, IsOptional, IsEnum } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsDateString,
+  IsOptional,
+  IsEnum,
+} from 'class-validator';
 import { SwapActionType } from '@prisma/client';
 
 export class CreateSwapDto {
@@ -6,11 +12,7 @@ export class CreateSwapDto {
   @IsOptional()
   postId?: string;
 
-
-
-  @IsString()
-  @IsNotEmpty()
-  title: string;
+  // Exchange title is derived from the linked visible request, never helper text.
 
   @IsDateString()
   @IsNotEmpty()

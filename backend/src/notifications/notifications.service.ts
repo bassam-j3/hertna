@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { OWNER_NOTIFICATION_SELECT } from '../common/projections/resource.projections';
 
 @Injectable()
 export class NotificationsService {
@@ -12,6 +13,7 @@ export class NotificationsService {
         ...createNotificationDto,
         userId,
       },
+      select: OWNER_NOTIFICATION_SELECT,
     });
   }
 
@@ -19,6 +21,7 @@ export class NotificationsService {
     return this.prisma.notification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      select: OWNER_NOTIFICATION_SELECT,
     });
   }
 

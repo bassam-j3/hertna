@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { OWNER_TICKET_SELECT } from '../common/projections/resource.projections';
 
 @Injectable()
 export class TicketsService {
@@ -12,6 +13,7 @@ export class TicketsService {
         type: data.type,
         message: data.message,
       },
+      select: OWNER_TICKET_SELECT,
     });
   }
 }

@@ -20,7 +20,14 @@ export class LocalStorageService implements StorageService, OnModuleInit {
     }
   }
 
-  async upload(fileBuffer: Buffer, bucket: string, destinationKey: string, mimetype: string): Promise<string> {
+  async upload(
+    fileBuffer: Buffer,
+    bucket: string,
+    destinationKey: string,
+    mimetype: string,
+  ): Promise<string> {
+    // The local filesystem write has no content-type API.
+    void mimetype;
     const resolvedBase = path.resolve(this.uploadDir);
     const filePath = path.resolve(this.uploadDir, bucket, destinationKey);
 
@@ -35,9 +42,8 @@ export class LocalStorageService implements StorageService, OnModuleInit {
       // Return a URL path that includes the bucket and destinationKey
       // Ensure we format it correctly for URLs
       return `/uploads/${bucket}/${destinationKey.replace(/\\/g, '/')}`;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`Failed to save file locally: ${message}`);
+    } catch {
+      this.logger.error('LOCAL_STORAGE_WRITE_FAILED');
       throw new Error('Failed to save file locally');
     }
   }

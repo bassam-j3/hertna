@@ -17,7 +17,11 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "node test/run-owned.cjs e2e",
+    "test:owned-guards": "node --test test/owned-db/*.test.cjs",
+    "test:pilot:diagnose": "node test/run-owned.cjs diagnose",
+    "test:pilot:smoke": "node test/run-owned.cjs smoke",
+    "test:pilot:browser": "node test/run-owned.cjs browser"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

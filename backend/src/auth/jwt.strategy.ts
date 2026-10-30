@@ -2,44 +2,54 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
-
-export interface JwtPayload {
-  sub: string;
-  phone?: string;
-  email?: string;
-  iat?: number;
-  exp?: number;
-}
+import { ConfigService } from '@nestjs/config';
+import {
+  isApprovedUserType,
+  requireJwtSecret,
+  type AuthenticatedActor,
+} from './auth-policy';
+import { CURRENT_ACTOR_SELECT } from '../common/projections/user.projections';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'fallback_secret_haretna_key',
+      secretOrKey: requireJwtSecret(config.get<unknown>('JWT_SECRET')),
     });
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(payload: unknown): Promise<AuthenticatedActor> {
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !('sub' in payload) ||
+      typeof payload.sub !== 'string' ||
+      payload.sub.trim().length === 0
+    ) {
+      throw new UnauthorizedException('AUTH_INVALID_TOKEN');
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        email: true,
-        avatar: true,
-        city: true,
-        neighborhood: true,
-        userType: true,
-        trustPoints: true,
-        status: true,
-      },
+      select: CURRENT_ACTOR_SELECT,
     });
-    if (!user) {
-      throw new UnauthorizedException('User not found');
+    if (
+      !user ||
+      user.status !== 'active' ||
+      !isApprovedUserType(user.userType)
+    ) {
+      throw new UnauthorizedException('AUTH_ACCOUNT_UNAVAILABLE');
     }
-    return { ...user, userId: user.id };
+    return {
+      id: user.id,
+      userId: user.id,
+      userType: user.userType,
+      status: 'active',
+    };
   }
 }

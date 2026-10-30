@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CreateAlertDto } from './dto/create-alert.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { OWNER_ALERT_SELECT } from '../common/projections/resource.projections';
 
 @Injectable()
 export class AlertsService {
@@ -12,6 +13,7 @@ export class AlertsService {
         ...createAlertDto,
         userId,
       },
+      select: OWNER_ALERT_SELECT,
     });
   }
 
@@ -19,6 +21,7 @@ export class AlertsService {
     return this.prisma.itemAlert.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      select: OWNER_ALERT_SELECT,
     });
   }
 
