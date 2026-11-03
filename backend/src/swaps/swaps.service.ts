@@ -10,6 +10,11 @@ import {
   PARTICIPANT_SWAP_SELECT,
   participantSwap,
 } from '../common/projections/resource.projections';
+import {
+  swapHelperWhere,
+  swapParticipantData,
+  swapRequesterWhere,
+} from './requester-helper.adapter';
 
 @Injectable()
 /**
@@ -42,8 +47,10 @@ export class SwapsService {
         dueDate: new Date(createSwapDto.dueDate),
         status: SwapStatus.PENDING,
         postId: post.id,
-        borrowerId: post.userId, // The person who requested the item
-        lenderId: currentUserId, // The person who is offering to help
+        ...swapParticipantData({
+          requesterId: post.userId,
+          helperId: currentUserId,
+        }),
       },
       select: PARTICIPANT_SWAP_SELECT,
     });
@@ -51,18 +58,18 @@ export class SwapsService {
   }
 
   async findMySwaps(userId: string) {
-    const asBorrower = await this.prisma.swapItem.findMany({
+    const asRequester = await this.prisma.swapItem.findMany({
       where: {
-        borrowerId: userId,
+        ...swapRequesterWhere(userId),
         post: { isAnonymous: false, type: PostType.REQUEST },
       },
       select: PARTICIPANT_SWAP_SELECT,
       orderBy: { createdAt: 'desc' },
     });
 
-    const asLender = await this.prisma.swapItem.findMany({
+    const asHelper = await this.prisma.swapItem.findMany({
       where: {
-        lenderId: userId,
+        ...swapHelperWhere(userId),
         post: { isAnonymous: false, type: PostType.REQUEST },
       },
       select: PARTICIPANT_SWAP_SELECT,
@@ -70,8 +77,8 @@ export class SwapsService {
     });
 
     return {
-      asBorrower: asBorrower.map((swap) => participantSwap(swap, 'requester')),
-      asLender: asLender.map((swap) => participantSwap(swap, 'helper')),
+      asBorrower: asRequester.map((swap) => participantSwap(swap, 'requester')),
+      asLender: asHelper.map((swap) => participantSwap(swap, 'helper')),
     };
   }
 

@@ -128,3 +128,44 @@ signing secret, fixture payloads, and raw child output are not retained.
 
 See [W00_W01_HANDOFF.md](W00_W01_HANDOFF.md) for executed results, exact candidate
 inventory/diff, cleanup evidence, implementation provenance, and pending gates.
+
+## W02 schema verification
+
+Run serially from `backend/`:
+
+```powershell
+node test/run-owned.cjs w02-check --label w02-schema
+node test/run-owned.cjs w02-verify --preflight --label w02-sql-trial
+node test/run-owned.cjs w02-verify --label w02-full
+npm run test:owned-guards
+npm run test:e2e -- --label w02-http --runInBand
+```
+
+`w02-check` validates and generates the client in a proven disposable context.
+`--preflight` is explicitly rollback-only; it cannot satisfy deployment gates.
+Full `w02-verify` actually deploys the migrations, verifies checksums, reruns deploy
+idempotently, checks Prisma drift, then tests dirty synthetic legacy upgrade and
+whole-graph read-only inventory/dry-run repeatability. It restores a real in-memory
+custom-format `pg_dump` into a separately owned PostgreSQL container, verifies all
+original-column fingerprints, reapplies forward migrations and repeats SQL and
+quarantine contracts. The backup is never written to an artifact; only its digest
+and byte count are retained. Every owned container has separate cleanup evidence.
+
+The synthetic legacy fixture deliberately drops three historical FKs only inside
+its original-only disposable database so real orphan anomalies can be preserved
+and tested. No application seed, live mapping, or unguarded URL is used. Historical
+migration files are never modified. `w02-results.json` records actual exits and
+checks; any missing check or cleanup failure makes the run fail.
+
+Generation is `w02-generate --name w02_<suffix> --label <label>` (the runner generates
+one UTC migration identifier). It uses locked Prisma 7 forward diff from the
+deployed owned database to the schema, with an exclusive output file and no
+shadow/live URL. Generated SQL still requires schema-owner review, SQL-only
+constraints, actual deployment/testing, and independent exact-diff approval.
+Do not rerun generation to overwrite an existing applied migration.
+
+After an applied W02 migration needs a correction, add a later forward migration.
+Both preflight and full verification discover the complete ordered W02 chain;
+actual deployment checks every migration's recorded checksum against its file.
+An independent review of an earlier frozen candidate does not approve correction
+bytes: rerun affected checks, freeze the new diff, and obtain a fresh Judge verdict.

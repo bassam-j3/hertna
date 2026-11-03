@@ -53,6 +53,10 @@ function runnerSeams({ failures = 1, evidenceFailureAt, failAt, runtimeMarker, p
         ...guard,
         assertOwnedDatabase: (env) => guard.assertOwnedDatabase(env, exampleInspection),
       };
+      if (name === './owned-db/migration-guard.cjs') {
+        const migration = realRequire(name);
+        return { ...migration, assertOwnedMigrationTargets: (env) => migration.assertOwnedMigrationTargets(env, exampleInspection), assertOwnedMigrationTarget: (env) => migration.assertOwnedMigrationTarget(env, exampleInspection) };
+      }
       if (name === './owned-db/docker.cjs') return { makeDocker: async () => docker };
       if (name === 'node:fs/promises') return {
         async mkdir() {},
@@ -206,6 +210,46 @@ test('already completed command is observed without trying to terminate its PID'
   });
   assert.ok(!seams.events.includes('terminate'));
   assert.equal(seams.events.at(-1), 'remove');
+});
+
+test('create-only command seam refuses missing shadow proof before spawning a Prisma child', async () => {
+  const seams = runnerSeams();
+  const outcome = seams.runCommand([], seams.env, () => {}, { requiresShadow: true });
+  // Observe/close an incorrectly launched child on the baseline, not a hang.
+  if (seams.launches.length) seams.close(0);
+  await assert.rejects(outcome, { code: 'W02_MISSING_SHADOW_PROOF' });
+  assert.equal(seams.launches.length, 0);
+});
+
+test('create-only command seam refuses changed shadow URL before spawning a Prisma child', async () => {
+  const seams = runnerSeams();
+  const nonce = 'c'.repeat(32);
+  const shadow = { ...exampleProof(), nonce, containerId: 'd'.repeat(64), containerName: `haretna-w00-${nonce}`, database: `haretna_w00_${nonce}`, username: `haretna_w00_${nonce}`, password: 'y'.repeat(43), port: 49153 };
+  const env = { ...seams.env, HARETNA_W02_SHADOW_PROOF: JSON.stringify(shadow), HARETNA_W02_SHADOW_URL: 'unowned' };
+  const outcome = seams.runCommand([], env, () => {}, { requiresShadow: true });
+  if (seams.launches.length) seams.close(0);
+  await assert.rejects(outcome, { code: 'W02_SHADOW_URL_MISMATCH' });
+  assert.equal(seams.launches.length, 0);
+});
+
+test('forward diff command seam refuses reverse direction before spawning a Prisma child', async () => {
+  const seams = runnerSeams();
+  const settings = { schema: 'schema.prisma', config: 'owned.config.ts', outputRoot: path.resolve(__dirname, '../.artifacts') };
+  const args = ['prisma.js', 'migrate', 'diff', '--from-schema', settings.schema, '--to-config-datasource', '--script'];
+  const outcome = seams.runCommand(args, seams.env, () => {}, { forwardDiff: settings });
+  if (seams.launches.length) seams.close(0);
+  await assert.rejects(outcome, { code: 'W02_DIFF_DIRECTION_OR_CONFIG_REFUSED' });
+  assert.equal(seams.launches.length, 0);
+});
+
+test('forward diff command seam refuses an unowned datasource before spawning a Prisma child', async () => {
+  const seams = runnerSeams();
+  const settings = { schema: 'schema.prisma', config: 'owned.config.ts', outputRoot: path.resolve(__dirname, '../.artifacts') };
+  const args = ['prisma.js', 'migrate', 'diff', '--from-config-datasource', '--to-schema', settings.schema, '--script', '--output', path.join(settings.outputRoot, 'generated.sql'), '--config', settings.config];
+  const outcome = seams.runCommand(args, { ...seams.env, DATABASE_URL: 'unowned' }, () => {}, { forwardDiff: settings });
+  if (seams.launches.length) seams.close(0);
+  await assert.rejects(outcome, { code: 'W00_URL_MISMATCH' });
+  assert.equal(seams.launches.length, 0);
 });
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));

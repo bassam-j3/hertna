@@ -23,6 +23,7 @@ enum InitiativeStatus {
   UPCOMING
   ACTIVE
   COMPLETED
+  CANCELLED
 }
 
 enum SwapActionType {
@@ -45,40 +46,576 @@ enum NotificationType {
   URGENT
 }
 
-model User {
-  id               String                  @id @default(uuid())
-  email            String?                 @unique
-  passwordHash     String
-  name             String
-  avatar           String?
-  neighborhood     String                  @default("حي الروضة")
-  city             String                  @default("دمشق")
-  phone            String?                 @unique
-  bio              String?
-  lat              Float?
-  lng              Float?
-  isVerified       Boolean                 @default(true)
-  joinedDate       DateTime                @default(now())
-  trustPoints      Int                     @default(120)
-  helpsGiven       Int                     @default(14)
-  status           String                  @default("active")
-  warnings         Int                     @default(0)
-  userType         String                  @default("user")
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+// QUARANTINED includes unreviewed historical and pre-cutover writes. It is never
+// admission, matching, disclosure or reputation eligibility. SQL enforces the
+// complete PILOT row contract; a caller cannot opt out while remaining eligible.
+enum RecordContract {
+  QUARANTINED
+  PILOT
+}
 
-  posts            Post[]
-  asBorrowerSwaps  SwapItem[]              @relation("BorrowerSwaps")
-  asLenderSwaps    SwapItem[]              @relation("LenderSwaps")
-  organizedInits   CommunityInitiative[]   @relation("OrganizedInitiatives")
-  joinedInits      InitiativeParticipant[]
-  givenRatings     Rating[]                @relation("GivenRatings")
-  receivedRatings  Rating[]                @relation("ReceivedRatings")
-  notifications    Notification[]
-  itemAlerts       ItemAlert[]
-  favorites        Favorite[]
-  tickets          SupportTicket[]         @relation("UserTickets")
+enum AccountRole {
+  user
+  committee
+  super_admin
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+  SUSPENDED
+  ARCHIVED
+}
+
+enum AdmissionStatus {
+  UNADMITTED
+  INVITED
+  ADMITTED
+  REVOKED
+}
+
+enum CredentialPurpose {
+  ADMISSION
+  RECOVERY
+  PHONE_CHANGE_NEW
+  PHONE_CHANGE_EXISTING
+}
+
+enum VerificationOutcome {
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum RecoveryMode {
+  REGISTERED_PHONE
+  LOST_PHONE
+  PHONE_CHANGE
+}
+
+enum RecoveryStatus {
+  OPEN
+  VERIFIED
+  AUTHORIZED
+  CONSUMED
+  REVOKED
+  EXPIRED
+}
+
+enum SessionTransport {
+  WEB_COOKIE
+  MOBILE_BEARER
+}
+
+enum ClientClass {
+  WEB
+  MOBILE
+}
+
+enum RequestAvailability {
+  OPEN
+  MATCHED
+  CLOSED_UNFULFILLED
+  FULFILLED
+  ARCHIVED
+}
+
+enum AssistanceKind {
+  LOAN
+  DONATION
+  SERVICE
+}
+
+enum StatementSource {
+  SELF
+  SUPERVISED
+}
+
+enum ConfirmationPhase {
+  HANDOVER
+  FULFILLMENT
+}
+
+enum ObligationStatus {
+  OPEN
+  SATISFIED
+}
+
+enum DisclosureScope {
+  IDENTITY
+  PHONE
+  MEETING_POINT
+}
+
+enum CasePhase {
+  OPEN
+  UNDER_REVIEW
+  DECISION_PROVISIONAL
+  APPEAL_REVIEW
+  CLOSED
+}
+
+enum CasePurpose {
+  ADJUDICATION
+  SUPERVISED_STATEMENT
+  EVIDENCE_REVIEW
+  APPEAL_REVIEW
+  RETURN_HANDLING
+}
+
+enum CaseVisibility {
+  SHARED
+  REDACTED
+  RESTRICTED
+}
+
+enum CaseOutcome {
+  RESUME
+  SETTLEMENT
+  ESCALATE
+  CLOSE_UNFULFILLED
+}
+
+enum NoticeTransport {
+  APP
+  SUPERVISED
+}
+
+enum StorageProvider {
+  SUPABASE
+  LOCAL
+}
+
+enum ObjectVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum ObjectVariant {
+  ORIGINAL
+  REDACTED
+  DERIVED
+}
+
+enum StoragePurpose {
+  AVATAR
+  REQUEST_IMAGE
+  CASE_EVIDENCE
+  DISCLOSURE
+  INITIATIVE_VENUE
+}
+
+enum HoldPurpose {
+  OPEN_CASE
+  APPEAL
+  OUTSTANDING_RETURN
+  LEGAL
+}
+
+enum PurgeStatus {
+  PENDING
+  RUNNING
+  RETRY
+  SUCCEEDED
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum InitiativeEventType {
+  CREATED
+  APPROVED
+  REJECTED
+  JOINED
+  LEFT
+  STARTED
+  COMPLETED
+  CANCELLED
+  ATTENDANCE_CONFIRMED
+}
+
+enum AuditPurpose {
+  ADMISSION
+  AUTHENTICATION
+  RECOVERY
+  ADMINISTRATION
+  EXCHANGE
+  CONSENT
+  CASE_REVIEW
+  APPEAL_REVIEW
+  EVIDENCE_READ
+  RETENTION
+  INITIATIVE
+  DELIVERY
+  INVENTORY
+}
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  RETRY
+  DELIVERED
+  INVALIDATED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String?  @unique
+  passwordHash String
+  name         String
+  avatar       String?
+  neighborhood String?
+  city         String?
+  phone        String?  @unique
+  bio          String?
+  lat          Float?
+  lng          Float?
+  isVerified   Boolean?
+  joinedDate   DateTime @default(now())
+  trustPoints  Int?
+  helpsGiven   Int?
+  status       String   @default("active")
+  warnings     Int      @default(0)
+  userType     String   @default("user")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  recordContract        RecordContract   @default(QUARANTINED)
+  legacyFrozen          Boolean          @default(false)
+  normalizedPhone       String?          @unique @db.VarChar(16)
+  neighborhoodId        String?
+  canonicalNeighborhood Neighborhood?    @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  role                  AccountRole?
+  accountStatus         AccountStatus?
+  admission             AdmissionStatus?
+  phoneVerifiedAt       DateTime?        @db.Timestamptz(3)
+  admittedAt            DateTime?        @db.Timestamptz(3)
+  admissionInvitationId String?          @unique
+  admissionInvitation   Invitation?      @relation("AdmissionInvitation", fields: [admissionInvitationId], references: [id], onDelete: Restrict)
+  authVersion           Int?
+  identityVersion       Int?
+  phoneVersion          Int?
+  archivedAt            DateTime?        @db.Timestamptz(3)
+
+  committeeAssignments  CommitteeAssignment[] @relation("CommitteeMember")
+  grantedAssignments    CommitteeAssignment[] @relation("CommitteeGrantor")
+  revokedAssignments    CommitteeAssignment[] @relation("CommitteeRevoker")
+  subjectInvitations    Invitation[]          @relation("InvitationSubject")
+  authorizedInvitations Invitation[]          @relation("InvitationAuthorizer")
+  consumedInvitations   Invitation[]          @relation("InvitationConsumer")
+  subjectChallenges     PhoneChallenge[]      @relation("ChallengeSubject")
+  authorizedChallenges  PhoneChallenge[]      @relation("ChallengeAuthorizer")
+  verifiedChallenges    PhoneChallenge[]      @relation("ChallengeVerifier")
+  setupCredentials      CredentialSetup[]     @relation("SetupSubject")
+  authorizedSetups      CredentialSetup[]     @relation("SetupAuthorizer")
+  consumedSetups        CredentialSetup[]     @relation("SetupConsumer")
+  recoveries            RecoveryCase[]        @relation("RecoverySubject")
+  authorizedRecoveries  RecoveryCase[]        @relation("RecoveryAuthorizer")
+  verifiedRecoveries    RecoveryCase[]        @relation("RecoveryVerifier")
+  inPersonRecoveries    RecoveryCase[]        @relation("RecoveryInPersonVerifier")
+  attestedRecoveries    RecoveryCase[]        @relation("RecoveryAttestor")
+  sessions              AuthSession[]
+
+  completionRecords      SwapItem[]              @relation("CompletionRecorder")
+  proposedTerms          ExchangeTerms[]
+  termsStatements        TermsAcknowledgment[]   @relation("TermsParticipant")
+  termsSpeeches          TermsAcknowledgment[]   @relation("TermsSpeaker")
+  recordedTerms          TermsAcknowledgment[]   @relation("TermsRecorder")
+  confirmations          ExchangeConfirmation[]  @relation("ConfirmationParticipant")
+  confirmationSpeeches   ExchangeConfirmation[]  @relation("ConfirmationSpeaker")
+  recordedConfirmations  ExchangeConfirmation[]  @relation("ConfirmationRecorder")
+  returnObligations      ExchangeObligation[]    @relation("ReturnObligor")
+  receivableReturns      ExchangeObligation[]    @relation("ReturnRecipient")
+  verifiedReturns        ExchangeObligation[]    @relation("ReturnVerifier")
+  reopenings             RequestReopening[]
+  disclosureSnapshots    DisclosureSnapshot[]
+  grantedConsents        ConsentGrant[]          @relation("ConsentOwner")
+  receivedConsents       ConsentGrant[]          @relation("ConsentRecipient")
+  openedCases            DisputeCase[]
+  caseAssignments        CaseAssignment[]        @relation("CaseAssignee")
+  grantedCaseAssignments CaseAssignment[]        @relation("CaseGrantor")
+  revokedCaseAssignments CaseAssignment[]        @relation("CaseRevoker")
+  conflictChecks         CaseAssignment[]        @relation("CaseConflictVerifier")
+  caseSubmissions        CaseSubmission[]        @relation("SubmissionAuthor")
+  recordedSubmissions    CaseSubmission[]        @relation("SubmissionRecorder")
+  decisions              DisputeDecision[]
+  decisionNotices        DecisionNotice[]        @relation("NoticeParty")
+  recordedNotices        DecisionNotice[]        @relation("NoticeRecorder")
+  appeals                AppealSubmission[]      @relation("AppealParty")
+  recordedAppeals        AppealSubmission[]      @relation("AppealRecorder")
+  appealReviews          AppealReview[]
+  storedObjects          StoredObject[]
+  submittedEvidence      CaseEvidence[]
+  ownedHolds             RetentionHold[]         @relation("HoldOwner")
+  authorizedHolds        RetentionHold[]         @relation("HoldAuthorizer")
+  reviewedHolds          RetentionHold[]         @relation("HoldReviewer")
+  releasedHolds          RetentionHold[]         @relation("HoldReleaser")
+  initiativeReviews      CommunityInitiative[]   @relation("InitiativeReviewer")
+  venuePublicationGrants CommunityInitiative[]   @relation("VenueGrantor")
+  cancelledInitiatives   CommunityInitiative[]   @relation("InitiativeCanceller")
+  recordedAttendance     InitiativeParticipant[] @relation("AttendanceRecorder")
+  initiativeEvents       InitiativeEvent[]
+  auditEvents            AuditEvent[]
+  deliveries             NotificationDelivery[]
+
+  posts           Post[]
+  asBorrowerSwaps SwapItem[]              @relation("BorrowerSwaps")
+  asLenderSwaps   SwapItem[]              @relation("LenderSwaps")
+  organizedInits  CommunityInitiative[]   @relation("OrganizedInitiatives")
+  joinedInits     InitiativeParticipant[]
+  givenRatings    Rating[]                @relation("GivenRatings")
+  receivedRatings Rating[]                @relation("ReceivedRatings")
+  notifications   Notification[]
+  itemAlerts      ItemAlert[]
+  favorites       Favorite[]
+  tickets         SupportTicket[]         @relation("UserTickets")
+
   @@map("users")
+}
+
+model Neighborhood {
+  id           String    @id @default(uuid())
+  city         String
+  name         String
+  slug         String
+  pilotEnabled Boolean   @default(false)
+  centroidLat  Float?
+  centroidLng  Float?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  archivedAt   DateTime? @db.Timestamptz(3)
+
+  users       User[]
+  assignments CommitteeAssignment[]
+  invitations Invitation[]
+  challenges  PhoneChallenge[]
+  setups      CredentialSetup[]
+  recoveries  RecoveryCase[]
+  posts       Post[]
+  swaps       SwapItem[]
+  cases       DisputeCase[]
+  initiatives CommunityInitiative[]
+
+  @@unique([city, slug])
+  @@map("neighborhoods")
+}
+
+model CommitteeAssignment {
+  id               String       @id @default(uuid())
+  userId           String
+  user             User         @relation("CommitteeMember", fields: [userId], references: [id], onDelete: Restrict)
+  neighborhoodId   String
+  neighborhood     Neighborhood @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  grantedById      String
+  grantedBy        User         @relation("CommitteeGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  grantedAt        DateTime     @default(now()) @db.Timestamptz(3)
+  grantPurpose     String       @db.VarChar(120)
+  revokedById      String?
+  revokedBy        User?        @relation("CommitteeRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  revokedAt        DateTime?    @db.Timestamptz(3)
+  revocationReason String?      @db.VarChar(120)
+
+  @@unique([userId, neighborhoodId])
+  @@index([neighborhoodId, revokedAt])
+  @@map("committee_assignments")
+}
+
+model Invitation {
+  id                    String            @id @default(uuid())
+  secretHash            String            @unique @db.VarChar(128)
+  purpose               CredentialPurpose
+  subjectUserId         String?
+  subjectUser           User?             @relation("InvitationSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  normalizedPhone       String            @db.VarChar(16)
+  neighborhoodId        String
+  neighborhood          Neighborhood      @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  authorizedById        String
+  authorizedBy          User              @relation("InvitationAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+  authorizedAt          DateTime          @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
+  expiresAt             DateTime          @db.Timestamptz(3)
+  consumedAt            DateTime?         @db.Timestamptz(3)
+  consumedById          String?
+  consumedBy            User?             @relation("InvitationConsumer", fields: [consumedById], references: [id], onDelete: Restrict)
+  revokedAt             DateTime?         @db.Timestamptz(3)
+  revocationReason      String?           @db.VarChar(120)
+  failedAttempts        Int               @default(0)
+  maxAttempts           Int               @default(5)
+  verificationReference String?           @db.VarChar(160)
+
+  admittedUser User?             @relation("AdmissionInvitation")
+  challenges   PhoneChallenge[]
+  setups       CredentialSetup[]
+
+  @@index([normalizedPhone, purpose, expiresAt])
+  @@map("invitations")
+}
+
+model PhoneChallenge {
+  id                    String              @id @default(uuid())
+  secretHash            String              @unique @db.VarChar(128)
+  purpose               CredentialPurpose
+  subjectUserId         String?
+  subjectUser           User?               @relation("ChallengeSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  subjectAuthVersion    Int?
+  normalizedPhone       String              @db.VarChar(16)
+  neighborhoodId        String
+  neighborhood          Neighborhood        @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  invitationId          String?
+  invitation            Invitation?         @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  recoveryCaseId        String?
+  recoveryCase          RecoveryCase?       @relation("RecoveryChallenges", fields: [recoveryCaseId], references: [id], onDelete: Restrict)
+  authorizedById        String
+  authorizedBy          User                @relation("ChallengeAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+  authorizedAt          DateTime            @db.Timestamptz(3)
+  deliveryReference     String?             @db.VarChar(160)
+  deliveredAt           DateTime?           @db.Timestamptz(3)
+  outcome               VerificationOutcome @default(PENDING)
+  verifiedAt            DateTime?           @db.Timestamptz(3)
+  verifiedById          String?
+  verifiedBy            User?               @relation("ChallengeVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verificationReference String?             @db.VarChar(160)
+  failedAttempts        Int                 @default(0)
+  maxAttempts           Int                 @default(5)
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  expiresAt             DateTime            @db.Timestamptz(3)
+  consumedAt            DateTime?           @db.Timestamptz(3)
+  revokedAt             DateTime?           @db.Timestamptz(3)
+  revocationReason      String?             @db.VarChar(120)
+
+  setup                 CredentialSetup?
+  registeredRecovery    RecoveryCase?    @relation("RegisteredPhoneProof")
+  newPhoneRecovery      RecoveryCase?    @relation("NewPhoneProof")
+  existingPhoneRecovery RecoveryCase?    @relation("ExistingPhoneProof")
+
+  @@index([subjectUserId, purpose, expiresAt])
+  @@map("phone_challenges")
+}
+
+model CredentialSetup {
+  id                    String            @id @default(uuid())
+  secretHash            String            @unique @db.VarChar(128)
+  purpose               CredentialPurpose
+  subjectUserId         String?
+  subjectUser           User?             @relation("SetupSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  subjectAuthVersion    Int?
+  normalizedPhone       String            @db.VarChar(16)
+  neighborhoodId        String
+  neighborhood          Neighborhood      @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  invitationId          String?
+  invitation            Invitation?       @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  phoneChallengeId      String?           @unique
+  phoneChallenge        PhoneChallenge?   @relation(fields: [phoneChallengeId], references: [id], onDelete: Restrict)
+  recoveryCaseId        String?
+  recoveryCase          RecoveryCase?     @relation(fields: [recoveryCaseId], references: [id], onDelete: Restrict)
+  verificationReference String            @db.VarChar(160)
+  authorizedById        String
+  authorizedBy          User              @relation("SetupAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+  authorizedAt          DateTime          @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
+  expiresAt             DateTime          @db.Timestamptz(3)
+  consumedAt            DateTime?         @db.Timestamptz(3)
+  consumedById          String?
+  consumedBy            User?             @relation("SetupConsumer", fields: [consumedById], references: [id], onDelete: Restrict)
+  revokedAt             DateTime?         @db.Timestamptz(3)
+  revocationReason      String?           @db.VarChar(120)
+  failedAttempts        Int               @default(0)
+  maxAttempts           Int               @default(5)
+
+  @@index([subjectUserId, purpose, expiresAt])
+  @@map("credential_setups")
+}
+
+model RecoveryCase {
+  id                        String            @id @default(uuid())
+  secretHash                String?           @unique @db.VarChar(128)
+  purpose                   CredentialPurpose
+  mode                      RecoveryMode
+  status                    RecoveryStatus    @default(OPEN)
+  subjectUserId             String
+  subjectUser               User              @relation("RecoverySubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  subjectAuthVersion        Int
+  normalizedPhone           String            @db.VarChar(16)
+  newNormalizedPhone        String?           @db.VarChar(16)
+  neighborhoodId            String
+  neighborhood              Neighborhood      @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  registeredPhoneProofId    String?           @unique
+  registeredPhoneProof      PhoneChallenge?   @relation("RegisteredPhoneProof", fields: [registeredPhoneProofId], references: [id], onDelete: Restrict)
+  newPhoneProofId           String?           @unique
+  newPhoneProof             PhoneChallenge?   @relation("NewPhoneProof", fields: [newPhoneProofId], references: [id], onDelete: Restrict)
+  existingPhoneProofId      String?           @unique
+  existingPhoneProof        PhoneChallenge?   @relation("ExistingPhoneProof", fields: [existingPhoneProofId], references: [id], onDelete: Restrict)
+  authorizedById            String?
+  authorizedBy              User?             @relation("RecoveryAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+  authorizedAt              DateTime?         @db.Timestamptz(3)
+  verifiedById              String?
+  verifiedBy                User?             @relation("RecoveryVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt                DateTime?         @db.Timestamptz(3)
+  verificationReference     String?           @db.VarChar(160)
+  inPersonVerifierId        String?
+  inPersonVerifier          User?             @relation("RecoveryInPersonVerifier", fields: [inPersonVerifierId], references: [id], onDelete: Restrict)
+  inPersonVerifiedAt        DateTime?         @db.Timestamptz(3)
+  attestorId                String?
+  attestor                  User?             @relation("RecoveryAttestor", fields: [attestorId], references: [id], onDelete: Restrict)
+  attestationReference      String?           @db.VarChar(160)
+  attestedAt                DateTime?         @db.Timestamptz(3)
+  relationshipEstablishedAt DateTime?         @db.Timestamptz(3)
+  attestorPhoneVerifiedAt   DateTime?         @db.Timestamptz(3)
+  failedAttempts            Int               @default(0)
+  maxAttempts               Int               @default(5)
+  createdAt                 DateTime          @default(now()) @db.Timestamptz(3)
+  expiresAt                 DateTime          @db.Timestamptz(3)
+  consumedAt                DateTime?         @db.Timestamptz(3)
+  revokedAt                 DateTime?         @db.Timestamptz(3)
+  revocationReason          String?           @db.VarChar(120)
+  challenges                PhoneChallenge[]  @relation("RecoveryChallenges")
+  setups                    CredentialSetup[]
+
+  @@index([subjectUserId, status])
+  @@map("recovery_cases")
+}
+
+model AuthSession {
+  id                 String              @id @default(uuid())
+  familyId           String              @unique @default(uuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transport          SessionTransport
+  clientClass        ClientClass
+  authVersion        Int
+  authenticatedAt    DateTime            @default(now()) @db.Timestamptz(3)
+  absoluteExpiresAt  DateTime            @db.Timestamptz(3)
+  revokedAt          DateTime?           @db.Timestamptz(3)
+  revocationReason   String?             @db.VarChar(120)
+  csrfTokenHash      String?             @db.VarChar(128)
+  lastSeenAt         DateTime?           @db.Timestamptz(3)
+  refreshCredentials RefreshCredential[]
+
+  @@index([userId, revokedAt, absoluteExpiresAt])
+  @@map("auth_sessions")
+}
+
+model RefreshCredential {
+  id               String             @id @default(uuid())
+  sessionId        String
+  session          AuthSession        @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  secretHash       String             @unique @db.VarChar(128)
+  generation       Int
+  parentId         String?            @unique
+  parent           RefreshCredential? @relation("RefreshLineage", fields: [parentId], references: [id], onDelete: Restrict)
+  next             RefreshCredential? @relation("RefreshLineage")
+  issuedAt         DateTime           @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime           @db.Timestamptz(3)
+  consumedAt       DateTime?          @db.Timestamptz(3)
+  revokedAt        DateTime?          @db.Timestamptz(3)
+  revocationReason String?            @db.VarChar(120)
+
+  @@unique([sessionId, generation])
+  @@index([sessionId, consumedAt])
+  @@map("refresh_credentials")
 }
 
 model SupportTicket {
@@ -89,121 +626,222 @@ model SupportTicket {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   userId    String
-  user      User     @relation("UserTickets", fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation("UserTickets", fields: [userId], references: [id], onDelete: Restrict)
+
   @@map("support_tickets")
 }
 
 model Post {
-  id           String      @id @default(uuid())
-  title        String
-  description  String      @db.Text
-  category     String
-  type         PostType    @default(REQUEST)
-  urgent       Boolean     @default(false)
-  distanceKm   Float       @default(0.5)
-  location     String
-  lat          Float?
-  lng          Float?
-  image        String?
-  isAnonymous  Boolean     @default(false)
-  tags         String[]    @default([])
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-  userId       String
-  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  swapItems    SwapItem[]
-  favorites    Favorite[]
+  id                    String               @id @default(uuid())
+  title                 String
+  description           String               @db.Text
+  category              String
+  type                  PostType             @default(REQUEST)
+  urgent                Boolean              @default(false)
+  distanceKm            Float?
+  location              String
+  lat                   Float?
+  lng                   Float?
+  image                 String?
+  isAnonymous           Boolean              @default(false)
+  tags                  String[]             @default([])
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  userId                String
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  recordContract        RecordContract       @default(QUARANTINED)
+  legacyFrozen          Boolean              @default(false)
+  neighborhoodId        String?
+  neighborhood          Neighborhood?        @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  anonymousCategoryCode String?              @db.VarChar(64)
+  anonymousNeedCode     String?              @db.VarChar(64)
+  anonymousQuantity     Int?
+  availability          RequestAvailability?
+  version               Int?
+  archivedAt            DateTime?            @db.Timestamptz(3)
+  matchedSwapId         String?              @unique
+  matchedSwap           SwapItem?            @relation("MatchedExchange", fields: [matchedSwapId], references: [id], onDelete: Restrict)
+  swapItems             SwapItem[]           @relation("RequestApplications")
+  reopenings            RequestReopening[]
+  favorites             Favorite[]
+
+  @@index([neighborhoodId, availability, archivedAt])
   @@map("posts")
 }
 
 model SwapItem {
-  id               String         @id @default(uuid())
-  title            String
-  image            String?
-  startDate        DateTime
-  dueDate          DateTime
-  actionType       SwapActionType @default(MESSAGE)
-  status           SwapStatus      @default(PENDING)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  postId           String?
-  post             Post?          @relation(fields: [postId], references: [id], onDelete: SetNull)
-  borrowerId       String
-  borrower         User           @relation("BorrowerSwaps", fields: [borrowerId], references: [id], onDelete: Cascade)
-  lenderId         String
-  lender           User           @relation("LenderSwaps", fields: [lenderId], references: [id], onDelete: Cascade)
-  ratings          Rating[]
+  id                              String                 @id @default(uuid())
+  title                           String
+  image                           String?
+  startDate                       DateTime?
+  dueDate                         DateTime?
+  actionType                      SwapActionType         @default(MESSAGE)
+  status                          SwapStatus             @default(PENDING)
+  createdAt                       DateTime               @default(now())
+  updatedAt                       DateTime               @updatedAt
+  postId                          String?
+  post                            Post?                  @relation("RequestApplications", fields: [postId], references: [id], onDelete: Restrict)
+  matchedRequest                  Post?                  @relation("MatchedExchange")
+  borrowerId                      String
+  borrower                        User                   @relation("BorrowerSwaps", fields: [borrowerId], references: [id], onDelete: Restrict)
+  lenderId                        String
+  lender                          User                   @relation("LenderSwaps", fields: [lenderId], references: [id], onDelete: Restrict)
+  recordContract                  RecordContract         @default(QUARANTINED)
+  legacyFrozen                    Boolean                @default(false)
+  requesterAlias                  String?                @db.VarChar(64)
+  helperAlias                     String?                @db.VarChar(64)
+  neighborhoodId                  String?
+  neighborhood                    Neighborhood?          @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  requestSnapshot                 Json?
+  version                         Int?
+  currentAcceptedTermsId          String?                @unique
+  currentAcceptedTerms            ExchangeTerms?         @relation("CurrentAcceptedTerms", fields: [currentAcceptedTermsId], references: [id], onDelete: Restrict)
+  terminalReason                  String?                @db.VarChar(120)
+  terminalAt                      DateTime?              @db.Timestamptz(3)
+  caseHeld                        Boolean                @default(false)
+  obligationHeld                  Boolean                @default(false)
+  verifiedCompletedAt             DateTime?              @db.Timestamptz(3)
+  completionRecordedById          String?
+  completionRecordedBy            User?                  @relation("CompletionRecorder", fields: [completionRecordedById], references: [id], onDelete: Restrict)
+  completionVerificationReference String?                @db.VarChar(160)
+  terms                           ExchangeTerms[]        @relation("ExchangeTermsHistory")
+  termsAcknowledgments            TermsAcknowledgment[]
+  confirmations                   ExchangeConfirmation[]
+  obligations                     ExchangeObligation[]
+  reopenings                      RequestReopening[]
+  disclosures                     DisclosureSnapshot[]
+  consents                        ConsentGrant[]
+  cases                           DisputeCase[]
+  retentionHolds                  RetentionHold[]
+  ratings                         Rating[]
+
+  @@index([postId, lenderId])
+  @@index([neighborhoodId, status])
   @@map("swap_items")
 }
 
 model CommunityInitiative {
-  id               String                  @id @default(uuid())
-  title            String
-  description      String                  @db.Text
-  category         InitiativeCategory      @default(CLEANUP)
-  categoryLabel    String                  @default("مبادرة مجتمعية")
-  date             String               
-  time             String               
-  location         String
-  maxParticipants  Int                     @default(20)
-  status           InitiativeStatus        @default(UPCOMING)
-  image            String?
-  tags             String[]                @default([])
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
-  organizerId      String
-  organizer        User                    @relation("OrganizedInitiatives", fields: [organizerId], references: [id], onDelete: Cascade)
-  participants     InitiativeParticipant[]
+  id                          String                  @id @default(uuid())
+  title                       String
+  description                 String                  @db.Text
+  category                    InitiativeCategory      @default(CLEANUP)
+  categoryLabel               String                  @default("مبادرة مجتمعية")
+  date                        String
+  time                        String
+  location                    String
+  maxParticipants             Int?
+  status                      InitiativeStatus        @default(UPCOMING)
+  image                       String?
+  tags                        String[]                @default([])
+  createdAt                   DateTime                @default(now())
+  updatedAt                   DateTime                @updatedAt
+  organizerId                 String
+  organizer                   User                    @relation("OrganizedInitiatives", fields: [organizerId], references: [id], onDelete: Restrict)
+  recordContract              RecordContract          @default(QUARANTINED)
+  legacyFrozen                Boolean                 @default(false)
+  neighborhoodId              String?
+  neighborhood                Neighborhood?           @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  version                     Int?
+  materialRevision            Int?
+  moderationStatus            ModerationStatus?
+  reviewerId                  String?
+  reviewer                    User?                   @relation("InitiativeReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  reviewedRevision            Int?
+  reviewedAt                  DateTime?               @db.Timestamptz(3)
+  reviewPurpose               String?                 @db.VarChar(120)
+  reviewReference             String?                 @db.VarChar(160)
+  scheduledStartAt            DateTime?               @db.Timestamptz(3)
+  scheduledEndAt              DateTime?               @db.Timestamptz(3)
+  timeZone                    String?                 @db.VarChar(80)
+  capacity                    Int?
+  materialLockedAt            DateTime?               @db.Timestamptz(3)
+  protectedVenue              Bytes?
+  venueEncryptionKeyRef       String?                 @db.VarChar(120)
+  venueVersion                Int?
+  venuePublicationGrantedById String?
+  venuePublicationGrantedBy   User?                   @relation("VenueGrantor", fields: [venuePublicationGrantedById], references: [id], onDelete: Restrict)
+  venuePublicationConsentedAt DateTime?               @db.Timestamptz(3)
+  venueConsentRevokedAt       DateTime?               @db.Timestamptz(3)
+  startedAt                   DateTime?               @db.Timestamptz(3)
+  completedAt                 DateTime?               @db.Timestamptz(3)
+  cancelledAt                 DateTime?               @db.Timestamptz(3)
+  cancelledById               String?
+  cancelledBy                 User?                   @relation("InitiativeCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancellationReason          String?                 @db.VarChar(120)
+  archivedAt                  DateTime?               @db.Timestamptz(3)
+  participants                InitiativeParticipant[]
+  events                      InitiativeEvent[]
+
+  @@index([neighborhoodId, moderationStatus, status])
   @@map("community_initiatives")
 }
 
 model InitiativeParticipant {
-  id             String              @id @default(uuid())
-  joinedAt       DateTime            @default(now())
-  userId         String
-  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  initiativeId   String
-  initiative     CommunityInitiative @relation(fields: [initiativeId], references: [id], onDelete: Cascade)
+  id                      String              @id @default(uuid())
+  joinedAt                DateTime            @default(now())
+  userId                  String
+  user                    User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  initiativeId            String
+  initiative              CommunityInitiative @relation(fields: [initiativeId], references: [id], onDelete: Restrict)
+  recordContract          RecordContract      @default(QUARANTINED)
+  legacyFrozen            Boolean             @default(false)
+  leftAt                  DateTime?           @db.Timestamptz(3)
+  frozenAt                DateTime?           @db.Timestamptz(3)
+  frozenMaterialRevision  Int?
+  frozenInitiativeVersion Int?
+  attendanceConfirmedAt   DateTime?           @db.Timestamptz(3)
+  attendanceRecordedById  String?
+  attendanceRecordedBy    User?               @relation("AttendanceRecorder", fields: [attendanceRecordedById], references: [id], onDelete: Restrict)
+  attendanceReference     String?             @db.VarChar(160)
+  events                  InitiativeEvent[]
+
   @@unique([userId, initiativeId])
   @@map("initiative_participants")
 }
 
 model Rating {
-  id             String    @id @default(uuid())
-  rating         Int       @default(5)
-  comment        String    @db.Text
-  category       String    @default("إعارة أداة")
-  createdAt      DateTime  @default(now())
+  id             String         @id @default(uuid())
+  rating         Int
+  comment        String?        @db.Text
+  category       String         @default("إعارة أداة")
+  createdAt      DateTime       @default(now())
   swapItemId     String?
-  swapItem       SwapItem? @relation(fields: [swapItemId], references: [id], onDelete: SetNull)
+  swapItem       SwapItem?      @relation(fields: [swapItemId], references: [id], onDelete: Restrict)
   authorId       String
-  author         User      @relation("GivenRatings", fields: [authorId], references: [id], onDelete: Cascade)
+  author         User           @relation("GivenRatings", fields: [authorId], references: [id], onDelete: Restrict)
   targetUserId   String
-  targetUser     User      @relation("ReceivedRatings", fields: [targetUserId], references: [id], onDelete: Cascade)
+  targetUser     User           @relation("ReceivedRatings", fields: [targetUserId], references: [id], onDelete: Restrict)
+  recordContract RecordContract @default(QUARANTINED)
+  legacyFrozen   Boolean        @default(false)
+
+  @@index([swapItemId, authorId])
   @@map("ratings")
 }
 
 model Notification {
-  id         String           @id @default(uuid())
+  id         String                 @id @default(uuid())
   title      String
-  message    String           @db.Text
-  read       Boolean          @default(false)
-  type       NotificationType @default(SYSTEM)
-  createdAt  DateTime         @default(now())
+  message    String                 @db.Text
+  read       Boolean                @default(false)
+  type       NotificationType       @default(SYSTEM)
+  createdAt  DateTime               @default(now())
   userId     String
-  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
   @@map("notifications")
 }
 
 model ItemAlert {
-  id            String   @id @default(uuid())
-  query         String
-  category      String
-  active        Boolean  @default(true)
-  notes         String?
-  createdAt     DateTime @default(now())
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(uuid())
+  query     String
+  category  String
+  active    Boolean  @default(true)
+  notes     String?
+  createdAt DateTime @default(now())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@map("item_alerts")
 }
 
@@ -214,6 +852,554 @@ model Favorite {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   postId    String
   post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
   @@unique([userId, postId])
   @@map("favorites")
+}
+
+// Written once by the forward migration. Immutable metadata proves which IDs
+// existed before W02; runtime callers cannot mint a legacy exception.
+model LegacyQuarantine {
+  tableName  String   @db.VarChar(64)
+  recordId   String
+  capturedAt DateTime @default(now()) @db.Timestamptz(3)
+  reasonCode String   @db.VarChar(120)
+
+  @@id([tableName, recordId])
+  @@map("legacy_quarantine")
+}
+
+model ExchangeTerms {
+  id              String                 @id @default(uuid())
+  swapId          String
+  swap            SwapItem               @relation("ExchangeTermsHistory", fields: [swapId], references: [id], onDelete: Restrict)
+  version         Int
+  proposerId      String
+  proposer        User                   @relation(fields: [proposerId], references: [id], onDelete: Restrict)
+  assistanceKind  AssistanceKind
+  returnRequired  Boolean
+  plannedStartAt  DateTime?              @db.Timestamptz(3)
+  dueAt           DateTime?              @db.Timestamptz(3)
+  conditions      String                 @db.Text
+  proposedAt      DateTime               @default(now()) @db.Timestamptz(3)
+  currentForSwap  SwapItem?              @relation("CurrentAcceptedTerms")
+  acknowledgments TermsAcknowledgment[]
+  confirmations   ExchangeConfirmation[]
+  obligations     ExchangeObligation[]
+
+  @@unique([swapId, version])
+  @@map("exchange_terms")
+}
+
+model TermsAcknowledgment {
+  id                    String          @id @default(uuid())
+  swapId                String
+  swap                  SwapItem        @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  termsVersion          Int
+  terms                 ExchangeTerms   @relation(fields: [swapId, termsVersion], references: [swapId, version], onDelete: Restrict)
+  participantId         String
+  participant           User            @relation("TermsParticipant", fields: [participantId], references: [id], onDelete: Restrict)
+  speakerId             String
+  speaker               User            @relation("TermsSpeaker", fields: [speakerId], references: [id], onDelete: Restrict)
+  recordedById          String
+  recordedBy            User            @relation("TermsRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  source                StatementSource
+  statementReference    String          @db.VarChar(160)
+  verificationReference String?         @db.VarChar(160)
+  recordingAssignmentId String?
+  recordingAssignment   CaseAssignment? @relation(fields: [recordingAssignmentId], references: [id], onDelete: Restrict)
+  statedAt              DateTime        @db.Timestamptz(3)
+  recordedAt            DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([swapId, termsVersion, participantId])
+  @@map("terms_acknowledgments")
+}
+
+model ExchangeConfirmation {
+  id                    String               @id @default(uuid())
+  swapId                String
+  swap                  SwapItem             @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  phase                 ConfirmationPhase
+  termsVersion          Int
+  terms                 ExchangeTerms        @relation(fields: [swapId, termsVersion], references: [swapId, version], onDelete: Restrict)
+  participantId         String
+  participant           User                 @relation("ConfirmationParticipant", fields: [participantId], references: [id], onDelete: Restrict)
+  speakerId             String
+  speaker               User                 @relation("ConfirmationSpeaker", fields: [speakerId], references: [id], onDelete: Restrict)
+  recordedById          String
+  recordedBy            User                 @relation("ConfirmationRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  source                StatementSource
+  statementReference    String               @db.VarChar(160)
+  verificationReference String?              @db.VarChar(160)
+  recordingAssignmentId String?
+  recordingAssignment   CaseAssignment?      @relation(fields: [recordingAssignmentId], references: [id], onDelete: Restrict)
+  statedAt              DateTime             @db.Timestamptz(3)
+  recordedAt            DateTime             @default(now()) @db.Timestamptz(3)
+  fulfilledObligations  ExchangeObligation[]
+
+  @@unique([swapId, phase, participantId, termsVersion])
+  @@map("exchange_confirmations")
+}
+
+model ExchangeObligation {
+  id                    String                @id @default(uuid())
+  swapId                String
+  swap                  SwapItem              @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  termsVersion          Int
+  terms                 ExchangeTerms         @relation(fields: [swapId, termsVersion], references: [swapId, version], onDelete: Restrict)
+  obligorId             String
+  obligor               User                  @relation("ReturnObligor", fields: [obligorId], references: [id], onDelete: Restrict)
+  recipientId           String
+  recipient             User                  @relation("ReturnRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  status                ObligationStatus      @default(OPEN)
+  dueAt                 DateTime              @db.Timestamptz(3)
+  openedAt              DateTime              @default(now()) @db.Timestamptz(3)
+  returnedAt            DateTime?             @db.Timestamptz(3)
+  returnConfirmationId  String?
+  returnConfirmation    ExchangeConfirmation? @relation(fields: [returnConfirmationId], references: [id], onDelete: Restrict)
+  verifiedById          String?
+  verifiedBy            User?                 @relation("ReturnVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verificationReference String?               @db.VarChar(160)
+
+  verifiedReturnSubmission CaseSubmission?
+
+  @@unique([swapId, termsVersion])
+  @@index([status, dueAt])
+  @@map("exchange_obligations")
+}
+
+model RequestReopening {
+  id                    String   @id @default(uuid())
+  postId                String
+  post                  Post     @relation(fields: [postId], references: [id], onDelete: Restrict)
+  cancelledSwapId       String   @unique
+  cancelledSwap         SwapItem @relation(fields: [cancelledSwapId], references: [id], onDelete: Restrict)
+  actorId               String
+  actor                 User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  fromVersion           Int
+  toVersion             Int
+  reasonCode            String   @db.VarChar(120)
+  verificationReference String   @db.VarChar(160)
+  reopenedAt            DateTime @db.Timestamptz(3)
+
+  @@unique([postId, toVersion])
+  @@map("request_reopenings")
+}
+
+model DisclosureSnapshot {
+  id               String          @id @default(uuid())
+  swapId           String
+  swap             SwapItem        @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  ownerId          String
+  owner            User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  scope            DisclosureScope
+  version          Int
+  ownerDataVersion Int
+  protectedValue   Bytes?
+  encryptionKeyRef String?         @db.VarChar(120)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  revokedAt        DateTime?       @db.Timestamptz(3)
+  purgeAfter       DateTime?       @db.Timestamptz(3)
+  purgedAt         DateTime?       @db.Timestamptz(3)
+  grants           ConsentGrant[]
+
+  @@unique([swapId, ownerId, scope, version])
+  @@map("disclosure_snapshots")
+}
+
+model ConsentGrant {
+  id               String             @id @default(uuid())
+  swapId           String
+  swap             SwapItem           @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  ownerId          String
+  owner            User               @relation("ConsentOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  recipientId      String
+  recipient        User               @relation("ConsentRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  scope            DisclosureScope
+  dataVersion      Int
+  snapshotId       String
+  snapshot         DisclosureSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  grantedAt        DateTime           @db.Timestamptz(3)
+  revokedAt        DateTime?          @db.Timestamptz(3)
+  revocationReason String?            @db.VarChar(120)
+
+  @@unique([swapId, ownerId, recipientId, scope, dataVersion])
+  @@index([recipientId, revokedAt])
+  @@map("consent_grants")
+}
+
+model DisputeCase {
+  id             String            @id @default(uuid())
+  swapId         String
+  swap           SwapItem          @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  neighborhoodId String
+  neighborhood   Neighborhood      @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  openedById     String
+  openedBy       User              @relation(fields: [openedById], references: [id], onDelete: Restrict)
+  purpose        CasePurpose
+  phase          CasePhase         @default(OPEN)
+  version        Int               @default(1)
+  held           Boolean           @default(true)
+  openedAt       DateTime          @default(now()) @db.Timestamptz(3)
+  finalClosedAt  DateTime?         @db.Timestamptz(3)
+  finalOutcome   CaseOutcome?
+  assignments    CaseAssignment[]
+  submissions    CaseSubmission[]
+  decisions      DisputeDecision[]
+  evidence       CaseEvidence[]
+  retentionHolds RetentionHold[]
+
+  @@index([swapId, phase])
+  @@map("dispute_cases")
+}
+
+model CaseAssignment {
+  id                  String                 @id @default(uuid())
+  caseId              String
+  case                DisputeCase            @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  userId              String
+  user                User                   @relation("CaseAssignee", fields: [userId], references: [id], onDelete: Restrict)
+  purpose             CasePurpose
+  grantedById         String
+  grantedBy           User                   @relation("CaseGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  grantedAt           DateTime               @db.Timestamptz(3)
+  conflictCheckedById String
+  conflictCheckedBy   User                   @relation("CaseConflictVerifier", fields: [conflictCheckedById], references: [id], onDelete: Restrict)
+  conflictCheckedAt   DateTime               @db.Timestamptz(3)
+  conflictReference   String                 @db.VarChar(160)
+  revokedById         String?
+  revokedBy           User?                  @relation("CaseRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  revokedAt           DateTime?              @db.Timestamptz(3)
+  revocationReason    String?                @db.VarChar(120)
+  termsStatements     TermsAcknowledgment[]
+  confirmations       ExchangeConfirmation[]
+  submissions         CaseSubmission[]
+  decisions           DisputeDecision[]
+  notices             DecisionNotice[]
+  appeals             AppealSubmission[]
+  reviews             AppealReview[]
+  evidence            CaseEvidence[]
+
+  @@index([caseId, userId, purpose, revokedAt])
+  @@map("case_assignments")
+}
+
+model CaseSubmission {
+  id                    String          @id @default(uuid())
+  caseId                String
+  case                  DisputeCase     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  authorId              String
+  author                User            @relation("SubmissionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  recordedById          String
+  recordedBy            User            @relation("SubmissionRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  assignmentId          String?
+  assignment            CaseAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  source                StatementSource
+  purpose               CasePurpose
+  visibility            CaseVisibility
+  protectedBody         Bytes?
+  encryptionKeyRef      String?         @db.VarChar(120)
+  redactedSummary       String?         @db.Text
+  statementReference    String          @db.VarChar(160)
+  verificationReference String?         @db.VarChar(160)
+  submittedAt           DateTime        @db.Timestamptz(3)
+  recordedAt            DateTime        @default(now()) @db.Timestamptz(3)
+  purgeAfter            DateTime?       @db.Timestamptz(3)
+  purgedAt              DateTime?       @db.Timestamptz(3)
+  evidence              CaseEvidence[]
+
+  returnObligationId     String?             @unique
+  returnObligation       ExchangeObligation? @relation(fields: [returnObligationId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, visibility])
+  @@map("case_submissions")
+}
+
+model DisputeDecision {
+  id           String             @id @default(uuid())
+  caseId       String
+  case         DisputeCase        @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  version      Int
+  assignmentId String
+  assignment   CaseAssignment     @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  decidedById  String
+  decidedBy    User               @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+  reason       String             @db.Text
+  outcome      CaseOutcome
+  decidedAt    DateTime           @db.Timestamptz(3)
+  notices      DecisionNotice[]
+  appeals      AppealSubmission[]
+  review       AppealReview?
+
+  @@unique([caseId, version])
+  @@map("dispute_decisions")
+}
+
+model DecisionNotice {
+  id                    String                @id @default(uuid())
+  decisionId            String
+  decision              DisputeDecision       @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  partyId               String
+  party                 User                  @relation("NoticeParty", fields: [partyId], references: [id], onDelete: Restrict)
+  transport             NoticeTransport
+  deliveryId            String?               @unique
+  delivery              NotificationDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  recordedById          String
+  recordedBy            User                  @relation("NoticeRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  assignmentId          String?
+  assignment            CaseAssignment?       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  verificationReference String                @db.VarChar(160)
+  notifiedAt            DateTime              @db.Timestamptz(3)
+  deadlineAt            DateTime              @db.Timestamptz(3)
+  recordedAt            DateTime              @default(now()) @db.Timestamptz(3)
+  appeals               AppealSubmission[]
+
+  @@unique([decisionId, partyId])
+  @@map("decision_notices")
+}
+
+model AppealSubmission {
+  id                    String          @id @default(uuid())
+  decisionId            String
+  decision              DisputeDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  partyId               String
+  party                 User            @relation("AppealParty", fields: [partyId], references: [id], onDelete: Restrict)
+  noticeId              String
+  notice                DecisionNotice  @relation(fields: [noticeId], references: [id], onDelete: Restrict)
+  round                 Int             @default(1)
+  recordedById          String
+  recordedBy            User            @relation("AppealRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  assignmentId          String?
+  assignment            CaseAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  source                StatementSource
+  reason                String          @db.Text
+  statementReference    String          @db.VarChar(160)
+  verificationReference String?         @db.VarChar(160)
+  submittedAt           DateTime        @db.Timestamptz(3)
+  recordedAt            DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([decisionId, partyId])
+  @@map("appeal_submissions")
+}
+
+model AppealReview {
+  id                    String          @id @default(uuid())
+  decisionId            String          @unique
+  decision              DisputeDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  assignmentId          String
+  assignment            CaseAssignment  @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  reviewerId            String
+  reviewer              User            @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  round                 Int             @default(1)
+  findings              String          @db.Text
+  outcome               CaseOutcome
+  windowClosedAt        DateTime        @db.Timestamptz(3)
+  finalizedAt           DateTime        @db.Timestamptz(3)
+  verificationReference String          @db.VarChar(160)
+
+  @@map("appeal_reviews")
+}
+
+model StoredObject {
+  id                  String           @id @default(uuid())
+  provider            StorageProvider
+  bucket              String           @db.VarChar(160)
+  key                 String?          @db.VarChar(512)
+  visibility          ObjectVisibility
+  size                BigInt
+  mediaType           String           @db.VarChar(120)
+  checksum            String           @db.VarChar(128)
+  variant             ObjectVariant    @default(ORIGINAL)
+  originalId          String?
+  original            StoredObject?    @relation("ObjectVariants", fields: [originalId], references: [id], onDelete: Restrict)
+  variants            StoredObject[]   @relation("ObjectVariants")
+  createdById         String
+  createdBy           User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  purpose             StoragePurpose
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  durableWrittenAt    DateTime         @db.Timestamptz(3)
+  retainUntil         DateTime?        @db.Timestamptz(3)
+  purgeAfter          DateTime?        @db.Timestamptz(3)
+  deletionPendingAt   DateTime?        @db.Timestamptz(3)
+  deletedAt           DateTime?        @db.Timestamptz(3)
+  deletionReceiptHash String?          @db.VarChar(128)
+  evidence            CaseEvidence?
+  holds               RetentionHold[]
+  purgeTasks          PurgeTask[]
+
+  @@unique([provider, bucket, key])
+  @@index([purgeAfter, deletedAt])
+  @@map("stored_objects")
+}
+
+model CaseEvidence {
+  id                 String          @id @default(uuid())
+  caseId             String
+  case               DisputeCase     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  submissionId       String?
+  submission         CaseSubmission? @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  storedObjectId     String          @unique
+  storedObject       StoredObject    @relation(fields: [storedObjectId], references: [id], onDelete: Restrict)
+  variant            ObjectVariant
+  visibility         CaseVisibility
+  originalEvidenceId String?
+  originalEvidence   CaseEvidence?   @relation("EvidenceVariants", fields: [originalEvidenceId], references: [id], onDelete: Restrict)
+  variants           CaseEvidence[]  @relation("EvidenceVariants")
+  submittedById      String
+  submittedBy        User            @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  assignmentId       String?
+  assignment         CaseAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  purpose            CasePurpose
+  readPurpose        CasePurpose
+  submittedAt        DateTime        @db.Timestamptz(3)
+  finalClosedAt      DateTime?       @db.Timestamptz(3)
+  retainUntil        DateTime?       @db.Timestamptz(3)
+  purgeAfter         DateTime?       @db.Timestamptz(3)
+
+  @@index([caseId, visibility])
+  @@map("case_evidence")
+}
+
+model RetentionHold {
+  id             String        @id @default(uuid())
+  caseId         String?
+  case           DisputeCase?  @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  storedObjectId String?
+  storedObject   StoredObject? @relation(fields: [storedObjectId], references: [id], onDelete: Restrict)
+  swapId         String?
+  swap           SwapItem?     @relation(fields: [swapId], references: [id], onDelete: Restrict)
+  purpose        HoldPurpose
+  ownerId        String
+  owner          User          @relation("HoldOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  authorizedById String
+  authorizedBy   User          @relation("HoldAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+  reasonCode     String        @db.VarChar(120)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  reviewAt       DateTime      @db.Timestamptz(3)
+  expiresAt      DateTime      @db.Timestamptz(3)
+  reviewedAt     DateTime?     @db.Timestamptz(3)
+  reviewedById   String?
+  reviewedBy     User?         @relation("HoldReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  releasedAt     DateTime?     @db.Timestamptz(3)
+  releasedById   String?
+  releasedBy     User?         @relation("HoldReleaser", fields: [releasedById], references: [id], onDelete: Restrict)
+  releaseReason  String?       @db.VarChar(120)
+
+  @@index([caseId, releasedAt, expiresAt])
+  @@index([storedObjectId, releasedAt, expiresAt])
+  @@map("retention_holds")
+}
+
+model PurgeTask {
+  id                     String         @id @default(uuid())
+  storedObjectId         String?
+  storedObject           StoredObject?  @relation(fields: [storedObjectId], references: [id], onDelete: Restrict)
+  objectReferenceHash    String         @db.VarChar(128)
+  dedupKey               String         @unique @db.VarChar(200)
+  purpose                StoragePurpose
+  eligibleAt             DateTime       @db.Timestamptz(3)
+  status                 PurgeStatus    @default(PENDING)
+  attempts               Int            @default(0)
+  createdAt              DateTime       @default(now()) @db.Timestamptz(3)
+  holdCheckedAt          DateTime?      @db.Timestamptz(3)
+  retentionLedgerVersion Int
+  lastAttemptAt          DateTime?      @db.Timestamptz(3)
+  nextAttemptAt          DateTime?      @db.Timestamptz(3)
+  lastFailureCode        String?        @db.VarChar(120)
+  completedAt            DateTime?      @db.Timestamptz(3)
+  receiptHash            String?        @db.VarChar(128)
+
+  @@index([status, nextAttemptAt])
+  @@map("purge_tasks")
+}
+
+model InitiativeEvent {
+  id                    String                 @id @default(uuid())
+  initiativeId          String
+  initiative            CommunityInitiative    @relation(fields: [initiativeId], references: [id], onDelete: Restrict)
+  participantId         String?
+  participant           InitiativeParticipant? @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  actorId               String
+  actor                 User                   @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  type                  InitiativeEventType
+  initiativeVersion     Int
+  materialRevision      Int
+  effectiveAt           DateTime               @db.Timestamptz(3)
+  recordedAt            DateTime               @default(now()) @db.Timestamptz(3)
+  reasonCode            String?                @db.VarChar(120)
+  verificationReference String                 @db.VarChar(160)
+  dedupKey              String                 @unique @db.VarChar(200)
+
+  @@index([initiativeId, effectiveAt])
+  @@map("initiative_events")
+}
+
+model AuditEvent {
+  id                   String       @id @default(uuid())
+  actorId              String?
+  actor                User?        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actorReferenceHash   String?      @db.VarChar(128)
+  purpose              AuditPurpose
+  subjectType          String       @db.VarChar(64)
+  subjectReferenceHash String       @db.VarChar(128)
+  resultCode           String       @db.VarChar(120)
+  safeMetadata         Json         @default("{}")
+  occurredAt           DateTime     @default(now()) @db.Timestamptz(3)
+  retainUntil          DateTime     @db.Timestamptz(3)
+
+  @@index([retainUntil])
+  @@map("audit_events")
+}
+
+model OutboxEvent {
+  id               String                 @id @default(uuid())
+  transactionId    BigInt                 @default(dbgenerated("txid_current()"))
+  dedupKey         String                 @unique @db.VarChar(200)
+  eventType        String                 @db.VarChar(120)
+  aggregateType    String                 @db.VarChar(64)
+  aggregateId      String
+  aggregateVersion Int
+  purpose          AuditPurpose
+  safeMetadata     Json                   @default("{}")
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+  availableAt      DateTime               @db.Timestamptz(3)
+  retainUntil      DateTime               @db.Timestamptz(3)
+  status           ProcessingStatus       @default(PENDING)
+  attempts         Int                    @default(0)
+  nextAttemptAt    DateTime?              @db.Timestamptz(3)
+  lastFailureCode  String?                @db.VarChar(120)
+  processedAt      DateTime?              @db.Timestamptz(3)
+  deliveries       NotificationDelivery[]
+
+  @@index([status, availableAt, nextAttemptAt])
+  @@map("outbox_events")
+}
+
+model NotificationDelivery {
+  id              String           @id @default(uuid())
+  eventId         String
+  event           OutboxEvent      @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  recipientId     String
+  recipient       User             @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  notificationId  String?
+  notification    Notification?    @relation(fields: [notificationId], references: [id], onDelete: Restrict)
+  dedupKey        String           @unique @db.VarChar(200)
+  eventVersion    Int
+  deadlineAt      DateTime?        @db.Timestamptz(3)
+  dueVersion      Int?
+  purpose         AuditPurpose
+  status          ProcessingStatus @default(PENDING)
+  attempts        Int              @default(0)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  nextAttemptAt   DateTime?        @db.Timestamptz(3)
+  lastAttemptAt   DateTime?        @db.Timestamptz(3)
+  lastFailureCode String?          @db.VarChar(120)
+  deliveredAt     DateTime?        @db.Timestamptz(3)
+  invalidatedAt   DateTime?        @db.Timestamptz(3)
+  retainUntil     DateTime         @db.Timestamptz(3)
+  decisionNotice  DecisionNotice?
+
+  @@unique([eventId, recipientId, eventVersion])
+  @@index([recipientId, status, nextAttemptAt])
+  @@map("notification_deliveries")
 }
