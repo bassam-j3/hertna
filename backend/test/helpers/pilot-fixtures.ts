@@ -43,6 +43,9 @@ export interface PilotFixtures {
     'PENDING' | 'ACCEPTED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED',
     string
   >;
+  requestPostId: string;
+  acceptedRequestPostId: string;
+  activeRequestPostId: string;
   initiativeId: string;
   venue: string;
   anonymousTitle: string;
@@ -135,6 +138,9 @@ export async function makePilotFixtures(): Promise<PilotFixtures> {
       COMPLETED: randomUUID(),
       CANCELLED: randomUUID(),
     },
+    requestPostId: randomUUID(),
+    acceptedRequestPostId: randomUUID(),
+    activeRequestPostId: randomUUID(),
     initiativeId: randomUUID(),
     venue,
     anonymousTitle: `W00_PRIVATE_ANONYMOUS_TITLE_${proof.nonce}`,
@@ -161,18 +167,60 @@ export async function makePilotFixtures(): Promise<PilotFixtures> {
   };
 }
 
+export async function clearPilotFixtures(
+  prisma: PrismaClient,
+  fixtures: PilotFixtures,
+): Promise<void> {
+  // Restrictive history FKs require child-first cleanup of this owned synthetic
+  // graph, including rows created by HTTP tests using these exact actor IDs.
+  assertFixtureOwnership(fixtures);
+  const actorIds = ACTOR_ALIASES.map((alias) => fixtures.actors[alias].id);
+  await prisma.$transaction([
+    prisma.favorite.deleteMany({
+      where: {
+        OR: [
+          { userId: { in: actorIds } },
+          { post: { userId: { in: actorIds } } },
+        ],
+      },
+    }),
+    prisma.rating.deleteMany({
+      where: {
+        OR: [
+          { authorId: { in: actorIds } },
+          { targetUserId: { in: actorIds } },
+        ],
+      },
+    }),
+    prisma.notification.deleteMany({ where: { userId: { in: actorIds } } }),
+    prisma.itemAlert.deleteMany({ where: { userId: { in: actorIds } } }),
+    prisma.supportTicket.deleteMany({ where: { userId: { in: actorIds } } }),
+    prisma.initiativeParticipant.deleteMany({
+      where: {
+        OR: [
+          { userId: { in: actorIds } },
+          { initiative: { organizerId: { in: actorIds } } },
+        ],
+      },
+    }),
+    prisma.communityInitiative.deleteMany({
+      where: { organizerId: { in: actorIds } },
+    }),
+    prisma.swapItem.deleteMany({
+      where: {
+        OR: [{ borrowerId: { in: actorIds } }, { lenderId: { in: actorIds } }],
+      },
+    }),
+    prisma.post.deleteMany({ where: { userId: { in: actorIds } } }),
+    prisma.user.deleteMany({ where: { id: { in: actorIds } } }),
+  ]);
+}
+
 export async function resetPilotFixtures(
   prisma: PrismaClient,
   fixtures: PilotFixtures,
 ): Promise<void> {
-  // No reset, truncation, demo seed, or unscoped delete. All fixture IDs belong
-  // to this exact captured owned DB; cascades remove only this synthetic graph.
-  assertFixtureOwnership(fixtures);
-  await prisma.user.deleteMany({
-    where: {
-      id: { in: ACTOR_ALIASES.map((alias) => fixtures.actors[alias].id) },
-    },
-  });
+  await clearPilotFixtures(prisma, fixtures);
   await prisma.user.createMany({
     data: ACTOR_ALIASES.map((alias) => {
       const actor = fixtures.actors[alias];
@@ -221,6 +269,25 @@ export async function resetPilotFixtures(
             : fixtures.actors.requester.id,
     })),
   });
+  // Lifecycle fixtures share safe requester-authored text, but each live winner
+  // needs its own real request. The ordinary post stays free for creation tests.
+  await prisma.post.createMany({
+    data: [
+      fixtures.requestPostId,
+      fixtures.acceptedRequestPostId,
+      fixtures.activeRequestPostId,
+    ].map((id) => ({
+      id,
+      title: fixtures.ordinaryRequestTitle,
+      description: 'Synthetic request; no real participant data.',
+      category: 'W00_TEST',
+      type: 'REQUEST',
+      location: 'W00 synthetic neighborhood A',
+      lat: fixtures.actors.requester.lat,
+      lng: fixtures.actors.requester.lng,
+      userId: fixtures.actors.requester.id,
+    })),
+  });
   await prisma.swapItem.createMany({
     data: (Object.keys(fixtures.swaps) as (keyof PilotFixtures['swaps'])[]).map(
       (status) => ({
@@ -231,7 +298,12 @@ export async function resetPilotFixtures(
         startDate: new Date('2026-10-29T10:00:00.000Z'),
         dueDate: new Date('2026-11-05T10:00:00.000Z'),
         status,
-        postId: fixtures.posts.ordinary,
+        postId:
+          status === 'ACCEPTED'
+            ? fixtures.acceptedRequestPostId
+            : status === 'ACTIVE'
+              ? fixtures.activeRequestPostId
+              : fixtures.requestPostId,
         borrowerId: fixtures.actors.requester.id,
         lenderId:
           status === 'ACCEPTED' || status === 'COMPLETED'
@@ -244,8 +316,10 @@ export async function resetPilotFixtures(
     data: {
       rating: 4,
       comment: 'W00 synthetic rating; not evidence of verified assistance.',
-      authorId: fixtures.actors.helperOne.id,
-      targetUserId: fixtures.actors.requester.id,
+      // Seed the requester's direction; the mutation test exercises the helper's
+      // distinct allowed author/exchange pair without a duplicate fixture row.
+      authorId: fixtures.actors.requester.id,
+      targetUserId: fixtures.actors.helperTwo.id,
       swapItemId: fixtures.swaps.COMPLETED,
     },
   });

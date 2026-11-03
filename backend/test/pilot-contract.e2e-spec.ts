@@ -6,6 +6,7 @@ import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import {
   makePilotFixtures,
   resetPilotFixtures,
+  clearPilotFixtures,
   assertFixtureOwnership,
   type ActorAlias,
   type PilotFixtures,
@@ -163,9 +164,7 @@ describe('W00 real AppModule/Prisma/Passport security baseline', () => {
       async (method) => {
         const token = await login();
         assertFixtureOwnership(fixtures);
-        await owned.prisma.user.delete({
-          where: { id: fixtures.actors.requester.id },
-        });
+        await clearPilotFixtures(owned.prisma, fixtures);
         const response =
           method === 'GET'
             ? await http().get('/api/auth/me').auth(token, { type: 'bearer' })

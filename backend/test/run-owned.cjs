@@ -9,6 +9,9 @@ const { withOwnedDatabase } = require('./owned-db/lifecycle.cjs');
 const {
   SafetyError, cleanEnvironment, createChildEnv, assertOwnedDatabase,
 } = require('./owned-db/guard.cjs');
+const { assertOwnedMigrationTargets, assertOwnedMigrationTarget } = require('./owned-db/migration-guard.cjs');
+const { assertForwardDiffCommand } = require('./owned-db/diff-generation.cjs');
+const { prismaDiagnostics } = require('./owned-db/prisma-diagnostics.cjs');
 
 const backend = path.resolve(__dirname, '..');
 const artifacts = path.join(__dirname, '.artifacts');
@@ -16,13 +19,15 @@ const exec = promisify(execFile);
 
 function parseArgs(argv) {
   const mode = argv.shift() ?? 'e2e';
-  if (!['e2e', 'smoke', 'diagnose', 'browser'].includes(mode)) throw new SafetyError('W00_MODE_REFUSED');
-  const options = { mode, label: `w00-${mode}`, webWorktree: undefined, failAt: undefined, jestArgs: [], browserArgs: [] };
+  if (!['e2e', 'smoke', 'diagnose', 'browser', 'w02-generate', 'w02-verify', 'w02-check'].includes(mode)) throw new SafetyError('W00_MODE_REFUSED');
+  const options = { mode, label: `w00-${mode}`, webWorktree: undefined, failAt: undefined, migrationName: undefined, preflightOnly: false, jestArgs: [], browserArgs: [] };
   while (argv.length) {
     const arg = argv.shift();
     if (arg === '--label') options.label = argv.shift();
     else if (arg === '--web-worktree') options.webWorktree = argv.shift();
     else if (arg === '--fail-at') options.failAt = argv.shift();
+    else if (arg === '--name' && mode === 'w02-generate') options.migrationName = argv.shift();
+    else if (arg === '--preflight' && mode === 'w02-verify' && !options.preflightOnly) options.preflightOnly = true;
     else if (arg === '--' && mode === 'browser') { options.browserArgs.push(...argv); break; }
     else if (mode === 'e2e' && ['--runInBand', '--detectOpenHandles'].includes(arg)) options.jestArgs.push(arg);
     else if (mode === 'e2e' && ['--testNamePattern', '--testPathPatterns'].includes(arg) && argv.length) options.jestArgs.push(arg, argv.shift());
@@ -31,6 +36,8 @@ function parseArgs(argv) {
   if (typeof options.label !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(options.label)) throw new SafetyError('W00_LABEL_REFUSED');
   if (options.failAt && !['db-start', 'api-start'].includes(options.failAt)) throw new SafetyError('W00_FAILURE_STAGE_REFUSED');
   if (mode === 'browser' && (!options.webWorktree || !path.isAbsolute(options.webWorktree))) throw new SafetyError('W00_WEB_WORKTREE_REQUIRED');
+  if (mode === 'w02-generate' && !/^w02_[a-z][a-z0-9_]{1,48}$/.test(options.migrationName ?? '')) throw new SafetyError('W02_MIGRATION_NAME_REFUSED');
+  if (mode.startsWith('w02-') && (options.failAt || options.webWorktree)) throw new SafetyError('W00_ARGUMENT_REFUSED');
   return options;
 }
 
@@ -150,23 +157,34 @@ function observeTermination(child) {
   };
 }
 
-async function runCommand(args, env, onCleanup, { cwd = backend, timeout = 180000, signal } = {}) {
-  assertOwnedDatabase(env);
+async function runCommand(args, env, onCleanup, { cwd = backend, timeout = 180000, signal, requiresShadow = false, forwardDiff, onDiagnostics } = {}) {
+  if (forwardDiff) { assertForwardDiffCommand(args, forwardDiff); assertOwnedMigrationTarget(env); }
+  if (requiresShadow) assertOwnedMigrationTargets(env);
+  else assertOwnedDatabase(env);
   const child = spawn(process.execPath, args, {
     cwd, env, stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true, detached: process.platform !== 'win32',
   });
   // Never forward child stdout/stderr: Prisma/npm/errors may contain secrets.
-  child.stdout.resume();
-  child.stderr.resume();
+  let captured = '';
+  const collect = (chunk) => { if (captured.length < 128 * 1024) captured += chunk.toString().slice(0, 128 * 1024 - captured.length); };
+  if (onDiagnostics) { child.stdout.on('data', collect); child.stderr.on('data', collect); }
+  else { child.stdout.resume(); child.stderr.resume(); }
   const stopping = observeTermination(child);
   onCleanup(stopping.close);
   const timer = setTimeout(stopping.request, timeout);
   const abort = stopping.request;
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
-  try { return await stopping.wait(); }
-  finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+  try {
+    const code = await stopping.wait();
+    if (onDiagnostics) await onDiagnostics(prismaDiagnostics(captured));
+    return code;
+  } finally {
+    captured = '';
+    clearTimeout(timer); signal?.removeEventListener('abort', abort);
+    if (onDiagnostics) { child.stdout.removeListener('data', collect); child.stderr.removeListener('data', collect); }
+  }
 }
 
 async function startApi(env, onCleanup, runtime) {
@@ -224,6 +242,9 @@ async function npmCli() {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.mode.startsWith('w02-')) {
+    return require('./owned-db/w02-runner.cjs').main(options, { runCommand, npmCli });
+  }
   let frontend;
   if (options.mode === 'browser') {
     frontend = path.join(path.resolve(options.webWorktree), 'frontend');
