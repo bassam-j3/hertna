@@ -101,7 +101,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setErrorMsg('');
     setIsLoading(true);
     try {
-      const res = await AuthService.register({
+      await AuthService.register({
         name: fullName,
         phone,
         password,
@@ -109,7 +109,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         neighborhood: selectedNeighborhood,
         userType,
       });
-      onLoginSuccess({ ...res.user, isLoggedIn: true });
+      // التسجيل بلا جلسة: الحساب الجديد عقد تراثي بلا إلحاق طيار، ودخوله
+      // عبر الويب يُفتح فقط للحسابات المُلحقة بسلسلة إثبات W02 — لا
+      // نُعلن دخولاً زائفاً ولا نُخفي الحالة.
+      setErrorMsg('تم استلام طلب التسجيل. الحساب يصبح قابلاً لتسجيل الدخول بعد الالتحاق بالطيار.');
     } catch (err: unknown) {
       const error = err as ApiErrorResponse;
       let finalMsg = 'حدث خطأ أثناء التسجيل';

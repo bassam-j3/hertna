@@ -8,32 +8,77 @@ export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:30
 
 /**
  * Axios instance pre-configured with the base URL and standard headers.
+ *
+ * جهاز المصادقة للويب (W03): اعتمادات الجلسة تعيش في كوكيز HttpOnly
+ * Secure لا يكتبها هذا العميل ولا يقرؤها (بدون الـ localStorage)؛ كل
+ * طلب يرافقه withCredentials وتصنيف العميل الصريح، والطلبات غير الآمنة
+ * تحمل رأس X-CSRF-Token المقروء من كوكي csrf_token.
  */
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
+    'X-Client-Class': 'web',
   },
 });
 
-// Request interceptor to automatically attach JWT token for secure endpoints
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie
+    .split('; ')
+    .find((entry) => entry.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
+
+const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete']);
+
+// Request interceptor: attach the CSRF token header for unsafe cookie requests
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('haretna_token');
-  if (token && config.headers) {
-    config.headers.Authorization = `Bearer ${token}`;
+  const method = (config.method || 'get').toLowerCase();
+  if (UNSAFE_METHODS.has(method) && config.headers) {
+    const csrf = readCookie('csrf_token');
+    if (csrf) {
+      config.headers['X-CSRF-Token'] = csrf;
+    }
   }
   return config;
 }, (error) => {
   return Promise.reject(error);
 });
 
-// Response interceptor to handle unauthorized errors globally
+// التجديد يستخدم النسخة المشتركة نفسها: مُعترِضات الطلب والاستجابة
+// مثبتة عليها (رأس CSRF و withCredentials) — نسخة جديدة بلا اعتراضات
+// تفقد الرأس ويُحظر الطلب 403 من حارس CSRF.
+let refreshFlight: Promise<unknown> | null = null;
+function refreshSession(): Promise<unknown> {
+  if (!refreshFlight) {
+    refreshFlight = apiClient.post('/auth/refresh', {}).finally(() => {
+      refreshFlight = null;
+    });
+  }
+  return refreshFlight;
+}
+
+// Response interceptor: renew once on 401 before conceding the session
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      console.error('Unauthorized! Logging out...');
-      localStorage.removeItem('haretna_token');
+  async (error) => {
+    const original = error.config as (typeof error.config & { _retried?: boolean }) | undefined;
+    const status = error.response?.status;
+    const url: string = original?.url ?? '';
+    const isAuthRoute = url.includes('/auth/');
+    if (status === 401 && original && !original._retried && !isAuthRoute) {
+      original._retried = true;
+      try {
+        await refreshSession();
+        return apiClient(original);
+      } catch {
+        // no session to renew: fall through to the unauthorized broadcast
+      }
+    }
+    if (status === 401) {
+      console.error('Unauthorized! Session invalid.');
       window.dispatchEvent(new Event('auth-unauthorized'));
     }
     return Promise.reject(error);

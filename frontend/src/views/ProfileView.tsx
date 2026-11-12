@@ -1203,10 +1203,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div className="flex gap-2 pt-2">
               <button
-                onClick={() => {
+                onClick={async () => {
                   setIsLogoutModalOpen(false);
                   setIsLoggedOut(true);
-                  logout();
+                  await logout();
                   setIsLoginModalOpen(true);
                   window.location.href = '/';
                 }}
