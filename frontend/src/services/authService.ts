@@ -29,45 +29,54 @@ export interface RegisterDto {
 }
 
 export interface AuthResponse {
-  token: string;
   user: UserProfile;
+  sessionId?: string;
 }
 
-export const setToken = (token: string) => {
-  localStorage.setItem('haretna_token', token);
-};
-
-export const getToken = () => {
-  return localStorage.getItem('haretna_token');
-};
-
-export const removeToken = () => {
-  localStorage.removeItem('haretna_token');
-};
-
+/**
+ * محوّل المصادقة للويب (W03 — الحد الأدنى).
+ *
+ * لا تُخزَّن الشفرات في الـ localStorage إطلاقاً: الاعتمادات الصادرة من
+ * الخادم كوكيز HttpOnly Secure، وتجديد الحامل يتمّ على الخادم من كوكي
+ * سلالة التحديث. كل الطلب غير الآمن يرفع رأس X-CSRF-Token من كوكي
+ * csrf_token المقروء (مقارنة خادمية ثابتة-Zaman ضد الأصل الحرفي).
+ */
 export const AuthService = {
   register: async (data: RegisterDto): Promise<AuthResponse> => {
     const res = await apiClient.post<AuthResponse>('/auth/register', data);
-    if (res.data.token) {
-      setToken(res.data.token);
-    }
     return res.data;
   },
 
   login: async (data: LoginDto): Promise<AuthResponse> => {
     const res = await apiClient.post<AuthResponse>('/auth/login', data);
-    if (res.data.token) {
-      setToken(res.data.token);
-    }
     return res.data;
+  },
+
+  /** رمز ما قبل المصادقة: كوكي csrf_token مقروء قبل أول طلب غير آمن. */
+  fetchCsrf: async (): Promise<{ csrfToken: string }> => {
+    const res = await apiClient.get<{ csrfToken: string }>('/auth/csrf');
+    return res.data;
+  },
+
+  refresh: async (): Promise<AuthResponse> => {
+    const res = await apiClient.post<AuthResponse>('/auth/refresh', {});
+    return res.data;
+  },
+
+  logout: async (): Promise<void> => {
+    await apiClient.post('/auth/logout', {});
+  },
+
+  logoutAllDevices: async (): Promise<number> => {
+    const res = await apiClient.post<{ revokedFamilies: number }>(
+      '/auth/logout-all',
+      {},
+    );
+    return res.data.revokedFamilies;
   },
 
   getProfile: async (): Promise<UserProfile> => {
     const res = await apiClient.get<UserProfile>('/auth/me');
     return res.data;
   },
-
-  logout: () => {
-    removeToken();
-  }
 };

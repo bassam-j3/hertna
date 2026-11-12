@@ -1,11 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { AuthService, UserProfile, getToken } from '../services/authService';
+import { AuthService, UserProfile } from '../services/authService';
 
 interface AuthContextType {
   currentUser: UserProfile | null;
   isLoading: boolean;
   login: (user: UserProfile) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   setIsLoginModalOpen: (isOpen: boolean) => void;
   isLoginModalOpen: boolean;
   selectedLocation: string;
@@ -22,16 +22,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedLocation, setSelectedLocation] = useState('دمشق - حي الروضة');
 
   useEffect(() => {
-    // عند بداية تحميل التطبيق، نتحقق مما إذا كان هناك رمز دخول (Token) محفوظ لجلب بيانات المستخدم مباشرة
+    // عند بداية تحميل التطبيق: إتاحة كوكي CSRF قبل المصادقة، ثم جرّب
+    // استعادة الجلسة من كوكيز HttpOnly إن وُجدت ولو غير منتهية الصلاحية.
     const initAuth = async () => {
-      const token = getToken();
-      if (token) {
+      // إخلاء أي رمز تراثي متبّقٍ من W02 (localStorage) — W03 لا يقرأه.
+      try {
+        localStorage.removeItem('haretna_token');
+      } catch {
+        // ignore
+      }
+      try {
+        await AuthService.fetchCsrf();
+      } catch (error) {
+        console.warn('CSRF handshake unavailable', error);
+      }
+      try {
+        const profile = await AuthService.getProfile();
+        setCurrentUser({ ...profile, isLoggedIn: true });
+      } catch {
+        // كوكي الوصول منتهية (15 دقيقة) لكن التحديث حي: جدد الجلسة
+        // واستعد الهوية من الاستجابة — لا تُضيّع المستخدم مجدداً.
         try {
-          const profile = await AuthService.getProfile();
-          setCurrentUser({ ...profile, isLoggedIn: true });
-        } catch (error) {
-          console.error('Failed to restore session', error);
-          AuthService.logout();
+          const session = await AuthService.refresh();
+          setCurrentUser({ ...session.user, isLoggedIn: true });
+        } catch {
+          // لا جلسة حية ولا تحديث: التطبيق يفتح كزائر.
         }
       }
       setIsLoading(false);
@@ -40,10 +55,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // الاستماع لحدث انتهاء صلاحية الجلسة (401 Unauthorized) وتسجيل خروج المستخدم تلقائياً
     const handleUnauthorized = () => {
-      logout();
+      setCurrentUser(null);
     };
     window.addEventListener('auth-unauthorized', handleUnauthorized);
-    
+
     return () => {
       window.removeEventListener('auth-unauthorized', handleUnauthorized);
     };
@@ -54,8 +69,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoginModalOpen(false);
   };
 
-  const logout = () => {
-    AuthService.logout();
+  // الخروج بلا انتظار يُضيّع الطلب على التنقل؛ الخادم يُبطِل العائلة
+  // حتى بكوكي التحديث وحده، فيُصفّى الجهاز فعلاً لا شكلاً فقط.
+  const logout = async () => {
+    try {
+      await AuthService.logout();
+    } catch (error) {
+      console.warn('Logout request failed', error);
+    }
+    try {
+      localStorage.removeItem('haretna_token');
+    } catch {
+      // ignore
+    }
     setCurrentUser(null);
   };
 
