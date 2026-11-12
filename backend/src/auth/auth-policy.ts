@@ -5,6 +5,7 @@ export interface AuthenticatedActor {
   userId: string;
   userType: ApprovedUserType;
   status: 'active';
+  sessionId?: string;
 }
 
 export interface AuthenticatedRequest {

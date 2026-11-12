@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { Prisma } from '@prisma/client';
 import type { AuthenticatedActor } from '../auth/auth-policy';
 import { MODERATOR_USER_SELECT } from '../common/projections/user.projections';
+import { SessionsService } from '../auth/sessions.service';
 import {
   MODERATOR_INITIATIVE_SELECT,
   MODERATOR_TICKET_SELECT,
@@ -14,7 +15,10 @@ import {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sessions: SessionsService,
+  ) {}
 
   private requireSuperAdmin(actor: AuthenticatedActor): void {
     if (actor.status !== 'active' || actor.userType !== 'super_admin') {
@@ -56,8 +60,12 @@ export class AdminService {
     return this.updateRegularUser(actor, id, { warnings: { increment: 1 } });
   }
 
-  blockUser(actor: AuthenticatedActor, id: string) {
-    return this.updateRegularUser(actor, id, { status: 'blocked' });
+  async blockUser(actor: AuthenticatedActor, id: string) {
+    const user = await this.updateRegularUser(actor, id, { status: 'blocked' });
+    // الحظر يُبطِل كل جلسات الجهاز فوراً (PILOT_SPEC §38/§49/§68):
+    // لا يبقى refresh family حيّاً بعد الحظر — لا إقلاع من كعكة التحديث.
+    await this.sessions.logoutAll(user.id);
+    return user;
   }
 
   activateUser(actor: AuthenticatedActor, id: string) {

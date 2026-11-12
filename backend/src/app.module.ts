@@ -1,6 +1,9 @@
-import { Module } from '@nestjs/common';
+import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
+import { CookiesMiddleware } from './auth/cookies.middleware';
+import { CsrfGuard } from './auth/csrf.guard';
 
 import { AuthModule } from './auth/auth.module';
 import { PostsModule } from './posts/posts.module';
@@ -34,6 +37,18 @@ import { UploadModule } from './upload/upload.module';
     UploadModule,
   ],
   controllers: [],
-  providers: [],
+  providers: [
+    {
+      // حارس CSRF عامًا: كل طلب غير آمن بحامل كوكيز — بما فيه مسارات
+      // المصادقة نفسها — يمرَّ عبر فحص الأصل الحرفي ومطابقة الرمز.
+      provide: APP_GUARD,
+      useClass: CsrfGuard,
+    },
+  ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // تحليل الكوكيز قبل كل شيء: حارس CSRF والاستراتيجية يعتمدان عليه.
+    consumer.apply(CookiesMiddleware).forRoutes('*');
+  }
+}

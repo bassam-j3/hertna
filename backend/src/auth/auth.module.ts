@@ -6,6 +6,8 @@ import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from './jwt.strategy';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { requireJwtSecret } from './auth-policy';
+import { SessionsService } from './sessions.service';
+import { CsrfGuard } from './csrf.guard';
 
 @Module({
   imports: [
@@ -14,12 +16,14 @@ import { requireJwtSecret } from './auth-policy';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
+        // رمية الوصول 15 دقيقة: الشفرة التراثية والشفرات الحاملة للجلسة.
         secret: requireJwtSecret(config.get<unknown>('JWT_SECRET')),
-        signOptions: { expiresIn: '7d' },
+        signOptions: { expiresIn: '15m' },
       }),
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, SessionsService, CsrfGuard],
+  exports: [AuthService, SessionsService, CsrfGuard],
 })
 export class AuthModule {}
