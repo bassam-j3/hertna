@@ -3,10 +3,17 @@ import {
   Get,
   Post,
   Body,
-  UseGuards,
+  Req,
+  Res,
   Request,
+  UseGuards,
+  UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
-import { AuthService } from './auth.service';
+import type { Request as ExpressRequest, Response } from 'express';
+import { AuthService, AuthTransport, resolveTransport } from './auth.service';
+import { SessionsService, ACCESS_TTL_MS } from './sessions.service';
+import { CsrfGuard } from './csrf.guard';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -14,21 +21,200 @@ import type { AuthenticatedRequest } from './auth-policy';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly sessions: SessionsService,
+  ) {}
 
+  // التسجيل بلا جلسات: النقل الذي يصدر جلسات هو تسجيل الدخول حصراً،
+  // والإلحاق الطيار كنّة تُمنح بسلسلة إثبات W02 لا بتسجيل الذات.
   @Post('register')
   register(@Body() registerDto: RegisterDto) {
     return this.authService.register(registerDto);
   }
 
   @Post('login')
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  async login(
+    @Req() request: ExpressRequest,
+    @Body() loginDto: LoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const transport = resolveTransport(request.headers);
+    const result = await this.authService.login(loginDto, transport);
+    if (transport === 'LEGACY' || !result.session) {
+      return result;
+    }
+    if (transport === 'MOBILE_BEARER') {
+      return {
+        token: result.session.accessToken,
+        refreshToken: result.session.refreshToken,
+        sessionId: result.session.sessionId,
+        user: result.user,
+      };
+    }
+    this.setSessionCookies(response, result.session, transport);
+    return { user: result.user, sessionId: result.session.sessionId };
+  }
+
+  /**
+   * تجديد رمز الوصول من سلالة التحديث: كوكيز مسار /auth للويب، أو
+   * جسم الطلب للجوال. إعادة الاستخدام تُبطِل العائلة كاملة.
+   */
+  @Post('refresh')
+  async refresh(
+    @Req() request: ExpressRequest,
+    @Body() body: { refreshToken?: unknown },
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    // عبوة الكوكيز مفحوصة النوع صراحةً: أعمدة express.cookies unknown
+    // لا any — بلا ثغرة زلقان "مفاجئين".
+    const cookies = resolveCookieBag(request);
+    const cookieRefresh = cookies.refresh_token;
+    const bodyRefresh =
+      typeof body?.refreshToken === 'string' ? body.refreshToken : null;
+    if (cookieRefresh !== undefined && bodyRefresh !== null) {
+      throw new ForbiddenException('AUTH_MIXED_TRANSPORT_REJECTED');
+    }
+    const refreshToken = cookieRefresh ?? bodyRefresh;
+    if (typeof refreshToken !== 'string' || refreshToken.length === 0) {
+      throw new UnauthorizedException('AUTH_SESSION_UNAVAILABLE');
+    }
+
+    const result = await this.authService.rotateRefresh(refreshToken);
+    if (cookieRefresh !== undefined) {
+      this.setSessionCookies(response, result.session, 'WEB_COOKIE');
+      return { user: result.user, sessionId: result.session.sessionId };
+    }
+    return {
+      token: result.session.accessToken,
+      refreshToken: result.session.refreshToken,
+      sessionId: result.session.sessionId,
+      user: result.user,
+    };
+  }
+
+  /**
+   * الخروج: يعمل برمز الوصول أو كوكي الوصول أو حامل Bearer، وبكوكي
+   * التحديث وحده أيضاً (بعد انتهاء _ACCESS 15 دقيقة) — لأن الجلسة
+   * المطلقة 7 أيام لا يموت خروجها بإنتهاء الوصول. بلا رمز ولا كوكي:
+   * إخلاء محلي بلا إبطال، ولا باب مفتوح.
+   */
+  @Post('logout')
+  async logout(
+    @Req() request: ExpressRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const cookies = resolveCookieBag(request);
+    const refreshCookie = cookies.refresh_token;
+    const accessCookie = cookies.access_token;
+    const authorization = request.headers.authorization;
+    const bearer =
+      typeof authorization === 'string' && authorization.startsWith('Bearer ')
+        ? authorization.slice('Bearer '.length)
+        : null;
+
+    if (typeof refreshCookie === 'string' && refreshCookie.length > 0) {
+      await this.authService.logoutByRefresh(refreshCookie);
+    } else if (typeof accessCookie === 'string' && accessCookie.length > 0) {
+      await this.authService.logoutByAccess(accessCookie);
+    } else if (typeof bearer === 'string' && bearer.length > 0) {
+      await this.authService.logoutByAccess(bearer);
+    }
+    this.clearSessionCookies(response);
+    return { loggedOut: true };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('logout-all')
+  async logoutAll(@Request() request: AuthenticatedRequest) {
+    return this.authService.logoutAll(request.user.userId);
+  }
+
+  /**
+   * ما قبل المصادقة: رمز CSRF في كوكي مقروء قبل أول طلب غير آمن. مع
+   * جلسة قائمة (كوكي وصول أو تحديث) فالمصافحة تُعيد المرساة القائمة
+   * بلا استبدال — لا يُخلق رمز منقطع عن مرساة الجلسة المخزنة.
+   */
+  @Get('csrf')
+  issueCsrfToken(
+    @Req() request: ExpressRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const cookies = resolveCookieBag(request);
+    const hasSession =
+      typeof cookies.access_token === 'string' ||
+      typeof cookies.refresh_token === 'string';
+    const existing = cookies.csrf_token;
+    if (hasSession && typeof existing === 'string' && existing.length > 0) {
+      return { csrfToken: existing };
+    }
+    const token = CsrfGuard.issueToken();
+    response.cookie('csrf_token', token, cookieOptions(false));
+    return { csrfToken: token };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  getProfile(@Request() req: AuthenticatedRequest) {
-    return this.authService.getProfile(req.user.userId);
+  getProfile(@Request() request: AuthenticatedRequest) {
+    return this.authService.getProfile(request.user.userId);
   }
+
+  private setSessionCookies(
+    response: Response,
+    session: {
+      accessToken: string;
+      refreshToken: string;
+      absoluteExpiresAt: Date;
+      csrfToken?: string | null;
+    },
+    transport: AuthTransport,
+  ) {
+    response.cookie(
+      'access_token',
+      session.accessToken,
+      cookieOptions(true, ACCESS_TTL_MS),
+    );
+    if (typeof session.csrfToken === 'string') {
+      // كوكي CSRF مقروء مربوط بمرساة الجلسة المجزأة: يعيش عمر الجلسة
+      // المطلق (7 أيام) لا 15 دقيقة — التجديد لا يُعيد إصداره لأن
+      // قيد W02 يمنع تدوير المرساة بعد الإدراج.
+      response.cookie('csrf_token', session.csrfToken, {
+        ...cookieOptions(false),
+        expires: session.absoluteExpiresAt,
+      });
+    }
+    if (transport === 'WEB_COOKIE') {
+      response.cookie('refresh_token', session.refreshToken, {
+        ...cookieOptions(true),
+        path: '/api/auth',
+        expires: session.absoluteExpiresAt,
+      });
+    }
+  }
+
+  private clearSessionCookies(response: Response) {
+    response.clearCookie('access_token', cookieOptions(true));
+    response.clearCookie('csrf_token', cookieOptions(false));
+    response.clearCookie('refresh_token', {
+      ...cookieOptions(true),
+      path: '/api/auth',
+    });
+  }
+}
+
+function cookieOptions(httpOnly: boolean, maxAge?: number) {
+  return {
+    httpOnly,
+    sameSite: 'strict' as const,
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
+}
+
+type CookieBag = Partial<Record<string, string>>;
+
+function resolveCookieBag(request: ExpressRequest): CookieBag {
+  const bag = (request as unknown as { cookies?: CookieBag }).cookies;
+  return typeof bag === 'object' && bag !== null ? bag : {};
 }

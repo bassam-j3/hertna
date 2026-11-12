@@ -5,6 +5,13 @@ export const CURRENT_ACTOR_SELECT = {
   id: true,
   status: true,
   userType: true,
+  accountStatus: true,
+  admission: true,
+  neighborhoodId: true,
+  role: true,
+  recordContract: true,
+  legacyFrozen: true,
+  authVersion: true,
 } as const satisfies Prisma.UserSelect;
 
 // Phone is intentionally limited to this authenticated owner's projection.
