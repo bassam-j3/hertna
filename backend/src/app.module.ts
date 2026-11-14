@@ -7,6 +7,7 @@ import { CsrfGuard } from './auth/csrf.guard';
 
 import { AuthModule } from './auth/auth.module';
 import { PostsModule } from './posts/posts.module';
+import { NeighborhoodsModule } from './neighborhoods/neighborhoods.module';
 import { SwapsModule } from './swaps/swaps.module';
 import { InitiativesModule } from './initiatives/initiatives.module';
 import { RatingsModule } from './ratings/ratings.module';
@@ -26,6 +27,7 @@ import { UploadModule } from './upload/upload.module';
     PrismaModule,
     AuthModule,
     PostsModule,
+    NeighborhoodsModule,
     SwapsModule,
     InitiativesModule,
     RatingsModule,

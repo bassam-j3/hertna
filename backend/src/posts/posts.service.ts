@@ -1,118 +1,670 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  ForbiddenException,
-  BadRequestException,
 } from '@nestjs/common';
 import { CreatePostDto } from './dto/create-post.dto';
+import { UpdatePostDto } from './dto/update-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { Prisma, PostType } from '@prisma/client';
-import { POST_BROWSE_SELECT } from '../common/projections/resource.projections';
+import { PostType, Prisma } from '@prisma/client';
+import {
+  ANONYMOUS_QUANTITY_MAX,
+  ANONYMOUS_QUANTITY_MIN,
+  isAnonymousCategoryCode,
+  isAnonymousNeedCode,
+  isStructurallySafeAnonymousPost,
+  POST_AUDIENCE_SELECT,
+  REQUEST_AUDIENCE_WHERE,
+  serializeBrowsePost,
+  type AnonymousCategoryCode,
+  type AnonymousNeedCode,
+  type PostAudienceRow,
+} from '../common/projections/post.projections';
+import {
+  BROWSABLE_POST_NEIGHBORHOOD_WHERE,
+  DETAIL_POST_NEIGHBORHOOD_WHERE,
+  ENABLED_NEIGHBORHOOD_WHERE,
+} from '../neighborhoods/neighborhood.projection';
+import {
+  computeDistanceBand,
+  type CanonicalCentroid,
+  type CanonicalNeighborhoodPoint,
+  type DistanceBand,
+} from '../neighborhoods/distance-band';
 
 export interface FindPostsQuery {
-  type?: PostType;
-  category?: string;
-  search?: string;
+  type?: unknown;
+  category?: unknown;
+  search?: unknown;
   lat?: unknown;
   lng?: unknown;
+  distanceKm?: unknown;
+  radiusKm?: unknown;
+  originNeighborhoodId?: unknown;
+  limit?: unknown;
+  offset?: unknown;
+}
+
+export interface FindPostQuery {
+  lat?: unknown;
+  lng?: unknown;
+  distanceKm?: unknown;
+  radiusKm?: unknown;
+  originNeighborhoodId?: unknown;
+}
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 50;
+const MAX_CATEGORY_LENGTH = 64;
+const MAX_SEARCH_LENGTH = 200;
+
+function optionalString(value: unknown, code: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new BadRequestException(code);
+  }
+  return value;
+}
+
+function boundedInteger(
+  value: unknown,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) {
+    throw new BadRequestException('POST_FILTER_UNAVAILABLE');
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) {
+    throw new BadRequestException('POST_FILTER_UNAVAILABLE');
+  }
+  return parsed;
+}
+
+function centroidOf(point: {
+  centroidLat: number | null;
+  centroidLng: number | null;
+}): CanonicalCentroid | null {
+  if (point.centroidLat === null || point.centroidLng === null) return null;
+  return { lat: point.centroidLat, lng: point.centroidLng };
+}
+
+function postNeighborhoodPoint(
+  post: PostAudienceRow,
+): CanonicalNeighborhoodPoint | null {
+  if (!post.neighborhood) return null;
+  return {
+    id: post.neighborhood.id,
+    centroid: centroidOf(post.neighborhood),
+  };
 }
 
 @Injectable()
 /**
  * خدمة الطلبات (Posts Service)
  *
- * تتعامل مباشرة مع قاعدة البيانات Prisma وتنفذ المنطق البرمجي (Business Logic)
- * لحفظ، استرجاع، وحذف الطلبات.
+ * W04: REQUEST-only publication, structured anonymity and coarse canonical
+ * geography. Free text/photo anonymous rows are never rendered, and every
+ * browse/detail query is audience-safe.
  */
 export class PostsService {
   constructor(private prisma: PrismaService) {}
 
   async create(createPostDto: CreatePostDto, userId: string) {
-    // No free-text/photo anonymous publication until controlled templates exist.
+    this.rejectCallerAuthority(createPostDto);
+    const neighborhoodId = await this.resolveEnabledNeighborhoodId(
+      createPostDto.neighborhoodId,
+    );
+
     if (createPostDto.isAnonymous) {
-      throw new ForbiddenException('POST_ANONYMOUS_UNAVAILABLE');
+      return this.createAnonymous(createPostDto, userId, neighborhoodId);
     }
-    if (createPostDto.distanceKm !== undefined) {
-      throw new BadRequestException('POST_DISTANCE_UNAVAILABLE');
-    }
-    // Demand-driven paradigm: all posts are strictly REQUEST.
-    return this.prisma.post.create({
-      data: {
-        title: createPostDto.title,
-        category: createPostDto.category,
-        urgent: createPostDto.urgent,
-        image: createPostDto.image,
-        tags: createPostDto.tags,
-        type: PostType.REQUEST,
-        description: createPostDto.description || '',
-        location: createPostDto.location || '',
-        isAnonymous: false,
-        userId,
-      },
-      select: POST_BROWSE_SELECT,
-    });
+    return this.createOrdinary(createPostDto, userId, neighborhoodId);
   }
 
-  // Canonical centroid/distance work is deferred. Never query private personal
-  // coordinates or evaluate attacker-selected origins in this legacy endpoint.
   async findAll(query: FindPostsQuery) {
-    if (query.lat !== undefined || query.lng !== undefined) {
-      throw new BadRequestException('POST_ORIGIN_UNAVAILABLE');
-    }
-    if (query.type && query.type !== PostType.REQUEST) {
+    this.rejectCoordinateQuery(query);
+    const type = optionalString(query.type, 'POST_FILTER_UNAVAILABLE');
+    if (type !== undefined && type !== PostType.REQUEST) {
       throw new BadRequestException('POST_FILTER_UNAVAILABLE');
     }
-    const where: Prisma.PostWhereInput = {
-      isAnonymous: false,
-      type: PostType.REQUEST,
-    };
-    if (query.category) {
-      where.category = query.category;
+    const category = optionalString(query.category, 'POST_FILTER_UNAVAILABLE');
+    if (category !== undefined && category.length > MAX_CATEGORY_LENGTH) {
+      throw new BadRequestException('POST_FILTER_UNAVAILABLE');
     }
-    if (query.search) {
-      where.OR = [
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { description: { contains: query.search, mode: 'insensitive' } },
-      ];
+    const search = optionalString(
+      query.search,
+      'POST_FILTER_UNAVAILABLE',
+    )?.trim();
+    if (search !== undefined && search.length > MAX_SEARCH_LENGTH) {
+      throw new BadRequestException('POST_FILTER_UNAVAILABLE');
+    }
+    const take = boundedInteger(query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
+    const skip = boundedInteger(query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+    const origin = await this.resolveOrigin(query.originNeighborhoodId);
+
+    const and: Prisma.PostWhereInput[] = [
+      REQUEST_AUDIENCE_WHERE,
+      BROWSABLE_POST_NEIGHBORHOOD_WHERE,
+    ];
+    if (category !== undefined) and.push({ category });
+    if (search) {
+      // Anonymous rows have empty persisted text, so free-text search can never
+      // probe or reconstruct their generated template content.
+      and.push({
+        OR: [
+          { title: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } },
+        ],
+      });
     }
 
-    return this.prisma.post.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      select: POST_BROWSE_SELECT,
+    const rows = await this.prisma.post.findMany({
+      where: { AND: and },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
+      skip,
+      select: POST_AUDIENCE_SELECT,
+    });
+    return rows.flatMap((row) => {
+      const serialized = serializeBrowsePost(row, this.bandFor(row, origin));
+      return serialized ? [serialized] : [];
     });
   }
 
-  async findOne(id: string) {
-    const post = await this.prisma.post.findFirst({
-      where: { id, isAnonymous: false, type: PostType.REQUEST },
-      select: POST_BROWSE_SELECT,
+  async findOne(id: string, query: FindPostQuery = {}) {
+    this.rejectCoordinateQuery(query);
+    const origin = await this.resolveOrigin(query.originNeighborhoodId);
+    const row = await this.prisma.post.findFirst({
+      where: {
+        AND: [{ id }, REQUEST_AUDIENCE_WHERE, DETAIL_POST_NEIGHBORHOOD_WHERE],
+      },
+      select: POST_AUDIENCE_SELECT,
     });
+    if (!row) throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
 
-    if (!post) {
+    const serialized = serializeBrowsePost(row, this.bandFor(row, origin));
+    if (!serialized) throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+    return serialized;
+  }
+
+  async update(id: string, updatePostDto: UpdatePostDto, userId: string) {
+    this.rejectCallerAuthority(updatePostDto);
+    const existing = await this.prisma.post.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        recordContract: true,
+        legacyFrozen: true,
+        type: true,
+        isAnonymous: true,
+        urgent: true,
+        title: true,
+        description: true,
+        location: true,
+        image: true,
+        tags: true,
+        lat: true,
+        lng: true,
+        category: true,
+        anonymousCategoryCode: true,
+        anonymousNeedCode: true,
+        anonymousQuantity: true,
+        neighborhoodId: true,
+        neighborhood: {
+          select: { pilotEnabled: true, archivedAt: true },
+        },
+      },
+    });
+    if (
+      !existing ||
+      existing.userId !== userId ||
+      existing.type !== PostType.REQUEST
+    ) {
+      // Legacy OFFER rows are never editable or convertible into REQUEST.
+      throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+    }
+    // PILOT lifecycle mutations belong to a later workstream and are never
+    // silently downgraded here; W02 legacy snapshots stay read-only.
+    if (existing.recordContract !== 'QUARANTINED' || existing.legacyFrozen) {
+      throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+    }
+    if (
+      existing.neighborhoodId !== null &&
+      (!existing.neighborhood ||
+        !existing.neighborhood.pilotEnabled ||
+        existing.neighborhood.archivedAt !== null)
+    ) {
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
 
-    return post;
+    if (existing.isAnonymous) {
+      // Non-actionable unsafe historic anonymous rows stay quarantined.
+      if (!isStructurallySafeAnonymousPost(existing)) {
+        throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+      }
+      if (updatePostDto.isAnonymous === false) {
+        return this.toggleToOrdinary(existing.id, updatePostDto);
+      }
+      return this.updateAnonymous(existing, updatePostDto);
+    }
+
+    if (updatePostDto.isAnonymous === true) {
+      // Toggle-to-anonymous cannot silently retain free text or photos.
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+    return this.updateOrdinary(existing, updatePostDto);
   }
 
   async remove(id: string, userId: string) {
     const post = await this.prisma.post.findUnique({
       where: { id },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+        recordContract: true,
+        legacyFrozen: true,
+        type: true,
+      },
     });
 
-    if (!post) {
+    if (
+      !post ||
+      post.userId !== userId ||
+      post.recordContract !== 'QUARANTINED' ||
+      post.legacyFrozen ||
+      post.type !== PostType.REQUEST
+    ) {
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
 
-    if (post.userId !== userId) {
-      throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+    try {
+      return await this.prisma.post.delete({
+        where: { id },
+        select: { id: true },
+      });
+    } catch (error) {
+      // Exchange history references requests with a restrictive FK, and a
+      // concurrent delete can win the race. Refuse both without exposing
+      // whether a swap/rating graph exists.
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === 'P2003' || code === 'P2025') {
+        throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+      }
+      throw error;
+    }
+  }
+
+  private async createAnonymous(
+    dto: CreatePostDto,
+    userId: string,
+    neighborhoodId: string | null,
+  ) {
+    this.rejectAnonymousFreeContent(dto);
+    const categoryCode = this.requireAnonymousCategoryCode(
+      dto.anonymousCategoryCode,
+    );
+    const needCode = this.requireAnonymousNeedCode(dto.anonymousNeedCode);
+    const quantity = this.requireAnonymousQuantity(dto.anonymousQuantity);
+    if (dto.category !== undefined && dto.category !== categoryCode) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
     }
 
-    return this.prisma.post.delete({
+    const row = await this.prisma.post.create({
+      data: {
+        // No free text/photo is ever persisted for a structured anonymous row.
+        title: '',
+        description: '',
+        location: '',
+        category: categoryCode,
+        type: PostType.REQUEST,
+        urgent: dto.urgent ?? false,
+        image: null,
+        tags: [],
+        lat: null,
+        lng: null,
+        distanceKm: null,
+        isAnonymous: true,
+        neighborhoodId,
+        anonymousCategoryCode: categoryCode,
+        anonymousNeedCode: needCode,
+        anonymousQuantity: quantity,
+        userId,
+      },
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row);
+  }
+
+  private async createOrdinary(
+    dto: CreatePostDto,
+    userId: string,
+    neighborhoodId: string | null,
+  ) {
+    if (
+      dto.anonymousCategoryCode !== undefined ||
+      dto.anonymousNeedCode !== undefined ||
+      dto.anonymousQuantity !== undefined
+    ) {
+      throw new BadRequestException();
+    }
+    const title = typeof dto.title === 'string' ? dto.title.trim() : '';
+    const category =
+      typeof dto.category === 'string' ? dto.category.trim() : '';
+    if (!title || !category) throw new BadRequestException();
+
+    const row = await this.prisma.post.create({
+      data: {
+        title,
+        description: dto.description || '',
+        category,
+        type: PostType.REQUEST,
+        urgent: dto.urgent ?? false,
+        location: dto.location || '',
+        image: dto.image ?? null,
+        tags: dto.tags ?? [],
+        lat: null,
+        lng: null,
+        distanceKm: null,
+        isAnonymous: false,
+        neighborhoodId,
+        userId,
+      },
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row);
+  }
+
+  private async updateAnonymous(
+    existing: { id: string; urgent: boolean },
+    dto: UpdatePostDto,
+  ) {
+    if (
+      dto.title !== undefined ||
+      dto.category !== undefined ||
+      (dto.description !== undefined && dto.description !== '') ||
+      (dto.location !== undefined && dto.location !== '') ||
+      dto.image !== undefined ||
+      (Array.isArray(dto.tags) && dto.tags.length > 0)
+    ) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+
+    const data: Prisma.PostUpdateInput = {};
+    if (dto.anonymousCategoryCode !== undefined) {
+      const categoryCode = this.requireAnonymousCategoryCode(
+        dto.anonymousCategoryCode,
+      );
+      data.anonymousCategoryCode = categoryCode;
+      // `category` mirrors the controlled anonymous category so existing
+      // category filters cannot silently diverge.
+      data.category = categoryCode;
+    }
+    if (dto.anonymousNeedCode !== undefined) {
+      data.anonymousNeedCode = this.requireAnonymousNeedCode(
+        dto.anonymousNeedCode,
+      );
+    }
+    if (dto.anonymousQuantity !== undefined) {
+      data.anonymousQuantity = this.requireAnonymousQuantity(
+        dto.anonymousQuantity,
+      );
+    }
+    if (dto.urgent !== undefined) {
+      if (typeof dto.urgent !== 'boolean') throw new BadRequestException();
+      data.urgent = dto.urgent;
+    }
+    if (dto.neighborhoodId !== undefined) {
+      const neighborhoodId = await this.resolveEnabledNeighborhoodId(
+        dto.neighborhoodId,
+      );
+      if (neighborhoodId !== null) {
+        data.neighborhood = { connect: { id: neighborhoodId } };
+      }
+    }
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException();
+    }
+
+    const row = await this.prisma.post.update({
+      where: { id: existing.id },
+      data,
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row);
+  }
+
+  private async toggleToOrdinary(id: string, dto: UpdatePostDto) {
+    const title = typeof dto.title === 'string' ? dto.title.trim() : '';
+    const category =
+      typeof dto.category === 'string' ? dto.category.trim() : '';
+    if (!title || !category) throw new BadRequestException();
+    if (
+      dto.anonymousCategoryCode !== undefined ||
+      dto.anonymousNeedCode !== undefined ||
+      dto.anonymousQuantity !== undefined
+    ) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+    if (dto.urgent !== undefined && typeof dto.urgent !== 'boolean') {
+      throw new BadRequestException();
+    }
+
+    const data: Prisma.PostUpdateInput = {
+      isAnonymous: false,
+      title,
+      category,
+      description: typeof dto.description === 'string' ? dto.description : '',
+      location: typeof dto.location === 'string' ? dto.location : '',
+      image: typeof dto.image === 'string' ? dto.image : null,
+      tags: Array.isArray(dto.tags) ? dto.tags : [],
+      ...(dto.urgent !== undefined && { urgent: dto.urgent }),
+      anonymousCategoryCode: null,
+      anonymousNeedCode: null,
+      anonymousQuantity: null,
+    };
+    if (dto.neighborhoodId !== undefined) {
+      const neighborhoodId = await this.resolveEnabledNeighborhoodId(
+        dto.neighborhoodId,
+      );
+      if (neighborhoodId !== null) {
+        data.neighborhood = { connect: { id: neighborhoodId } };
+      }
+    }
+
+    const row = await this.prisma.post.update({
       where: { id },
+      data,
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row);
+  }
+
+  private async updateOrdinary(existing: { id: string }, dto: UpdatePostDto) {
+    if (
+      dto.anonymousCategoryCode !== undefined ||
+      dto.anonymousNeedCode !== undefined ||
+      dto.anonymousQuantity !== undefined
+    ) {
+      throw new BadRequestException();
+    }
+
+    const data: Prisma.PostUpdateInput = {};
+    if (dto.title !== undefined) {
+      if (typeof dto.title !== 'string') throw new BadRequestException();
+      const title = dto.title.trim();
+      if (!title) throw new BadRequestException();
+      data.title = title;
+    }
+    if (dto.category !== undefined) {
+      if (typeof dto.category !== 'string') throw new BadRequestException();
+      const category = dto.category.trim();
+      if (!category) throw new BadRequestException();
+      data.category = category;
+    }
+    if (dto.description !== undefined) {
+      if (typeof dto.description !== 'string') throw new BadRequestException();
+      data.description = dto.description;
+    }
+    if (dto.location !== undefined) {
+      if (typeof dto.location !== 'string') throw new BadRequestException();
+      data.location = dto.location;
+    }
+    if (dto.image !== undefined) {
+      if (typeof dto.image !== 'string') throw new BadRequestException();
+      data.image = dto.image;
+    }
+    if (dto.tags !== undefined) {
+      if (!Array.isArray(dto.tags)) throw new BadRequestException();
+      data.tags = dto.tags;
+    }
+    if (dto.urgent !== undefined) {
+      if (typeof dto.urgent !== 'boolean') throw new BadRequestException();
+      data.urgent = dto.urgent;
+    }
+    if (dto.neighborhoodId !== undefined) {
+      const neighborhoodId = await this.resolveEnabledNeighborhoodId(
+        dto.neighborhoodId,
+      );
+      if (neighborhoodId !== null) {
+        data.neighborhood = { connect: { id: neighborhoodId } };
+      }
+    }
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException();
+    }
+
+    const row = await this.prisma.post.update({
+      where: { id: existing.id },
+      data,
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row);
+  }
+
+  private rejectCallerAuthority(dto: CreatePostDto | UpdatePostDto): void {
+    if (dto.distanceKm !== undefined) {
+      throw new BadRequestException('POST_DISTANCE_UNAVAILABLE');
+    }
+    if (dto.lat !== undefined || dto.lng !== undefined) {
+      throw new BadRequestException('POST_ORIGIN_UNAVAILABLE');
+    }
+    if (dto.type !== undefined && dto.type !== PostType.REQUEST) {
+      throw new BadRequestException();
+    }
+  }
+
+  private rejectCoordinateQuery(query: {
+    lat?: unknown;
+    lng?: unknown;
+    distanceKm?: unknown;
+    radiusKm?: unknown;
+  }): void {
+    // Caller-authored distance/radius is never honored, even if the query also
+    // carries an otherwise-valid canonical origin.
+    if (query.distanceKm !== undefined || query.radiusKm !== undefined) {
+      throw new BadRequestException('POST_DISTANCE_UNAVAILABLE');
+    }
+    if (query.lat !== undefined || query.lng !== undefined) {
+      throw new BadRequestException('POST_ORIGIN_UNAVAILABLE');
+    }
+  }
+
+  private rejectAnonymousFreeContent(dto: CreatePostDto): void {
+    if (
+      dto.title !== undefined ||
+      (dto.description !== undefined && dto.description !== '') ||
+      (dto.location !== undefined && dto.location !== '') ||
+      dto.image !== undefined ||
+      (Array.isArray(dto.tags) && dto.tags.length > 0)
+    ) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+  }
+
+  private requireAnonymousCategoryCode(
+    value: string | undefined,
+  ): AnonymousCategoryCode {
+    if (!isAnonymousCategoryCode(value)) {
+      throw new BadRequestException();
+    }
+    return value;
+  }
+
+  private requireAnonymousNeedCode(
+    value: string | undefined,
+  ): AnonymousNeedCode {
+    if (!isAnonymousNeedCode(value)) {
+      throw new BadRequestException();
+    }
+    return value;
+  }
+
+  private requireAnonymousQuantity(value: number | undefined): number {
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < ANONYMOUS_QUANTITY_MIN ||
+      value > ANONYMOUS_QUANTITY_MAX
+    ) {
+      throw new BadRequestException();
+    }
+    return value;
+  }
+
+  private async resolveEnabledNeighborhoodId(
+    value: string | undefined,
+  ): Promise<string | null> {
+    if (value === undefined) return null;
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new BadRequestException();
+    }
+    const neighborhood = await this.prisma.neighborhood.findFirst({
+      where: { id: value, ...ENABLED_NEIGHBORHOOD_WHERE },
       select: { id: true },
     });
+    if (!neighborhood) throw new BadRequestException();
+    return neighborhood.id;
+  }
+
+  private async resolveOrigin(
+    value: unknown,
+  ): Promise<CanonicalNeighborhoodPoint | null> {
+    const id = optionalString(value, 'POST_ORIGIN_UNAVAILABLE');
+    if (id === undefined) return null;
+    const neighborhood = await this.prisma.neighborhood.findFirst({
+      where: { id, ...ENABLED_NEIGHBORHOOD_WHERE },
+      select: { id: true, centroidLat: true, centroidLng: true },
+    });
+    if (!neighborhood) {
+      throw new BadRequestException('POST_ORIGIN_UNAVAILABLE');
+    }
+    return {
+      id: neighborhood.id,
+      centroid: centroidOf(neighborhood),
+    };
+  }
+
+  private bandFor(
+    post: PostAudienceRow,
+    origin: CanonicalNeighborhoodPoint | null,
+  ): DistanceBand {
+    if (!origin) return 'UNKNOWN';
+    return computeDistanceBand(origin, postNeighborhoodPoint(post));
+  }
+
+  private requireSerialized(row: PostAudienceRow): Record<string, unknown> {
+    const serialized = serializeBrowsePost(row, 'UNKNOWN');
+    if (!serialized) {
+      // A row that cannot satisfy the audience contract must never be returned.
+      throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+    }
+    return serialized;
   }
 }

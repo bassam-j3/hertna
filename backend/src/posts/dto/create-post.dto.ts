@@ -1,9 +1,30 @@
-import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsNumber, IsArray, IsIn } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsBoolean,
+  IsNumber,
+  IsArray,
+  IsIn,
+  IsInt,
+  Max,
+  Min,
+  Allow,
+} from 'class-validator';
+import {
+  ANONYMOUS_CATEGORY_CODES,
+  ANONYMOUS_NEED_CODES,
+  ANONYMOUS_QUANTITY_MAX,
+  ANONYMOUS_QUANTITY_MIN,
+} from '../../common/projections/post.projections';
 
 export class CreatePostDto {
+  // Ordinary requests require a non-empty title; structured anonymous requests
+  // must omit it. The service enforces the mode-specific contract.
   @IsString()
   @IsNotEmpty()
-  title: string;
+  @IsOptional()
+  title?: string;
 
   @IsString()
   @IsOptional()
@@ -11,20 +32,32 @@ export class CreatePostDto {
 
   @IsString()
   @IsNotEmpty()
-  category: string;
+  @IsOptional()
+  category?: string;
 
+  // All posts are REQUEST. OFFER is still present in the legacy enum but is not
+  // accepted from callers.
   @IsString()
   @IsNotEmpty()
-  @IsIn(['OFFER', 'REQUEST'])
-  type: 'OFFER' | 'REQUEST';
+  @IsOptional()
+  @IsIn(['REQUEST'])
+  type?: 'REQUEST';
 
   @IsBoolean()
   @IsOptional()
   urgent?: boolean;
 
+  // Declared only to reject caller-authoritative distance explicitly.
   @IsNumber()
   @IsOptional()
   distanceKm?: number;
+
+  // Declared only to reject arbitrary coordinate injection explicitly.
+  @Allow()
+  lat?: unknown;
+
+  @Allow()
+  lng?: unknown;
 
   @IsString()
   @IsOptional()
@@ -39,6 +72,29 @@ export class CreatePostDto {
   isAnonymous?: boolean;
 
   @IsArray()
+  @IsString({ each: true })
   @IsOptional()
   tags?: string[];
+
+  // Optional enabled canonical destination neighborhood. Never a free-text
+  // location and never a personal coordinate.
+  @IsString()
+  @IsOptional()
+  neighborhoodId?: string;
+
+  @IsString()
+  @IsOptional()
+  @IsIn([...ANONYMOUS_CATEGORY_CODES])
+  anonymousCategoryCode?: string;
+
+  @IsString()
+  @IsOptional()
+  @IsIn([...ANONYMOUS_NEED_CODES])
+  anonymousNeedCode?: string;
+
+  @IsInt()
+  @Min(ANONYMOUS_QUANTITY_MIN)
+  @Max(ANONYMOUS_QUANTITY_MAX)
+  @IsOptional()
+  anonymousQuantity?: number;
 }
