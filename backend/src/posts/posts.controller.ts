@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Delete,
@@ -9,8 +10,13 @@ import {
   Request,
   Query,
 } from '@nestjs/common';
-import { PostsService, type FindPostsQuery } from './posts.service';
+import {
+  PostsService,
+  type FindPostQuery,
+  type FindPostsQuery,
+} from './posts.service';
 import { CreatePostDto } from './dto/create-post.dto';
+import { UpdatePostDto } from './dto/update-post.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
 
@@ -18,8 +24,8 @@ import type { AuthenticatedRequest } from '../auth/auth-policy';
 /**
  * متحكم الطلبات (Posts Controller)
  *
- * يعالج الطلبات القادمة لإنشاء، جلب، أو حذف منشورات (إعارة/تبرع/عاجل).
- * يستخدم الـ JwtAuthGuard للتأكد من أن المستخدم مسجل دخول.
+ * يعالج الطلبات القادمة لإنشاء، جلب، تعديل، أو حذف منشورات.
+ * كل المنشورات طلبات (REQUEST)؛ القراءة مصادَق عليها ومشروطة بالجمهور.
  */
 export class PostsController {
   constructor(private readonly postsService: PostsService) {}
@@ -41,8 +47,18 @@ export class PostsController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
-    return this.postsService.findOne(id);
+  findOne(@Param('id') id: string, @Query() query: FindPostQuery) {
+    return this.postsService.findOne(id, query);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() updatePostDto: UpdatePostDto,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.postsService.update(id, updatePostDto, req.user.userId);
   }
 
   @UseGuards(JwtAuthGuard)
