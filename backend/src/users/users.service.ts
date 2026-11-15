@@ -74,7 +74,14 @@ export class UsersService {
   }
 
   async uploadAndUpdateAvatar(userId: string, file: StrictUploadedFile) {
-    const result = await this.uploadService.uploadFile(file, 'avatars', userId);
+    const result = await this.uploadService.uploadFile(
+      file,
+      'avatars',
+      userId,
+      'PUBLIC',
+      'AVATAR',
+      userId,
+    );
     const user = await this.updateAvatar(userId, result.url);
     return { avatarUrl: result.url, user };
   }

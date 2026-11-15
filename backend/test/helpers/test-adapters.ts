@@ -43,6 +43,46 @@ export class TestStorage {
     this.objects.set(key, Buffer.from(buffer));
     return Promise.resolve(`/w00-test-storage/${key}`);
   }
+  readonly provider = 'LOCAL';
+  isConfigured(): boolean {
+    return true;
+  }
+  async read(
+    bucket: string,
+    destinationKey: string,
+    visibility?: string,
+  ): Promise<Buffer> {
+    await Promise.resolve();
+    void visibility;
+    const key = `${bucket}/${destinationKey}`;
+    const value = this.objects.get(key);
+    if (!value) throw new Error('W00_STORAGE_NOT_FOUND');
+    return Buffer.from(value);
+  }
+  async remove(
+    bucket: string,
+    destinationKey: string,
+    visibility?: string,
+  ): Promise<void> {
+    await Promise.resolve();
+    void visibility;
+    const key = `${bucket}/${destinationKey}`;
+    this.objects.delete(key);
+  }
+  async exists(
+    bucket: string,
+    destinationKey: string,
+    visibility?: string,
+  ): Promise<boolean> {
+    await Promise.resolve();
+    void visibility;
+    const key = `${bucket}/${destinationKey}`;
+    return this.objects.has(key);
+  }
+  async healthCheck(): Promise<boolean> {
+    await Promise.resolve();
+    return true;
+  }
   clear(): void {
     this.objects.clear();
   }
