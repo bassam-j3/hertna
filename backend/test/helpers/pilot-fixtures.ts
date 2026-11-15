@@ -176,6 +176,12 @@ export async function clearPilotFixtures(
   assertFixtureOwnership(fixtures);
   const actorIds = ACTOR_ALIASES.map((alias) => fixtures.actors[alias].id);
   await prisma.$transaction([
+    prisma.purgeTask.deleteMany({
+      where: { storedObject: { createdById: { in: actorIds } } },
+    }),
+    prisma.storedObject.deleteMany({
+      where: { createdById: { in: actorIds } },
+    }),
     prisma.favorite.deleteMany({
       where: {
         OR: [
