@@ -1,12 +1,18 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { PostType, Prisma } from '@prisma/client';
+import {
+  PostType,
+  Prisma,
+  SwapStatus,
+  RequestAvailability,
+} from '@prisma/client';
 import {
   ANONYMOUS_QUANTITY_MAX,
   ANONYMOUS_QUANTITY_MIN,
@@ -666,5 +672,85 @@ export class PostsService {
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
     return serialized;
+  }
+
+  async reopen(postId: string, userId: string, body: Record<string, unknown>) {
+    return this.prisma.$transaction(async (tx) => {
+      // Parent request lock precedes the swap row; the reopening trigger
+      // takes the same order, so concurrent reopen/accept races serialize.
+      await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId} FOR UPDATE`;
+      const post = await tx.post.findUnique({ where: { id: postId } });
+      if (!post || post.userId !== userId)
+        throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+      const expectedVersion =
+        body?.expectedVersion !== undefined
+          ? Number(body.expectedVersion)
+          : undefined;
+      if (expectedVersion !== undefined && post.version !== expectedVersion) {
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      }
+      const cancelledSwapId = (body?.cancelledSwapId ?? '') as string;
+      if (!cancelledSwapId)
+        throw new BadRequestException('POST_RESOURCE_UNAVAILABLE');
+
+      await tx.$queryRaw`SELECT id FROM swap_items WHERE id = ${cancelledSwapId} FOR UPDATE`;
+      const swap = await tx.swapItem.findUnique({
+        where: { id: cancelledSwapId },
+      });
+      if (!swap || swap.postId !== postId)
+        throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
+      if (swap.status !== SwapStatus.CANCELLED)
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      if (swap.caseHeld || swap.obligationHeld)
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      // first handover claim blocks reopening
+      const handoverCount = await tx.exchangeConfirmation.count({
+        where: { swapId: cancelledSwapId, phase: 'HANDOVER' },
+      });
+      if (handoverCount > 0)
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      // terminal fulfilled cannot reopen
+      if (
+        post.availability === RequestAvailability.FULFILLED ||
+        post.availability === RequestAvailability.ARCHIVED ||
+        post.availability !== RequestAvailability.CLOSED_UNFULFILLED ||
+        post.matchedSwapId !== cancelledSwapId
+      ) {
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      }
+      const openObligation = await tx.exchangeObligation.findFirst({
+        where: { status: 'OPEN', swap: { postId } },
+      });
+      if (openObligation)
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+
+      // create reopening record
+      await tx.requestReopening.create({
+        data: {
+          postId,
+          cancelledSwapId,
+          actorId: userId,
+          fromVersion: post.version ?? 1,
+          toVersion: (post.version ?? 1) + 1,
+          reasonCode: (body?.reasonCode ?? 'REOPENED') as string,
+          verificationReference: (body?.verificationReference ??
+            'reopen') as string,
+          reopenedAt: new Date(),
+        },
+      });
+
+      const updated = await tx.post.update({
+        where: { id: postId },
+        data: {
+          availability: RequestAvailability.OPEN,
+          version: (post.version ?? 1) + 1,
+        },
+      });
+      return {
+        id: updated.id,
+        availability: updated.availability,
+        version: updated.version,
+      };
+    });
   }
 }

@@ -1,0 +1,576 @@
+import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
+import {
+  makeAdmittedActor,
+  makePilotAuthorizer,
+  makeW06Fixture,
+  type W06Actor,
+  type W06Fixture,
+} from './helpers/w06-fixtures';
+
+function payload(response: { body: unknown }): Record<string, unknown> {
+  return response.body as Record<string, unknown>;
+}
+
+describe('W06 exchange lifecycle against real W02 triggers', () => {
+  let owned: OwnedApp;
+  let fx: W06Fixture;
+  let amendRequester: W06Actor;
+  let amendHelper: W06Actor;
+  beforeAll(async () => {
+    owned = await createOwnedApp();
+    fx = await makeW06Fixture(owned.prisma, owned.app.getHttpServer());
+    const authorizer = await makePilotAuthorizer(
+      owned.prisma,
+      fx.neighborhoodId,
+    );
+    amendRequester = await makeAdmittedActor(
+      owned.prisma,
+      fx.neighborhoodId,
+      'amend-requester',
+      authorizer.id,
+    );
+    amendHelper = await makeAdmittedActor(
+      owned.prisma,
+      fx.neighborhoodId,
+      'amend-helper',
+      authorizer.id,
+    );
+    await Promise.all([fx.login(amendRequester), fx.login(amendHelper)]);
+  });
+  afterAll(async () => {
+    await owned?.close();
+  });
+
+  const bearer = async (actor: W06Actor) => ({
+    Authorization: `Bearer ${await fx.login(actor)}`,
+  });
+  const apply = async (postId: string, actor = fx.helper) => {
+    const response = await fx
+      .http()
+      .post('/api/swaps')
+      .set(await bearer(actor))
+      .send({ postId });
+    expect(response.status).toBe(201);
+    expect(payload(response).status).toBe('PENDING');
+    return payload(response).id as string;
+  };
+  const propose = async (
+    swapId: string,
+    body: Record<string, unknown> = {
+      assistanceKind: 'DONATION',
+      returnRequired: false,
+      conditions: 'W06 synthetic terms',
+    },
+  ) => {
+    const response = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/terms`)
+      .set(await bearer(fx.helper))
+      .send(body);
+    expect(response.status).toBe(201);
+    return payload(response).version as number;
+  };
+  const accept = async (
+    swapId: string,
+    termsVersion = 1,
+    expectedVersion = 1,
+  ) => {
+    const response = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/accept`)
+      .set(await bearer(fx.requester))
+      .send({ termsVersion, expectedVersion });
+    return response;
+  };
+  const handover = async (
+    swapId: string,
+    actor: W06Actor,
+    expected = 2,
+    termsVersion = 1,
+  ) => {
+    const response = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/handover`)
+      .set(await bearer(actor))
+      .send({ termsVersion, expectedVersion: expected });
+    return response;
+  };
+  const fulfill = async (
+    swapId: string,
+    actor: W06Actor,
+    expected: number,
+    termsVersion = 1,
+  ) => {
+    const response = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/fulfillment`)
+      .set(await bearer(actor))
+      .send({ termsVersion, expectedVersion: expected });
+    return response;
+  };
+
+  it('accepts one exact terms version, closes every loser and records bilateral proof', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 accept race');
+    const winner = await apply(postId);
+    const loser = await apply(postId, fx.outsider);
+    expect(await propose(winner)).toBe(1);
+
+    const response = await accept(winner, 1, 1);
+    expect(response.status).toBe(201);
+    expect(payload(response).status).toBe('ACCEPTED');
+
+    const swap = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: winner },
+    });
+    const losing = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: loser },
+    });
+    const post = await owned.prisma.post.findUniqueOrThrow({
+      where: { id: postId },
+    });
+    expect(swap).toMatchObject({ status: 'ACCEPTED', version: 2 });
+    expect(swap.currentAcceptedTermsId).not.toBeNull();
+    expect(losing).toMatchObject({
+      status: 'CANCELLED',
+      version: 2,
+      terminalReason: 'NOT_SELECTED',
+    });
+    expect(losing.terminalAt).not.toBeNull();
+    expect(post).toMatchObject({
+      availability: 'MATCHED',
+      version: 2,
+      matchedSwapId: winner,
+    });
+    expect(
+      await owned.prisma.termsAcknowledgment.count({
+        where: { swapId: winner, termsVersion: 1 },
+      }),
+    ).toBe(2);
+    const events = await owned.prisma.outboxEvent.findMany({
+      where: {
+        OR: [
+          { aggregateId: winner },
+          { aggregateId: swap.currentAcceptedTermsId! },
+        ],
+      },
+      select: { eventType: true },
+    });
+    expect(events.map((event) => event.eventType)).toEqual(
+      expect.arrayContaining([
+        'SWAP_APPLICATION_CREATED',
+        'TERMS_PROPOSED',
+        'SWAP_ACCEPTED',
+      ]),
+    );
+  });
+
+  it('moves donation through bilateral handover and fulfillment to terminal COMPLETED', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 donation flow');
+    const swapId = await apply(postId);
+    await propose(swapId);
+    expect((await accept(swapId, 1, 1)).status).toBe(201);
+
+    expect((await handover(swapId, fx.helper, 2)).status).toBe(201);
+    expect(
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
+        .status,
+    ).toBe('ACCEPTED');
+    const secondHandover = await handover(swapId, fx.requester, 2);
+    expect(secondHandover.status).toBe(201);
+    expect(payload(secondHandover).bothConfirmed).toBe(true);
+
+    expect((await fulfill(swapId, fx.helper, 3)).status).toBe(201);
+    expect(
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
+        .status,
+    ).toBe('ACTIVE');
+    const secondFulfillment = await fulfill(swapId, fx.requester, 3);
+    expect(secondFulfillment.status).toBe(201);
+    expect(payload(secondFulfillment).bothConfirmed).toBe(true);
+
+    const completed = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: swapId },
+    });
+    expect(completed).toMatchObject({
+      status: 'COMPLETED',
+      version: 4,
+      terminalReason: 'FULFILLED',
+    });
+    expect(completed.verifiedCompletedAt).not.toBeNull();
+    expect(completed.completionRecordedById).toBe(fx.requester.id);
+    expect(completed.completionVerificationReference).toBe('fulfillment');
+    expect(
+      await owned.prisma.exchangeConfirmation.count({
+        where: { swapId, phase: 'FULFILLMENT' },
+      }),
+    ).toBe(2);
+    expect(
+      await owned.prisma.exchangeObligation.count({
+        where: { swapId, status: 'OPEN' },
+      }),
+    ).toBe(0);
+    expect(
+      (await owned.prisma.post.findUniqueOrThrow({ where: { id: postId } }))
+        .availability,
+    ).toBe('FULFILLED');
+
+    const cancel = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/cancel`)
+      .set(await bearer(fx.requester))
+      .send({ reason: 'W06 terminal denial' });
+    expect(cancel.status).toBe(409);
+    expect((await fulfill(swapId, fx.requester, 4)).status).toBe(409);
+  });
+
+  it('creates a loan obligation, blocks post-handover cancel, and reopens only an eligible cancellation', async () => {
+    const loanPost = await fx.createPost(fx.requester.id, 'W06 loan barrier');
+    const loanSwap = await apply(loanPost);
+    const dueAt = new Date(Date.now() + 86_400_000).toISOString();
+    await propose(loanSwap, {
+      assistanceKind: 'LOAN',
+      returnRequired: true,
+      dueAt,
+      conditions: 'W06 synthetic loan',
+    });
+    expect((await accept(loanSwap, 1, 1)).status).toBe(201);
+    const obligation = await owned.prisma.exchangeObligation.findFirstOrThrow({
+      where: { swapId: loanSwap },
+    });
+    expect(obligation).toMatchObject({
+      status: 'OPEN',
+      obligorId: fx.requester.id,
+      recipientId: fx.helper.id,
+      termsVersion: 1,
+    });
+    expect((await handover(loanSwap, fx.helper, 2)).status).toBe(201);
+    const blocked = await fx
+      .http()
+      .post(`/api/swaps/${loanSwap}/cancel`)
+      .set(await bearer(fx.requester))
+      .send({ reason: 'W06 must be blocked' });
+    expect(blocked.status).toBe(409);
+
+    const reopenPost = await fx.createPost(fx.requester.id, 'W06 reopen flow');
+    const reopenSwap = await apply(reopenPost);
+    await propose(reopenSwap, {
+      assistanceKind: 'SERVICE',
+      returnRequired: false,
+      conditions: 'W06 synthetic service',
+    });
+    expect((await accept(reopenSwap, 1, 1)).status).toBe(201);
+    const cancelled = await fx
+      .http()
+      .post(`/api/swaps/${reopenSwap}/cancel`)
+      .set(await bearer(fx.requester))
+      .send({ reason: 'W06 pre-handover cancel' });
+    expect(cancelled.status).toBe(201);
+    const closed = await owned.prisma.post.findUniqueOrThrow({
+      where: { id: reopenPost },
+    });
+    expect(closed).toMatchObject({
+      availability: 'CLOSED_UNFULFILLED',
+      version: 3,
+      matchedSwapId: reopenSwap,
+    });
+
+    const reopened = await fx
+      .http()
+      .post(`/api/posts/${reopenPost}/reopen`)
+      .set(await bearer(fx.requester))
+      .send({ cancelledSwapId: reopenSwap, expectedVersion: 3 });
+    expect(reopened.status).toBe(201);
+    expect(payload(reopened)).toMatchObject({
+      availability: 'OPEN',
+      version: 4,
+    });
+    const reopening = await owned.prisma.requestReopening.findFirstOrThrow({
+      where: { postId: reopenPost },
+    });
+    expect(reopening).toMatchObject({
+      cancelledSwapId: reopenSwap,
+      actorId: fx.requester.id,
+      fromVersion: 3,
+      toVersion: 4,
+    });
+    const reapplication = await apply(reopenPost);
+    expect(reapplication).not.toBe(reopenSwap);
+    const repeated = await fx
+      .http()
+      .post(`/api/posts/${reopenPost}/reopen`)
+      .set(await bearer(fx.requester))
+      .send({ cancelledSwapId: reopenSwap, expectedVersion: 4 });
+    expect(repeated.status).toBe(409);
+  });
+
+  it('rejects self-help, wrong roles, stale versions and non-participants', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 negative paths');
+    const selfHelp = await fx
+      .http()
+      .post('/api/swaps')
+      .set(await bearer(fx.requester))
+      .send({ postId });
+    expect(selfHelp.status).toBe(403);
+
+    const swapId = await apply(postId);
+    expect((await accept(swapId, 1, 99)).status).toBe(409);
+    const helperAccept = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/accept`)
+      .set(await bearer(fx.helper))
+      .send({ termsVersion: 1, expectedVersion: 1 });
+    expect(helperAccept.status).toBe(403);
+    const requesterTerms = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/terms`)
+      .set(await bearer(fx.requester))
+      .send({ assistanceKind: 'DONATION', returnRequired: false });
+    expect(requesterTerms.status).toBe(403);
+    await propose(swapId);
+    expect((await accept(swapId, 99, 1)).status).toBe(404);
+    expect((await accept(swapId, 1, 1)).status).toBe(201);
+    const outsiderCancel = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/cancel`)
+      .set(await bearer(fx.outsider))
+      .send({ reason: 'W06 outsider' });
+    expect(outsiderCancel.status).toBe(404);
+    expect((await handover(swapId, fx.helper, 1)).status).toBe(409);
+    expect((await handover(swapId, fx.helper, 2)).status).toBe(201);
+
+    const withdrawPost = await fx.createPost(
+      fx.requester.id,
+      'W06 withdraw/decline',
+    );
+    const withdrawSwap = await apply(withdrawPost);
+    const withdraw = await fx
+      .http()
+      .post(`/api/swaps/${withdrawSwap}/withdraw`)
+      .set(await bearer(fx.helper))
+      .send({ reason: 'W06 withdraw' });
+    expect(withdraw.status).toBe(201);
+    expect(
+      await owned.prisma.post.findUniqueOrThrow({
+        where: { id: withdrawPost },
+        select: { availability: true, version: true, matchedSwapId: true },
+      }),
+    ).toEqual({ availability: 'OPEN', version: 1, matchedSwapId: null });
+
+    const declineSwap = await apply(withdrawPost);
+    const decline = await fx
+      .http()
+      .post(`/api/swaps/${declineSwap}/decline`)
+      .set(await bearer(fx.requester))
+      .send({ reason: 'W06 decline' });
+    expect(decline.status).toBe(201);
+    expect(
+      await owned.prisma.requestReopening.count({
+        where: { postId: withdrawPost },
+      }),
+    ).toBe(0);
+  });
+
+  it('moves a service request through handover and fulfillment to COMPLETED', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 service flow');
+    const swapId = await apply(postId);
+    await propose(swapId, {
+      assistanceKind: 'SERVICE',
+      returnRequired: false,
+      conditions: 'W06 synthetic service',
+    });
+    expect((await accept(swapId, 1, 1)).status).toBe(201);
+
+    expect((await handover(swapId, fx.helper, 2)).status).toBe(201);
+    const secondHandover = await handover(swapId, fx.requester, 2);
+    expect(secondHandover.status).toBe(201);
+    expect(payload(secondHandover).bothConfirmed).toBe(true);
+
+    expect((await fulfill(swapId, fx.helper, 3)).status).toBe(201);
+    const secondFulfillment = await fulfill(swapId, fx.requester, 3);
+    expect(secondFulfillment.status).toBe(201);
+    expect(payload(secondFulfillment).bothConfirmed).toBe(true);
+
+    const completed = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: swapId },
+    });
+    expect(completed).toMatchObject({
+      status: 'COMPLETED',
+      terminalReason: 'FULFILLED',
+    });
+    expect(
+      await owned.prisma.exchangeObligation.count({
+        where: { swapId, status: 'OPEN' },
+      }),
+    ).toBe(0);
+  });
+  it('amends loan terms and satisfies both original and amended obligations', async () => {
+    const postId = await fx.createPost(amendRequester.id, 'W06 amendment');
+    const applied = await fx
+      .http()
+      .post('/api/swaps')
+      .set('Authorization', `Bearer ${amendHelper.token}`)
+      .send({ postId });
+    expect(applied.status).toBe(201);
+    const swapId = payload(applied).id as string;
+
+    const now = Date.now();
+    const dueAt = new Date(now + 7_200_000).toISOString();
+    const proposed = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/terms`)
+      .set('Authorization', `Bearer ${amendHelper.token}`)
+      .send({
+        assistanceKind: 'LOAN',
+        returnRequired: true,
+        conditions: 'W06 loan v1',
+        plannedStartAt: new Date(now + 3_600_000).toISOString(),
+        dueAt,
+      });
+    expect(proposed.status).toBe(201);
+    expect(payload(proposed).version).toBe(1);
+
+    const accepted = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/accept`)
+      .set('Authorization', `Bearer ${amendRequester.token}`)
+      .send({ termsVersion: 1, expectedVersion: 1 });
+    expect(accepted.status).toBe(201);
+
+    const amendResponse = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/terms`)
+      .set('Authorization', `Bearer ${amendHelper.token}`)
+      .send({
+        assistanceKind: 'LOAN',
+        returnRequired: true,
+        conditions: 'W06 loan v2',
+        plannedStartAt: new Date(now + 3_600_000).toISOString(),
+        dueAt,
+        expectedVersion: 2,
+      });
+    expect(amendResponse.status).toBe(201);
+    expect(payload(amendResponse).version).toBe(2);
+
+    const ackResponse = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/terms/2/acknowledgments`)
+      .set('Authorization', `Bearer ${amendRequester.token}`)
+      .send({ expectedVersion: 2 });
+    expect(ackResponse.status).toBe(201);
+    expect(payload(ackResponse).bothAcknowledged).toBe(true);
+
+    const obligations = await owned.prisma.exchangeObligation.findMany({
+      where: { swapId },
+    });
+    expect(obligations).toHaveLength(2);
+
+    for (const actor of [amendHelper, amendRequester]) {
+      const response = await fx
+        .http()
+        .post(`/api/swaps/${swapId}/handover`)
+        .set('Authorization', `Bearer ${actor.token}`)
+        .send({ termsVersion: 2, expectedVersion: 3 });
+      expect(response.status).toBe(201);
+    }
+    expect(
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
+        .status,
+    ).toBe('ACTIVE');
+
+    for (const actor of [amendHelper, amendRequester]) {
+      const response = await fx
+        .http()
+        .post(`/api/swaps/${swapId}/fulfillment`)
+        .set('Authorization', `Bearer ${actor.token}`)
+        .send({ termsVersion: 2, expectedVersion: 4 });
+      expect(response.status).toBe(201);
+    }
+    const completed = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: swapId },
+    });
+    expect(completed.status).toBe('COMPLETED');
+    const satisfied = await owned.prisma.exchangeObligation.findMany({
+      where: { swapId, status: 'SATISFIED' },
+    });
+    expect(satisfied).toHaveLength(2);
+  });
+
+  it('blocks completion while a case hold is active', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 case held');
+    const swapId = await apply(postId);
+    await propose(swapId, {
+      assistanceKind: 'DONATION',
+      returnRequired: false,
+      conditions: 'W06 held donation',
+    });
+    expect((await accept(swapId, 1, 1)).status).toBe(201);
+
+    for (const actor of [fx.helper, fx.requester]) {
+      const response = await handover(swapId, actor, 2);
+      expect(response.status).toBe(201);
+    }
+    expect(
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
+        .status,
+    ).toBe('ACTIVE');
+
+    await owned.prisma.$transaction([
+      owned.prisma.disputeCase.create({
+        data: {
+          swapId,
+          neighborhoodId: fx.neighborhoodId,
+          openedById: fx.requester.id,
+          purpose: 'ADJUDICATION',
+          phase: 'OPEN',
+          held: true,
+          version: 1,
+        },
+      }),
+      owned.prisma.swapItem.update({
+        where: { id: swapId },
+        data: { caseHeld: true, version: { increment: 1 } },
+      }),
+    ]);
+
+    for (const actor of [fx.helper, fx.requester]) {
+      const response = await fulfill(swapId, actor, 4);
+      expect(response.status).toBe(201);
+    }
+    const held = await owned.prisma.swapItem.findUniqueOrThrow({
+      where: { id: swapId },
+    });
+    expect(held.status).toBe('ACTIVE');
+    expect(held.caseHeld).toBe(true);
+  });
+
+  it('denies reopen to a non-requester', async () => {
+    const reopenPost = await fx.createPost(fx.requester.id, 'W06 reopen owner');
+    const reopenSwap = await apply(reopenPost);
+    await propose(reopenSwap, {
+      assistanceKind: 'SERVICE',
+      returnRequired: false,
+      conditions: 'W06 synthetic service',
+    });
+    expect((await accept(reopenSwap, 1, 1)).status).toBe(201);
+    const cancelled = await fx
+      .http()
+      .post(`/api/swaps/${reopenSwap}/cancel`)
+      .set(await bearer(fx.requester))
+      .send({ reason: 'W06 pre-handover cancel' });
+    expect(cancelled.status).toBe(201);
+
+    const denied = await fx
+      .http()
+      .post(`/api/posts/${reopenPost}/reopen`)
+      .set(await bearer(fx.helper))
+      .send({ cancelledSwapId: reopenSwap, expectedVersion: 3 });
+    expect(denied.status).toBe(404);
+  });
+
+  it('denies a stale expectedVersion on accept', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 stale accept');
+    const swapId = await apply(postId);
+    await propose(swapId);
+    expect((await accept(swapId, 1, 99)).status).toBe(409);
+  });
+});

@@ -1,10 +1,4 @@
-import {
-  IsString,
-  IsNotEmpty,
-  IsDateString,
-  IsOptional,
-  IsEnum,
-} from 'class-validator';
+import { IsString, IsOptional, IsDateString, IsEnum } from 'class-validator';
 import { SwapActionType } from '@prisma/client';
 
 export class CreateSwapDto {
@@ -12,17 +6,19 @@ export class CreateSwapDto {
   @IsOptional()
   postId?: string;
 
-  // Exchange title is derived from the linked visible request, never helper text.
+  @IsDateString()
+  @IsOptional()
+  startDate?: string;
 
   @IsDateString()
-  @IsNotEmpty()
-  startDate: string;
-
-  @IsDateString()
-  @IsNotEmpty()
-  dueDate: string;
+  @IsOptional()
+  dueDate?: string;
 
   @IsEnum(SwapActionType)
   @IsOptional()
   actionType?: SwapActionType;
+
+  @IsString()
+  @IsOptional()
+  idempotencyKey?: string;
 }

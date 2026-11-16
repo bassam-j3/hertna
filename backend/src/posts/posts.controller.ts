@@ -62,6 +62,16 @@ export class PostsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post(':id/reopen')
+  reopen(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.postsService.reopen(id, req.user.userId, body);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Delete(':id')
   remove(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     return this.postsService.remove(id, req.user.userId);
