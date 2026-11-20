@@ -14,6 +14,7 @@ import {
 import type { Response } from 'express';
 import { SwapsService } from './swaps.service';
 import { ConsentsService } from './consents.service';
+import { DisputesService } from '../disputes/disputes.service';
 import { CreateSwapDto } from './dto/create-swap.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
@@ -24,6 +25,7 @@ export class SwapsController {
   constructor(
     private readonly swapsService: SwapsService,
     private readonly consents: ConsentsService,
+    private readonly disputes: DisputesService,
   ) {}
 
   @Post()
@@ -167,6 +169,15 @@ export class SwapsController {
   ) {
     res.setHeader('Cache-Control', 'no-store');
     return this.consents.readCounterpartDisclosures(id, req.user.userId);
+  }
+
+  @Post(':id/disputes')
+  openDispute(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.disputes.openCase(id, req.user.userId, body);
   }
 
   @Patch(':id/status')

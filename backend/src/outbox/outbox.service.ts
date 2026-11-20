@@ -18,17 +18,20 @@ export class OutboxService {
       aggregateVersion: number;
       purpose: string;
       safeMetadata?: Record<string, unknown>;
+      createdAt?: Date;
       availableAt?: Date;
       retainUntil?: Date;
     },
-  ): Promise<void> {
+  ): Promise<{ id: string; retainUntil: Date }> {
     const existing = await tx.outboxEvent.findUnique({
       where: { dedupKey: input.dedupKey },
-      select: { id: true },
+      select: { id: true, retainUntil: true },
     });
-    if (existing) return;
-    const now = new Date();
-    await tx.outboxEvent.create({
+    if (existing) return existing;
+    const now = input.createdAt ?? new Date();
+    const retainUntil =
+      input.retainUntil ?? new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
+    return tx.outboxEvent.create({
       data: {
         dedupKey: input.dedupKey,
         eventType: input.eventType,
@@ -55,11 +58,11 @@ export class OutboxService {
           }
           return out;
         })(),
+        createdAt: now,
         availableAt: input.availableAt ?? now,
-        retainUntil:
-          input.retainUntil ??
-          new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000),
+        retainUntil,
       },
+      select: { id: true, retainUntil: true },
     });
   }
 }

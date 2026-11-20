@@ -3,6 +3,9 @@ export class MutableUtcClock {
   now(): Date {
     return new Date(this.instant);
   }
+  set(instant: number): void {
+    this.instant = instant;
+  }
   advance(milliseconds: number): void {
     this.instant += milliseconds;
   }
@@ -30,6 +33,7 @@ export class RequestBarrier {
 export class TestStorage {
   readonly objects = new Map<string, Buffer>();
   failNextUpload = false;
+  failNextRemove = false;
   upload(
     buffer: Buffer,
     bucket: string,
@@ -66,6 +70,10 @@ export class TestStorage {
   ): Promise<void> {
     await Promise.resolve();
     void visibility;
+    if (this.failNextRemove) {
+      this.failNextRemove = false;
+      throw new Error('W00_SYNTHETIC_REMOVE_FAILURE');
+    }
     const key = `${bucket}/${destinationKey}`;
     this.objects.delete(key);
   }

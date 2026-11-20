@@ -17,6 +17,10 @@ import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { UploadModule } from './upload/upload.module';
+import { AuditModule } from './audit/audit.module';
+import { RetentionModule } from './retention/retention.module';
+import { DisputesModule } from './disputes/disputes.module';
+import { ClockModule } from './common/clock.module';
 
 @Module({
   imports: [
@@ -37,6 +41,10 @@ import { UploadModule } from './upload/upload.module';
     AdminModule,
     TicketsModule,
     UploadModule,
+    AuditModule,
+    RetentionModule,
+    DisputesModule,
+    ClockModule,
   ],
   controllers: [],
   providers: [

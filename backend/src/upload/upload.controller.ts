@@ -22,6 +22,13 @@ import { FileValidationPipe } from './pipes/file-validation.pipe';
 import type { StrictUploadedFile } from './interfaces/uploaded-file.interface';
 import type { Response } from 'express';
 
+interface UploadRequest {
+  user?: { id?: string; role?: string; userType?: string };
+  body?: { visibility?: string };
+  query?: { visibility?: string };
+  headers?: { authorization?: string };
+}
+
 @Controller()
 export class UploadController {
   constructor(
@@ -35,7 +42,7 @@ export class UploadController {
   @UseGuards(JwtAuthGuard)
   @UseInterceptors(FileInterceptor('file'))
   async upload(
-    @Req() req: any,
+    @Req() req: UploadRequest,
     @UploadedFile(
       new FileValidationPipe({
         maxSizeBytes: 5 * 1024 * 1024,
@@ -51,14 +58,14 @@ export class UploadController {
     const resolvedVisibility =
       visibility ||
       visibilityQuery ||
-      req?.body?.visibility ||
-      req?.query?.visibility;
+      req.body?.visibility ||
+      req.query?.visibility;
     const vis = resolvedVisibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC';
     return this.uploadService.uploadFile(
       file,
       'uploads',
       pathPrefix || '',
-      vis as any,
+      vis,
       purpose || 'REQUEST_IMAGE',
       req.user?.id,
     );
@@ -67,7 +74,7 @@ export class UploadController {
   @Get('media/:id')
   async readMedia(
     @Param('id') id: string,
-    @Req() req: any,
+    @Req() req: UploadRequest,
     @Res() res: Response,
   ) {
     const authHeader = req.headers?.authorization;
@@ -76,7 +83,9 @@ export class UploadController {
     if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice('Bearer '.length).trim();
       try {
-        const payload = this.jwtService.verify(token) as { sub?: string };
+        const payload = this.jwtService.verify(token) as unknown as {
+          sub?: string;
+        };
         if (payload?.sub) {
           const user = await this.prisma.user.findUnique({
             where: { id: payload.sub },
@@ -84,7 +93,7 @@ export class UploadController {
           });
           if (user) {
             actorId = user.id;
-            actorRole = (user as any).role || (user as any).userType;
+            actorRole = user.role || user.userType;
           }
         }
       } catch {
@@ -103,29 +112,30 @@ export class UploadController {
         actorRole,
       );
       res.setHeader('Content-Type', result.mediaType);
-      res.setHeader('Content-Length', result.buffer.length);
+      res.setHeader('Content-Length', String(result.buffer.length));
       if (result.visibility === 'PRIVATE') {
         res.setHeader('Cache-Control', 'no-store, private');
       } else {
         res.setHeader('Cache-Control', 'public, max-age=3600');
       }
       res.send(result.buffer);
-    } catch (err: any) {
-      const status = err?.status || 500;
-      res
-        .status(status)
-        .json({ statusCode: status, message: err?.message || 'Error' });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? ((err as { status?: number }).status ?? 500)
+          : 500;
+      const message =
+        typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message?: unknown }).message)
+          : 'Error';
+      res.status(status).json({ statusCode: status, message });
     }
   }
 
   @Delete('uploads/:id')
   @UseGuards(JwtAuthGuard)
-  async purge(@Param('id') id: string, @Req() req: any) {
-    return this.uploadService.purgeObject(
-      id,
-      req.user?.id,
-      req.user?.role || req.user?.userType,
-    );
+  async purge(@Param('id') id: string, @Req() req: UploadRequest) {
+    return this.uploadService.purgeObject(id, req.user?.id);
   }
 
   @Get('storage/health')

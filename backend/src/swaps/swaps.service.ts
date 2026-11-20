@@ -26,6 +26,7 @@ import {
 } from './requester-helper.adapter';
 import { OutboxService } from '../outbox/outbox.service';
 import { ConsentsService } from './consents.service';
+import { ClockService } from '../common/clock.service';
 
 @Injectable()
 export class SwapsService {
@@ -33,6 +34,7 @@ export class SwapsService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly consents: ConsentsService,
+    private readonly clock: ClockService,
   ) {}
 
   // ---------- helpers ----------
@@ -393,7 +395,7 @@ export class SwapsService {
           recordedById: userId,
           source: 'SELF',
           statementReference: 'proposal',
-          statedAt: new Date(),
+          statedAt: this.clock.now(),
         },
       });
       await this.outbox.write(tx, {
@@ -505,7 +507,7 @@ export class SwapsService {
             recordedById: userId,
             source: 'SELF',
             statementReference: 'accept',
-            statedAt: new Date(),
+            statedAt: this.clock.now(),
           },
         });
       }
@@ -541,7 +543,7 @@ export class SwapsService {
         data: {
           status: SwapStatus.CANCELLED,
           terminalReason: 'NOT_SELECTED',
-          terminalAt: new Date(),
+          terminalAt: this.clock.now(),
           version: { increment: 1 },
         },
       });
@@ -560,6 +562,7 @@ export class SwapsService {
             recipientId: swap.lenderId,
             status: 'OPEN',
             dueAt: terms.dueAt,
+            openedAt: this.clock.now(),
           },
         });
       }
@@ -623,7 +626,7 @@ export class SwapsService {
             recordedById: userId,
             source: 'SELF',
             statementReference: (body?.statementReference ?? 'ack') as string,
-            statedAt: new Date(),
+            statedAt: this.clock.now(),
           },
         });
       }
@@ -659,6 +662,7 @@ export class SwapsService {
                 recipientId: swap.lenderId,
                 status: 'OPEN',
                 dueAt: terms.dueAt,
+                openedAt: this.clock.now(),
               },
             });
           }
@@ -729,7 +733,7 @@ export class SwapsService {
             source: body?.source === 'SUPERVISED' ? 'SUPERVISED' : 'SELF',
             statementReference: (body?.statementReference ??
               'handover') as string,
-            statedAt: new Date(),
+            statedAt: this.clock.now(),
           },
         });
       }
@@ -822,7 +826,7 @@ export class SwapsService {
             source: body?.source === 'SUPERVISED' ? 'SUPERVISED' : 'SELF',
             statementReference: (body?.statementReference ??
               'fulfillment') as string,
-            statedAt: new Date(),
+            statedAt: this.clock.now(),
           },
         });
       }
@@ -871,7 +875,7 @@ export class SwapsService {
           data: {
             status: SwapStatus.COMPLETED,
             terminalReason: 'FULFILLED',
-            terminalAt: new Date(),
+            terminalAt: this.clock.now(),
             verifiedCompletedAt: new Date(),
             completionRecordedById: swap.borrowerId,
             completionVerificationReference: 'fulfillment',
@@ -925,7 +929,7 @@ export class SwapsService {
         data: {
           status: SwapStatus.CANCELLED,
           terminalReason: (body?.reason ?? 'WITHDRAWN') as string,
-          terminalAt: new Date(),
+          terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },
       });
@@ -955,7 +959,7 @@ export class SwapsService {
         data: {
           status: SwapStatus.CANCELLED,
           terminalReason: (body?.reason ?? 'DECLINED') as string,
-          terminalAt: new Date(),
+          terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },
       });
@@ -994,7 +998,7 @@ export class SwapsService {
         data: {
           status: SwapStatus.CANCELLED,
           terminalReason: (body?.reason ?? 'CANCELLED') as string,
-          terminalAt: new Date(),
+          terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },
       });

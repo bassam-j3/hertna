@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
-import { StoragePurpose } from '@prisma/client';
+import { Prisma, StoragePurpose } from '@prisma/client';
 import { SupabaseStorageService } from './storage/supabase-storage.service';
 import { LocalStorageService } from './storage/local-storage.service';
 import type { StrictUploadedFile } from './interfaces/uploaded-file.interface';
@@ -291,6 +291,7 @@ export class UploadService {
     id: string,
     actorId?: string,
     actorRole?: string,
+    allowCaseEvidence = false,
   ): Promise<{
     buffer: Buffer;
     mediaType: string;
@@ -305,9 +306,16 @@ export class UploadService {
       throw new NotFoundException('Stored object not found');
     }
 
-    if (row.visibility === 'PRIVATE') {
+    // CASE_EVIDENCE objects are never directly readable via /api/media/:id.
+    // They must go through the authorized evidence read path.
+    if (row.purpose === 'CASE_EVIDENCE' && !allowCaseEvidence) {
+      throw new ForbiddenException();
+    }
+
+    if (row.visibility === 'PRIVATE' && !allowCaseEvidence) {
       if (!actorId) throw new UnauthorizedException();
-      if (actorRole !== 'admin' && row.createdById !== actorId) {
+      // only the creator or a super_admin may read a generic private object
+      if (row.createdById !== actorId && actorRole !== 'super_admin') {
         throw new ForbiddenException();
       }
     }
@@ -341,7 +349,6 @@ export class UploadService {
   async purgeObject(
     id: string,
     actorId?: string,
-    actorRole?: string,
   ): Promise<{ id: string; status: string; receiptHash: string | null }> {
     const row = await this.prisma.storedObject.findUnique({
       where: { id },
@@ -355,29 +362,47 @@ export class UploadService {
 
     if (!row.key) throw new NotFoundException('Stored object not found');
 
-    const key = row.key;
-
-    if (actorId && actorRole !== 'admin' && row.createdById !== actorId) {
+    if (actorId) {
+      const actor = await this.prisma.user.findUnique({
+        where: { id: actorId },
+        select: { role: true, admission: true },
+      });
+      if (!actor) throw new ForbiddenException();
+      if (row.purpose === 'CASE_EVIDENCE') {
+        if (actor.role !== 'super_admin' || actor.admission !== 'ADMITTED') {
+          throw new ForbiddenException();
+        }
+      } else if (row.createdById !== actorId && actor.role !== 'super_admin') {
+        throw new ForbiddenException();
+      }
+    } else if (row.purpose === 'CASE_EVIDENCE') {
+      // Evidence purge always names an explicit, admitted super_admin.
       throw new ForbiddenException();
     }
 
+    const now = new Date();
     const activeHold = (row.holds || []).find(
-      (h: { releasedAt?: Date | null; expiresAt: Date }) =>
-        !h.releasedAt && h.expiresAt > new Date(),
+      (hold) =>
+        (!hold.releasedAt || hold.releasedAt > now) && hold.expiresAt > now,
     );
     if (activeHold) {
       throw new ConflictException('Retention hold prevents purge');
     }
 
-    const pendingAt = new Date(Date.now() - 2000);
-    await this.prisma.storedObject.update({
-      where: { id },
-      data: {
-        deletionPendingAt: pendingAt,
-        purgeAfter: pendingAt,
-        retainUntil: null,
-      },
-    });
+    const key = row.key;
+    const dedupKey = `purge:${id}`;
+    const pendingAt = new Date(now.getTime() - 2000);
+    await this.ensurePurgeTask(row, pendingAt);
+    if (!row.deletionPendingAt) {
+      await this.prisma.storedObject.update({
+        where: { id },
+        data: {
+          deletionPendingAt: pendingAt,
+          purgeAfter: pendingAt,
+          retainUntil: null,
+        },
+      });
+    }
 
     try {
       if (row.provider === 'SUPABASE') {
@@ -386,121 +411,88 @@ export class UploadService {
         await this.local.remove(row.bucket, key, row.visibility);
       }
     } catch {
-      const code = 'PURGE_FAILED';
-      await this.recordPurgeFailure(row.id, code);
+      await this.recordPurgeFailure(dedupKey);
       throw new InternalServerErrorException('Could not purge file');
     }
 
+    const completedAt = new Date(now.getTime() - 1000);
     const receiptHash = this.sha256(
       `${id}:${row.provider}:${key}:${Date.now()}`,
     );
-    const dedupKey = `purge:${id}`;
     await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.purgeTask.findUnique({ where: { dedupKey } });
-      if (!existing) {
-        await tx.purgeTask.create({
-          data: {
-            storedObjectId: id,
-            objectReferenceHash: this.sha256(id),
-            dedupKey,
-            purpose: 'REQUEST_IMAGE',
-            eligibleAt: new Date(Date.now() - 60000),
-            status: 'PENDING',
-            attempts: 0,
-            retentionLedgerVersion: 1,
-          },
-        });
-      }
-      const now = new Date(Date.now() - 1000);
       await tx.purgeTask.update({
         where: { dedupKey },
         data: {
           status: 'SUCCEEDED',
           attempts: { increment: 1 },
-          lastAttemptAt: now,
-          holdCheckedAt: now,
+          lastAttemptAt: completedAt,
+          holdCheckedAt: completedAt,
           nextAttemptAt: null,
-          completedAt: now,
+          completedAt,
           receiptHash,
         },
       });
       await tx.storedObject.update({
         where: { id },
-        data: { deletedAt: now, key: null, deletionReceiptHash: receiptHash },
+        data: {
+          deletedAt: completedAt,
+          key: null,
+          deletionReceiptHash: receiptHash,
+        },
       });
     });
 
     return { id, status: 'SUCCEEDED', receiptHash };
   }
 
-  private async recordPurgeFailure(storedObjectId: string, code: string) {
-    const dedupKey = `purge:${storedObjectId}`;
+  private async ensurePurgeTask(
+    row: {
+      id: string;
+      purpose: StoragePurpose;
+    },
+    eligibleAt: Date,
+  ): Promise<void> {
+    const dedupKey = `purge:${row.id}`;
+    const existing = await this.prisma.purgeTask.findUnique({
+      where: { dedupKey },
+      select: { id: true },
+    });
+    if (existing) return;
     try {
       await this.prisma.purgeTask.create({
         data: {
-          storedObjectId,
-          objectReferenceHash: this.sha256(storedObjectId),
+          storedObjectId: row.id,
+          objectReferenceHash: this.sha256(row.id),
           dedupKey,
-          purpose: 'REQUEST_IMAGE',
-          eligibleAt: new Date(),
-          status: 'RETRY',
-          attempts: 1,
-          lastAttemptAt: new Date(),
-          nextAttemptAt: new Date(Date.now() + 60000),
-          lastFailureCode: code,
+          purpose: row.purpose,
+          eligibleAt,
+          status: 'PENDING',
+          attempts: 0,
           retentionLedgerVersion: 1,
         },
       });
-    } catch {
-      await this.prisma.purgeTask
-        .update({
-          where: { dedupKey },
-          data: {
-            status: 'RETRY',
-            attempts: { increment: 1 },
-            lastAttemptAt: new Date(),
-            nextAttemptAt: new Date(Date.now() + 60000),
-            lastFailureCode: code,
-          },
-        })
-        .catch(() => undefined);
+    } catch (error) {
+      if (!(
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )) {
+        throw error;
+      }
     }
   }
 
-  private async recordPurgeSuccess(
-    storedObjectId: string,
-    receiptHash: string,
-  ) {
-    const dedupKey = `purge:${storedObjectId}`;
-    try {
-      await this.prisma.purgeTask.create({
-        data: {
-          storedObjectId,
-          objectReferenceHash: this.sha256(storedObjectId),
-          dedupKey,
-          purpose: 'REQUEST_IMAGE',
-          eligibleAt: new Date(),
-          status: 'SUCCEEDED',
-          attempts: 1,
-          lastAttemptAt: new Date(),
-          holdCheckedAt: new Date(),
-          completedAt: new Date(),
-          receiptHash,
-          retentionLedgerVersion: 1,
-        },
-      });
-    } catch {
-      await this.prisma.purgeTask
-        .update({
-          where: { dedupKey },
-          data: {
-            status: 'SUCCEEDED',
-            completedAt: new Date(),
-            receiptHash,
-          },
-        })
-        .catch(() => undefined);
-    }
+  private async recordPurgeFailure(dedupKey: string): Promise<void> {
+    const now = new Date();
+    await this.prisma.purgeTask.update({
+      where: { dedupKey },
+      data: {
+        status: 'RETRY',
+        attempts: { increment: 1 },
+        lastAttemptAt: now,
+        nextAttemptAt: new Date(now.getTime() + 60_000),
+        lastFailureCode: 'PURGE_FAILED',
+      },
+    });
   }
 
   async healthCheck(): Promise<{

@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { Server } from 'node:http';
 import type { PrismaService } from '../../src/prisma/prisma.service';
+import type { Clock } from '../../src/common/clock.service';
 import { assertOwnedDatabase } from '../owned-db/guard.cjs';
 import { installOwnedPools, closeOwnedPools } from '../owned-db/pools.cjs';
 import { TestStorage } from './test-adapters';
@@ -13,7 +14,14 @@ export interface OwnedApp {
   close(): Promise<void>;
 }
 
-export async function createOwnedApp(): Promise<OwnedApp> {
+export interface OwnedAppOptions {
+  /** Replaces the global production clock for historical-time scenarios. */
+  clock?: Clock;
+}
+
+export async function createOwnedApp(
+  options: OwnedAppOptions = {},
+): Promise<OwnedApp> {
   // Both the Jest preloader and this public setup seam re-prove ownership before
   // runtime application/Prisma imports. No ordinary .env is loaded in tests.
   assertOwnedDatabase();
@@ -49,14 +57,18 @@ export async function createOwnedApp(): Promise<OwnedApp> {
   try {
     // Storage-only adapters; controllers, UploadService, validation, Prisma,
     // Passport, JwtAuthGuard, and current actor resolution remain real.
-    const module = await Test.createTestingModule({ imports: [AppModule] })
+    const builder = Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(StorageService)
       .useValue(storage)
       .overrideProvider(LocalStorageService)
       .useValue(storage)
       .overrideProvider(SupabaseStorageService)
-      .useValue(storage)
-      .compile();
+      .useValue(storage);
+    if (options.clock) {
+      const { ClockService } = await import('../../src/common/clock.service');
+      builder.overrideProvider(ClockService).useValue(options.clock);
+    }
+    const module = await builder.compile();
     app = module.createNestApplication<INestApplication<Server>>({
       logger: false,
     });
