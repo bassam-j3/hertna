@@ -829,15 +829,23 @@ describe('W00 real AppModule/Prisma/Passport security baseline', () => {
       safe(response);
       requireCondition(
         Array.isArray(response.body) &&
-          response.body.length === Object.keys(fixtures.actors).length,
+          response.body.length >= Object.keys(fixtures.actors).length,
         'W01_MODERATOR_FIXTURES_NOT_PRESENT',
       );
       const rows = response.body as unknown[];
-      const allowances = Object.values(fixtures.actors).map((actor) => {
-        const index = rows.findIndex((row) => objectBody(row).id === actor.id);
-        requireCondition(index >= 0, 'W01_MODERATOR_FIXTURES_NOT_PRESENT');
-        return { path: [index, 'id'], value: actor.id };
-      });
+      const actors = Object.values(fixtures.actors);
+      const indices = actors.map((actor) =>
+        rows.findIndex((row) => objectBody(row).id === actor.id),
+      );
+      requireCondition(
+        indices.every((index) => index >= 0) &&
+          new Set(indices).size === actors.length,
+        'W01_MODERATOR_FIXTURES_NOT_PRESENT',
+      );
+      const allowances = indices.map((index, position) => ({
+        path: [index, 'id'],
+        value: actors[position].id,
+      }));
       safeAccountIds(response, allowances);
     });
     it('Super Admin successful ticket list and resolve retain only minimal authorized user identifiers', async () => {
@@ -907,18 +915,27 @@ describe('W00 real AppModule/Prisma/Passport security baseline', () => {
         .auth(await login('superAdmin'), { type: 'bearer' });
       requireStatus(listing, 200);
       requireCondition(
-        Array.isArray(listing.body) && listing.body.length === 1,
+        Array.isArray(listing.body) && (listing.body as unknown[]).length >= 1,
         'W01_INITIATIVE_FIXTURE_NOT_PRESENT',
       );
-      const row = objectBody((listing.body as unknown[])[0]);
+      const rows = listing.body as unknown[];
+      const index = rows.findIndex(
+        (entry) => objectBody(entry).id === fixtures.initiativeId,
+      );
+      requireCondition(index >= 0, 'W01_INITIATIVE_FIXTURE_NOT_PRESENT');
+      const row = objectBody(rows[index]);
       requireCondition(
-        row.id === fixtures.initiativeId &&
-          objectBody(row.organizer).id === fixtures.actors.committee.id,
+        objectBody(row.organizer).id === fixtures.actors.committee.id,
         'W01_INITIATIVE_FIXTURE_NOT_PRESENT',
       );
       safeAccountIds(
         listing,
-        [{ path: [0, 'organizer', 'id'], value: fixtures.actors.committee.id }],
+        [
+          {
+            path: [index, 'organizer', 'id'],
+            value: fixtures.actors.committee.id,
+          },
+        ],
         {
           forbiddenKeys: [
             'participants',

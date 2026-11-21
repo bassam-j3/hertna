@@ -1,5 +1,12 @@
-import { IsString, IsNotEmpty, IsNumber, IsOptional, IsEnum, IsArray } from 'class-validator';
-import { InitiativeCategory, InitiativeStatus } from '@prisma/client';
+import {
+  IsString,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsEnum,
+  IsBoolean,
+} from 'class-validator';
+import { InitiativeCategory } from '@prisma/client';
 
 export class CreateInitiativeDto {
   @IsString()
@@ -15,10 +22,6 @@ export class CreateInitiativeDto {
   category?: InitiativeCategory;
 
   @IsString()
-  @IsOptional()
-  categoryLabel?: string;
-
-  @IsString()
   @IsNotEmpty()
   date: string;
 
@@ -30,16 +33,26 @@ export class CreateInitiativeDto {
   @IsNotEmpty()
   location: string;
 
+  @IsString()
+  @IsNotEmpty()
+  timeZone: string;
+
+  @IsString()
+  @IsNotEmpty()
+  scheduledStartAt: string;
+
+  @IsString()
+  @IsNotEmpty()
+  scheduledEndAt: string;
+
   @IsNumber()
   @IsOptional()
   maxParticipants?: number;
 
   @IsString()
-  @IsOptional()
-  image?: string;
+  @IsNotEmpty()
+  neighborhoodId: string;
 
-  @IsArray()
-  @IsString({ each: true })
-  @IsOptional()
-  tags?: string[];
+  @IsBoolean()
+  venuePublicationConsent: boolean;
 }

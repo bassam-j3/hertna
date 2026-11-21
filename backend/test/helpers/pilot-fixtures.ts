@@ -222,10 +222,42 @@ export async function clearPilotFixtures(
   ]);
 }
 
+// Suite order is duration-based, so a later suite can call resetPilotFixtures
+// while an earlier suite's actors are still present. Those actors reuse the
+// same fixed synthetic phones, which makes the user.email unique constraint
+// collide. Remove any stale fixture graph by phone before recreating this set.
+async function clearStalePilotFixtureActors(
+  prisma: PrismaClient,
+  fixtures: PilotFixtures,
+): Promise<void> {
+  const phones = ACTOR_ALIASES.map((alias) => fixtures.actors[alias].phone);
+  const ownIds = ACTOR_ALIASES.map((alias) => fixtures.actors[alias].id);
+  const stale = await prisma.user.findMany({
+    where: { phone: { in: phones }, id: { notIn: ownIds } },
+    select: { id: true, phone: true },
+  });
+  if (stale.length === 0) return;
+  const byPhone = new Map(stale.map((user) => [user.phone, user.id]));
+  const staleFixtures: PilotFixtures = {
+    ...fixtures,
+    actors: Object.fromEntries(
+      ACTOR_ALIASES.map((alias) => {
+        const id = byPhone.get(fixtures.actors[alias].phone);
+        return [
+          alias,
+          id ? { ...fixtures.actors[alias], id } : fixtures.actors[alias],
+        ];
+      }),
+    ) as PilotFixtures['actors'],
+  };
+  await clearPilotFixtures(prisma, staleFixtures);
+}
+
 export async function resetPilotFixtures(
   prisma: PrismaClient,
   fixtures: PilotFixtures,
 ): Promise<void> {
+  await clearStalePilotFixtureActors(prisma, fixtures);
   await clearPilotFixtures(prisma, fixtures);
   await prisma.user.createMany({
     data: ACTOR_ALIASES.map((alias) => {
