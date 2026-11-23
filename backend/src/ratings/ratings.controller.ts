@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Body,
+  Param,
   UseGuards,
   Request,
 } from '@nestjs/common';
@@ -12,11 +13,11 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
 
 @Controller('ratings')
+@UseGuards(JwtAuthGuard)
 export class RatingsController {
   constructor(private readonly ratingsService: RatingsService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard)
   create(
     @Body() createRatingDto: CreateRatingDto,
     @Request() req: AuthenticatedRequest,
@@ -25,8 +26,13 @@ export class RatingsController {
   }
 
   @Get()
-  @UseGuards(JwtAuthGuard)
   findAll() {
     return this.ratingsService.findAll();
+  }
+
+  // Aggregate-only reputation: no rating rows, comments or exchange links.
+  @Get('users/:userId/reputation')
+  reputation(@Param('userId') userId: string) {
+    return this.ratingsService.reputationFor(userId);
   }
 }

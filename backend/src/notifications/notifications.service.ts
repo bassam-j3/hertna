@@ -1,35 +1,45 @@
-import { Injectable } from '@nestjs/common';
-import { CreateNotificationDto } from './dto/create-notification.dto';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { OWNER_NOTIFICATION_SELECT } from '../common/projections/resource.projections';
+import {
+  OWNER_NOTIFICATION_SELECT,
+  ownerNotification,
+} from '../common/projections/resource.projections';
+
+const NOT_AVAILABLE = 'NOTIFICATION_RESOURCE_UNAVAILABLE';
 
 @Injectable()
 export class NotificationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  create(createNotificationDto: CreateNotificationDto, userId: string) {
-    return this.prisma.notification.create({
-      data: {
-        ...createNotificationDto,
-        userId,
-      },
-      select: OWNER_NOTIFICATION_SELECT,
-    });
+  /**
+   * Only a committed outbox event may produce a notification. An authenticated
+   * caller authoring one would be simulated delivery, so it is refused.
+   */
+  create(): never {
+    throw new ForbiddenException(NOT_AVAILABLE);
   }
 
-  findAll(userId: string) {
-    return this.prisma.notification.findMany({
+  async findAll(userId: string) {
+    const rows = await this.prisma.notification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
       select: OWNER_NOTIFICATION_SELECT,
     });
+    return rows.map(ownerNotification);
   }
 
-  markAsRead(id: string, userId: string) {
-    return this.prisma.notification.updateMany({
-      where: { id, userId },
+  async markAsRead(id: string, userId: string) {
+    await this.requireRecipient(id, userId);
+    const updated = await this.prisma.notification.update({
+      where: { id },
       data: { read: true },
+      select: OWNER_NOTIFICATION_SELECT,
     });
+    return ownerNotification(updated);
   }
 
   markAllAsRead(userId: string) {
@@ -41,13 +51,25 @@ export class NotificationsService {
 
   deleteAll(userId: string) {
     return this.prisma.notification.deleteMany({
-      where: { userId },
+      // Delivered provenance is retained: a notification that proved a notice
+      // cannot be erased by its recipient.
+      where: { userId, deliveries: { none: {} } },
     });
   }
 
-  delete(id: string, userId: string) {
+  async delete(id: string, userId: string) {
+    await this.requireRecipient(id, userId);
     return this.prisma.notification.deleteMany({
-      where: { id, userId },
+      where: { id, userId, deliveries: { none: {} } },
     });
+  }
+
+  private async requireRecipient(id: string, userId: string) {
+    const row = await this.prisma.notification.findUnique({
+      where: { id },
+      select: { id: true, userId: true },
+    });
+    if (!row) throw new NotFoundException(NOT_AVAILABLE);
+    if (row.userId !== userId) throw new ForbiddenException(NOT_AVAILABLE);
   }
 }

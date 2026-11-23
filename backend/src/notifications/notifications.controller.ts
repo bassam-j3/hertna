@@ -1,40 +1,50 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Request } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Request,
+} from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
-import { CreateNotificationDto } from './dto/create-notification.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../auth/auth-policy';
 
 @Controller('notifications')
 @UseGuards(JwtAuthGuard)
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
+  // Kept as an explicit refusal: notifications come from committed events.
   @Post()
-  create(@Body() createNotificationDto: CreateNotificationDto, @Request() req) {
-    return this.notificationsService.create(createNotificationDto, req.user.userId);
+  create() {
+    return this.notificationsService.create();
   }
 
   @Get()
-  findAll(@Request() req) {
+  findAll(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.findAll(req.user.userId);
   }
 
-  @Patch(':id/read')
-  markAsRead(@Param('id') id: string, @Request() req) {
-    return this.notificationsService.markAsRead(id, req.user.userId);
-  }
-
   @Patch('read-all')
-  markAllAsRead(@Request() req) {
+  markAllAsRead(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.markAllAsRead(req.user.userId);
   }
 
+  @Patch(':id/read')
+  markAsRead(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+    return this.notificationsService.markAsRead(id, req.user.userId);
+  }
+
   @Delete('all')
-  deleteAll(@Request() req) {
+  deleteAll(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.deleteAll(req.user.userId);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string, @Request() req) {
+  remove(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     return this.notificationsService.delete(id, req.user.userId);
   }
 }

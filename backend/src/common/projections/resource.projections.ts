@@ -54,14 +54,15 @@ export function participantSwap(
   };
 }
 
-// Do not expose exchange/counterpart associations through the rating graph.
+// No exchange/counterpart association and no author identifier: a rating list
+// cannot be walked back to an anonymous author or to a hidden exchange.
 export const RATING_BROWSE_SELECT = {
   id: true,
   rating: true,
   comment: true,
   category: true,
   createdAt: true,
-  author: { select: BROWSE_USER_SELECT },
+  author: { select: { name: true, avatar: true } },
 } as const satisfies Prisma.RatingSelect;
 
 export const OWNER_NOTIFICATION_SELECT = {
@@ -71,7 +72,58 @@ export const OWNER_NOTIFICATION_SELECT = {
   read: true,
   type: true,
   createdAt: true,
+  // Only the committed delivery that produced this notification is consulted,
+  // and only for its audience type. The aggregate ID itself is never returned.
+  deliveries: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: {
+      event: { select: { aggregateType: true, aggregateId: true } },
+    },
+  },
 } as const satisfies Prisma.NotificationSelect;
+
+type OwnerNotification = Prisma.NotificationGetPayload<{
+  select: typeof OWNER_NOTIFICATION_SELECT;
+}>;
+
+/**
+ * Authorized deep link only. Each aggregate type is one where the delivery
+ * trigger already proved the recipient belongs to the resource, so the path
+ * cannot point at somebody else's record.
+ */
+export function ownerNotification(row: OwnerNotification) {
+  const event = row.deliveries[0]?.event;
+  return {
+    id: row.id,
+    title: row.title,
+    message: row.message,
+    read: row.read,
+    type: row.type,
+    createdAt: row.createdAt,
+    deepLink: authorizedDeepLink(event),
+  };
+}
+
+function authorizedDeepLink(
+  event: { aggregateType: string; aggregateId: string } | undefined,
+): string | null {
+  if (!event) return null;
+  switch (event.aggregateType) {
+    case 'EXCHANGE':
+      return `/exchanges/${event.aggregateId}`;
+    case 'CASE':
+      return `/disputes/${event.aggregateId}`;
+    case 'DECISION':
+      return '/disputes';
+    case 'INITIATIVE':
+      return `/initiatives/${event.aggregateId}`;
+    case 'USER':
+      return '/account';
+    default:
+      return null;
+  }
+}
 
 export const OWNER_ALERT_SELECT = {
   id: true,
