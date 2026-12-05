@@ -16,10 +16,6 @@ import {
   RequestAvailability,
 } from '@prisma/client';
 import {
-  PARTICIPANT_SWAP_SELECT,
-  participantSwap,
-} from '../common/projections/resource.projections';
-import {
   swapHelperWhere,
   swapParticipantData,
   swapRequesterWhere,
@@ -27,6 +23,25 @@ import {
 import { OutboxService } from '../outbox/outbox.service';
 import { ConsentsService } from './consents.service';
 import { ClockService } from '../common/clock.service';
+
+const PARTICIPANT_SNAPSHOT_INCLUDE = {
+  post: {
+    select: { title: true, availability: true, matchedSwapId: true },
+  },
+  currentAcceptedTerms: true,
+  terms: {
+    orderBy: { version: 'asc' },
+    include: { acknowledgments: { select: { participantId: true } } },
+  },
+  confirmations: true,
+  termsAcknowledgments: true,
+  obligations: { where: { status: 'OPEN' }, select: { id: true } },
+} satisfies Prisma.SwapItemInclude;
+
+type ParticipantSwap = Prisma.SwapItemGetPayload<{
+  include: typeof PARTICIPANT_SNAPSHOT_INCLUDE;
+}>;
+type ParticipantTerms = ParticipantSwap['terms'][number];
 
 @Injectable()
 export class SwapsService {
@@ -88,6 +103,168 @@ export class SwapsService {
     if (swap.borrowerId === userId) return 'requester';
     if (swap.lenderId === userId) return 'helper';
     return null;
+  }
+
+  private participantSnapshot(
+    swap: ParticipantSwap,
+    role: 'requester' | 'helper',
+    userId: string,
+  ) {
+    const aliasOf = (participantId: string) =>
+      participantId === swap.borrowerId ? 'requester' : 'helper';
+    const currentVersion = swap.currentAcceptedTerms?.version;
+    const currentConfirmations = (swap.confirmations ?? []).filter(
+      (c) => !currentVersion || c.termsVersion === currentVersion,
+    );
+    const ownHandover = currentConfirmations.some(
+      (c) => c.phase === 'HANDOVER' && c.participantId === userId,
+    );
+    const ownFulfillment = currentConfirmations.some(
+      (c) => c.phase === 'FULFILLMENT' && c.participantId === userId,
+    );
+    const anyHandover = (swap.confirmations ?? []).some(
+      (c) => c.phase === 'HANDOVER',
+    );
+    const allowedActions: string[] = [];
+    if (
+      swap.status !== SwapStatus.COMPLETED &&
+      swap.status !== SwapStatus.CANCELLED
+    ) {
+      if (swap.status === SwapStatus.PENDING) {
+        if (role === 'requester' && !swap.caseHeld) {
+          allowedActions.push('accept', 'decline');
+        }
+        if (role === 'helper') {
+          allowedActions.push('proposeTerms');
+          if (!swap.caseHeld) allowedActions.push('withdraw');
+        }
+      } else {
+        if (role === 'helper') allowedActions.push('proposeTerms');
+        const latestVersion =
+          swap.terms && swap.terms.length > 0
+            ? swap.terms[swap.terms.length - 1].version
+            : 0;
+        if (currentVersion && latestVersion > currentVersion) {
+          const ownAck = (swap.termsAcknowledgments ?? []).some(
+            (a) =>
+              a.participantId === userId && a.termsVersion === latestVersion,
+          );
+          if (!ownAck) allowedActions.push('acknowledgeTerms');
+        }
+        if (swap.status === SwapStatus.ACCEPTED && !ownHandover) {
+          allowedActions.push('handover');
+        }
+        if (swap.status === SwapStatus.ACTIVE && !ownFulfillment) {
+          allowedActions.push('fulfillment');
+        }
+        if (
+          swap.status === SwapStatus.ACCEPTED &&
+          !swap.caseHeld &&
+          !anyHandover
+        ) {
+          allowedActions.push('cancel');
+        }
+        allowedActions.push(
+          'disclose',
+          'grantConsent',
+          'revokeConsent',
+          'readCounterpartDisclosures',
+        );
+      }
+    }
+
+    if (
+      swap.status === SwapStatus.CANCELLED &&
+      role === 'requester' &&
+      !anyHandover &&
+      !swap.caseHeld &&
+      !swap.obligationHeld &&
+      swap.post?.availability === RequestAvailability.CLOSED_UNFULFILLED &&
+      swap.post?.matchedSwapId === swap.id &&
+      (swap.obligations?.length ?? 0) === 0
+    ) {
+      allowedActions.push('reopen');
+    }
+
+    const latestTerms =
+      swap.terms && swap.terms.length > 0
+        ? swap.terms[swap.terms.length - 1]
+        : null;
+
+    const mapTerms = (
+      t:
+        | ParticipantTerms
+        | NonNullable<ParticipantSwap['currentAcceptedTerms']>
+        | null,
+    ) =>
+      t
+        ? {
+            version: t.version,
+            assistanceKind: t.assistanceKind,
+            returnRequired: t.returnRequired,
+            plannedStartAt: t.plannedStartAt,
+            dueAt: t.dueAt,
+            conditions: t.conditions,
+          }
+        : null;
+
+    const mapTermsFull = (t: ParticipantTerms | null) =>
+      t
+        ? {
+            version: t.version,
+            assistanceKind: t.assistanceKind,
+            returnRequired: t.returnRequired,
+            plannedStartAt: t.plannedStartAt,
+            dueAt: t.dueAt,
+            conditions: t.conditions,
+            proposerAlias:
+              t.proposerId === swap.borrowerId ? 'requester' : 'helper',
+            createdAt: t.proposedAt,
+            acknowledgedBy: (t.acknowledgments ?? []).map((a) =>
+              a.participantId === swap.borrowerId ? 'requester' : 'helper',
+            ),
+          }
+        : null;
+
+    const proposedTerms = mapTermsFull(latestTerms);
+
+    const termsHistory = (swap.terms ?? []).map((t) => ({
+      version: t.version,
+      assistanceKind: t.assistanceKind,
+      returnRequired: t.returnRequired,
+      plannedStartAt: t.plannedStartAt,
+      dueAt: t.dueAt,
+      conditions: t.conditions,
+      proposerAlias: t.proposerId === swap.borrowerId ? 'requester' : 'helper',
+      createdAt: t.proposedAt,
+      acknowledgedBy: (t.acknowledgments ?? []).map((a) =>
+        a.participantId === swap.borrowerId ? 'requester' : 'helper',
+      ),
+    }));
+
+    return {
+      id: swap.id,
+      title: swap.post?.title ?? null,
+      status: swap.status,
+      version: swap.version,
+      myRole: role,
+      counterpart: { alias: role === 'requester' ? 'helper' : 'requester' },
+      terms: mapTerms(swap.currentAcceptedTerms),
+      proposedTerms,
+      confirmationState: {
+        handover: currentConfirmations
+          .filter((c) => c.phase === 'HANDOVER')
+          .map((c) => aliasOf(c.participantId)),
+        fulfillment: currentConfirmations
+          .filter((c) => c.phase === 'FULFILLMENT')
+          .map((c) => aliasOf(c.participantId)),
+      },
+      caseHold: swap.caseHeld,
+      allowedActions,
+      termsHistory,
+      createdAt: swap.createdAt,
+      updatedAt: swap.updatedAt,
+    };
   }
 
   private validateTermsInput(body: Record<string, unknown>): {
@@ -209,7 +386,7 @@ export class SwapsService {
           helperAlias: 'helper',
           version: 1,
         },
-        select: PARTICIPANT_SWAP_SELECT,
+        include: PARTICIPANT_SNAPSHOT_INCLUDE,
       });
 
       await this.outbox.write(tx, {
@@ -222,17 +399,18 @@ export class SwapsService {
         safeMetadata: { postId: post.id },
       });
 
-      return participantSwap(swap, 'helper');
+      return this.participantSnapshot(swap, 'helper', currentUserId);
     });
   }
 
   async findMySwaps(userId: string) {
+    const include = PARTICIPANT_SNAPSHOT_INCLUDE;
     const asRequester = await this.prisma.swapItem.findMany({
       where: {
         ...swapRequesterWhere(userId),
         post: { isAnonymous: false, type: PostType.REQUEST },
       },
-      select: PARTICIPANT_SWAP_SELECT,
+      include,
       orderBy: { createdAt: 'desc' },
     });
     const asHelper = await this.prisma.swapItem.findMany({
@@ -240,113 +418,28 @@ export class SwapsService {
         ...swapHelperWhere(userId),
         post: { isAnonymous: false, type: PostType.REQUEST },
       },
-      select: PARTICIPANT_SWAP_SELECT,
+      include,
       orderBy: { createdAt: 'desc' },
     });
     return {
-      asBorrower: asRequester.map((swap) => participantSwap(swap, 'requester')),
-      asLender: asHelper.map((swap) => participantSwap(swap, 'helper')),
+      asBorrower: asRequester.map((swap) =>
+        this.participantSnapshot(swap, 'requester', userId),
+      ),
+      asLender: asHelper.map((swap) =>
+        this.participantSnapshot(swap, 'helper', userId),
+      ),
     };
   }
 
   async findOne(swapId: string, userId: string) {
     const swap = await this.prisma.swapItem.findUnique({
       where: { id: swapId },
-      include: {
-        terms: { orderBy: { version: 'desc' } },
-        currentAcceptedTerms: true,
-        confirmations: true,
-        obligations: true,
-        consents: true,
-        cases: true,
-      },
+      include: PARTICIPANT_SNAPSHOT_INCLUDE,
     });
     if (!swap) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
     const role = this.roleOf(swap, userId);
     if (!role) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
-    const aliasOf = (participantId: string) =>
-      participantId === swap.borrowerId ? 'requester' : 'helper';
-    const currentVersion = swap.currentAcceptedTerms?.version;
-    const currentConfirmations = swap.confirmations.filter(
-      (c) => !currentVersion || c.termsVersion === currentVersion,
-    );
-    const ownHandover = currentConfirmations.some(
-      (c) => c.phase === 'HANDOVER' && c.participantId === userId,
-    );
-    const ownFulfillment = currentConfirmations.some(
-      (c) => c.phase === 'FULFILLMENT' && c.participantId === userId,
-    );
-    const anyHandover = swap.confirmations.some((c) => c.phase === 'HANDOVER');
-    const allowedActions: string[] = [];
-    if (
-      swap.status !== SwapStatus.COMPLETED &&
-      swap.status !== SwapStatus.CANCELLED
-    ) {
-      if (swap.status === SwapStatus.PENDING) {
-        if (role === 'requester' && !swap.caseHeld) {
-          allowedActions.push('accept', 'decline');
-        }
-        if (role === 'helper') {
-          allowedActions.push('proposeTerms');
-          if (!swap.caseHeld) allowedActions.push('withdraw');
-        }
-      } else {
-        if (role === 'helper') allowedActions.push('proposeTerms');
-        if (currentVersion && (swap.terms[0]?.version ?? 0) > currentVersion) {
-          allowedActions.push('acknowledgeTerms');
-        }
-        if (swap.status === SwapStatus.ACCEPTED && !ownHandover) {
-          allowedActions.push('handover');
-        }
-        if (swap.status === SwapStatus.ACTIVE && !ownFulfillment) {
-          allowedActions.push('fulfillment');
-        }
-        if (
-          swap.status === SwapStatus.ACCEPTED &&
-          !swap.caseHeld &&
-          !anyHandover
-        ) {
-          allowedActions.push('cancel');
-        }
-        allowedActions.push(
-          'disclose',
-          'grantConsent',
-          'revokeConsent',
-          'readCounterpartDisclosures',
-        );
-      }
-    }
-    return {
-      id: swap.id,
-      status: swap.status,
-      version: swap.version,
-      myRole: role,
-      counterpart: { alias: role === 'requester' ? 'helper' : 'requester' },
-      terms: swap.currentAcceptedTerms
-        ? {
-            version: swap.currentAcceptedTerms.version,
-            assistanceKind: swap.currentAcceptedTerms.assistanceKind,
-            returnRequired: swap.currentAcceptedTerms.returnRequired,
-            plannedStartAt: swap.currentAcceptedTerms.plannedStartAt,
-            dueAt: swap.currentAcceptedTerms.dueAt,
-            conditions: swap.currentAcceptedTerms.conditions,
-          }
-        : null,
-      confirmationState: {
-        handover: currentConfirmations
-          .filter((c) => c.phase === 'HANDOVER')
-          .map((c) => aliasOf(c.participantId)),
-        fulfillment: currentConfirmations
-          .filter((c) => c.phase === 'FULFILLMENT')
-          .map((c) => aliasOf(c.participantId)),
-      },
-      caseHold: swap.caseHeld,
-      allowedActions,
-      termsHistory: swap.terms.map((t) => ({
-        version: t.version,
-        assistanceKind: t.assistanceKind,
-      })),
-    };
+    return this.participantSnapshot(swap, role, userId);
   }
 
   // ---------- terms proposal ----------
@@ -435,15 +528,13 @@ export class SwapsService {
           where: { id: swap.currentAcceptedTermsId },
         });
         if (cur && cur.version === termsVersion) {
-          return participantSwap(
-            (await tx.swapItem.findUnique({
-              where: { id: swapId },
-              select: PARTICIPANT_SWAP_SELECT,
-            })) as Prisma.SwapItemGetPayload<{
-              select: typeof PARTICIPANT_SWAP_SELECT;
-            }>,
-            'requester',
-          );
+          const reloaded = await tx.swapItem.findUnique({
+            where: { id: swapId },
+            include: PARTICIPANT_SNAPSHOT_INCLUDE,
+          });
+          if (!reloaded)
+            throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+          return this.participantSnapshot(reloaded, 'requester', userId);
         }
       }
       if (swap.status !== SwapStatus.PENDING)
@@ -520,7 +611,7 @@ export class SwapsService {
           currentAcceptedTermsId: terms.id,
           version: (swap.version ?? 1) + 1,
         },
-        select: PARTICIPANT_SWAP_SELECT,
+        include: PARTICIPANT_SNAPSHOT_INCLUDE,
       });
 
       // post availability
@@ -577,7 +668,7 @@ export class SwapsService {
         safeMetadata: { postId: post.id, termsVersion },
       });
 
-      return participantSwap(updated, 'requester');
+      return this.participantSnapshot(updated, 'requester', userId);
     });
   }
 

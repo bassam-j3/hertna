@@ -8,6 +8,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { requireJwtSecret } from './auth-policy';
 import { SessionsService } from './sessions.service';
 import { CsrfGuard } from './csrf.guard';
+import { AuditModule } from '../audit/audit.module';
+import { CredentialsService } from './credentials.service';
 
 @Module({
   imports: [
@@ -21,9 +23,16 @@ import { CsrfGuard } from './csrf.guard';
         signOptions: { expiresIn: '15m' },
       }),
     }),
+    AuditModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, SessionsService, CsrfGuard],
-  exports: [AuthService, SessionsService, CsrfGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    SessionsService,
+    CsrfGuard,
+    CredentialsService,
+  ],
+  exports: [AuthService, SessionsService, CsrfGuard, CredentialsService],
 })
 export class AuthModule {}

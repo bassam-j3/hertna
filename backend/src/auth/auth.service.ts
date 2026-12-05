@@ -2,7 +2,6 @@ import {
   Injectable,
   UnauthorizedException,
   BadRequestException,
-  ConflictException,
 } from '@nestjs/common';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -62,44 +61,9 @@ export class AuthService {
     private readonly sessions: SessionsService,
   ) {}
 
-  async register(dto: RegisterDto) {
-    if (dto.userType !== undefined && dto.userType !== 'user') {
-      throw new BadRequestException('AUTH_ROLE_NOT_SELECTABLE');
-    }
-    const existingUser = await this.prisma.user.findUnique({
-      where: { phone: dto.phone },
-      select: { id: true },
-    });
-
-    if (existingUser) {
-      throw new ConflictException('AUTH_REGISTRATION_UNAVAILABLE');
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(dto.password, salt);
-
-    const user = await this.prisma.user.create({
-      data: {
-        phone: dto.phone,
-        passwordHash,
-        name: dto.name,
-        city: dto.city,
-        neighborhood: dto.neighborhood,
-        lat: dto.lat,
-        lng: dto.lng,
-        userType: 'user',
-        isVerified: false,
-        trustPoints: 0,
-        helpsGiven: 0,
-      },
-      select: OWNER_PROFILE_SELECT,
-    });
-
-    // التسجيل يبقى بالعقد التراثي حرفياً: صف مستخدم بلا ربط حي، والإلحاق
-    // الطيار (PILOT) حقّي يمنحه سلسلة إثبات W02 لا تسجيل النفس؛ جلسات
-    // الويب والجوال تحتاج صف PILOT مُلحقاً بحيّ canonical.
-    const token = this.legacyToken(user.id);
-    return { user: ownerProfile(user), token };
+  register(dto: RegisterDto): never {
+    void dto;
+    throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
   }
 
   async login(dto: LoginDto, transport: AuthTransport) {
@@ -215,6 +179,14 @@ export class AuthService {
       where: { id: userId },
       select: {
         ...OWNER_PROFILE_SELECT,
+        role: true,
+        accountStatus: true,
+        admission: true,
+        neighborhoodId: true,
+        committeeAssignments: {
+          where: { revokedAt: null },
+          select: { neighborhoodId: true, grantPurpose: true, grantedAt: true },
+        },
         _count: {
           select: { posts: true, givenRatings: true, receivedRatings: true },
         },
@@ -229,14 +201,33 @@ export class AuthService {
       throw new UnauthorizedException('AUTH_ACCOUNT_UNAVAILABLE');
     }
 
-    return { ...ownerProfile(user), _count: user._count };
+    const assignments = user.committeeAssignments ?? [];
+    return {
+      ...ownerProfile(user),
+      role: user.role,
+      accountStatus: user.accountStatus,
+      admission: user.admission,
+      neighborhoodId: user.neighborhoodId,
+      capabilities: {
+        role: user.role,
+        isSuperAdmin: user.role === 'super_admin',
+        isCommittee: user.role === 'committee',
+        committeeNeighborhoodIds: assignments.map((a) => a.neighborhoodId),
+      },
+      committeeAssignments: assignments,
+      _count: user._count,
+    };
   }
 
   /**
    * الرمز التراثي: هوية فقط، 15 دقيقة، بلا جلسة. هذا هو مسار الجذر
    * الوحيد المصرّح به في قاعدة W00/W01 ولا يوسَّع من دون وعي W05.
    */
-  private legacyToken(userId: string): string {
+  legacyTokenFor(userId: string): string {
     return this.jwtService.sign({ sub: userId });
+  }
+
+  private legacyToken(userId: string): string {
+    return this.legacyTokenFor(userId);
   }
 }

@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -6,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import type { Prisma } from '@prisma/client';
 import type { AuthenticatedActor } from '../auth/auth-policy';
+import { AuditService } from '../audit/audit.service';
 import { MODERATOR_USER_SELECT } from '../common/projections/user.projections';
 import { SessionsService } from '../auth/sessions.service';
 import {
@@ -18,10 +21,38 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
+    private readonly audit: AuditService,
   ) {}
 
   private requireSuperAdmin(actor: AuthenticatedActor): void {
     if (actor.status !== 'active' || actor.userType !== 'super_admin') {
+      throw new ForbiddenException('ADMIN_FORBIDDEN');
+    }
+  }
+
+  private async requireCanonicalSuperAdmin(
+    actor: AuthenticatedActor,
+  ): Promise<void> {
+    const current = await this.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: {
+        status: true,
+        recordContract: true,
+        legacyFrozen: true,
+        accountStatus: true,
+        archivedAt: true,
+        role: true,
+      },
+    });
+    if (
+      !current ||
+      current.status !== 'active' ||
+      current.recordContract !== 'PILOT' ||
+      current.legacyFrozen ||
+      current.accountStatus !== 'ACTIVE' ||
+      current.archivedAt !== null ||
+      current.role !== 'super_admin'
+    ) {
       throw new ForbiddenException('ADMIN_FORBIDDEN');
     }
   }
@@ -113,4 +144,313 @@ export class AdminService {
     this.requireSuperAdmin(actor);
     throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
   }
+
+  async changeUserRole(
+    actor: AuthenticatedActor,
+    id: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> {
+    await this.requireCanonicalSuperAdmin(actor);
+    const role = asRole(body.role ?? body.userType ?? body.accountRole);
+    if (!role) throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
+    if (id === actor.userId)
+      throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
+
+    const target = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        recordContract: true,
+        legacyFrozen: true,
+        status: true,
+        role: true,
+        userType: true,
+      },
+    });
+    if (
+      !target ||
+      target.recordContract !== 'PILOT' ||
+      target.legacyFrozen ||
+      target.status !== 'active'
+    ) {
+      throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
+    }
+
+    const now = this.nowDate();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // revoke active assignments if no longer committee
+      if (role !== 'committee') {
+        await tx.committeeAssignment.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: {
+            revokedAt: now,
+            revokedById: actor.userId,
+            revocationReason: 'ROLE_CHANGED',
+          },
+        });
+      }
+
+      const sessions = await tx.authSession.findMany({
+        where: { userId: id, revokedAt: null },
+        select: { id: true },
+      });
+      const sessionIds = sessions.map((session) => session.id);
+      if (sessionIds.length > 0) {
+        await tx.authSession.updateMany({
+          where: { id: { in: sessionIds }, revokedAt: null },
+          data: { revokedAt: now, revocationReason: 'W02_ROLE_CHANGED' },
+        });
+        await tx.refreshCredential.updateMany({
+          where: { sessionId: { in: sessionIds }, revokedAt: null },
+          data: { revokedAt: now, revocationReason: 'W02_ROLE_CHANGED' },
+        });
+      }
+
+      return tx.user.update({
+        where: { id },
+        data: {
+          role,
+          userType: role,
+          authVersion: { increment: 1 },
+        },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          userType: true,
+          role: true,
+          authVersion: true,
+        },
+      });
+    });
+
+    try {
+      await this.audit.record({
+        actorId: actor.userId,
+        purpose: 'ADMINISTRATION',
+        subjectType: 'USER',
+        subjectId: id,
+        resultCode: 'ROLE_CHANGED',
+        safeMetadata: { count: 1 },
+      });
+    } catch {
+      // ignore
+    }
+
+    return updated;
+  }
+
+  async getNeighborhoodAssignments(
+    actor: AuthenticatedActor,
+    id: string,
+  ): Promise<unknown> {
+    const current = await this.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: {
+        status: true,
+        recordContract: true,
+        legacyFrozen: true,
+        accountStatus: true,
+        archivedAt: true,
+        role: true,
+      },
+    });
+    const activePilot =
+      current !== null &&
+      current.status === 'active' &&
+      current.recordContract === 'PILOT' &&
+      !current.legacyFrozen &&
+      current.accountStatus === 'ACTIVE' &&
+      current.archivedAt === null;
+    const isSuperAdmin = activePilot && current?.role === 'super_admin';
+    const isSelfCommittee =
+      activePilot && current?.role === 'committee' && id === actor.userId;
+    if (!isSuperAdmin && !isSelfCommittee) {
+      throw new ForbiddenException('ADMIN_FORBIDDEN');
+    }
+
+    const assignments = await this.prisma.committeeAssignment.findMany({
+      where: { userId: id },
+      select: {
+        id: true,
+        userId: true,
+        neighborhoodId: true,
+        grantedAt: true,
+        grantPurpose: true,
+        revokedAt: true,
+        revocationReason: true,
+        neighborhood: {
+          select: { id: true, name: true, city: true, slug: true },
+        },
+      },
+      orderBy: { grantedAt: 'desc' },
+    });
+    return { userId: id, assignments };
+  }
+
+  async setNeighborhoodAssignments(
+    actor: AuthenticatedActor,
+    id: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> {
+    await this.requireCanonicalSuperAdmin(actor);
+
+    const target = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        recordContract: true,
+        legacyFrozen: true,
+        status: true,
+        role: true,
+      },
+    });
+    if (
+      !target ||
+      target.recordContract !== 'PILOT' ||
+      target.legacyFrozen ||
+      target.status !== 'active' ||
+      target.role !== 'committee'
+    ) {
+      throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
+    }
+
+    // parse desired assignments
+    type Desired = { neighborhoodId: string; grantPurpose?: string };
+    const desired: Desired[] = [];
+    if (Array.isArray(body.assignments)) {
+      for (const entry of body.assignments) {
+        if (entry && typeof entry === 'object') {
+          const e = entry as Record<string, unknown>;
+          if (typeof e.neighborhoodId === 'string') {
+            desired.push({
+              neighborhoodId: e.neighborhoodId,
+              grantPurpose:
+                typeof e.grantPurpose === 'string' ? e.grantPurpose : undefined,
+            });
+          }
+        }
+      }
+    } else if (Array.isArray(body.neighborhoodIds)) {
+      for (const nid of body.neighborhoodIds) {
+        if (typeof nid === 'string') desired.push({ neighborhoodId: nid });
+      }
+    } else if (typeof body.neighborhoodId === 'string') {
+      desired.push({ neighborhoodId: body.neighborhoodId });
+    }
+
+    const uniqueIds = [...new Set(desired.map((d) => d.neighborhoodId))];
+    if (uniqueIds.length !== desired.length) {
+      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
+    }
+
+    // validate neighborhoods
+    const neighborhoods = await this.prisma.neighborhood.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, archivedAt: true },
+    });
+    if (neighborhoods.length !== uniqueIds.length) {
+      throw new NotFoundException('ADMIN_RESOURCE_UNAVAILABLE');
+    }
+    for (const n of neighborhoods) {
+      if (n.archivedAt !== null)
+        throw new NotFoundException('ADMIN_RESOURCE_UNAVAILABLE');
+    }
+
+    const now = this.nowDate();
+    const defaultPurpose =
+      typeof body.grantPurpose === 'string' &&
+      body.grantPurpose.trim().length > 0
+        ? body.grantPurpose.trim()
+        : 'PILOT_COMMITTEE_JURISDICTION';
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.committeeAssignment.findMany({
+        where: { userId: id },
+      });
+
+      const existingByNeighborhood = new Map(
+        existing.map((a) => [a.neighborhoodId, a]),
+      );
+      const desiredSet = new Set(uniqueIds);
+
+      // revoke active assignments not desired
+      for (const a of existing) {
+        if (a.revokedAt === null && !desiredSet.has(a.neighborhoodId)) {
+          await tx.committeeAssignment.update({
+            where: { id: a.id },
+            data: {
+              revokedAt: now,
+              revokedById: actor.userId,
+              revocationReason: 'JURISDICTION_REMOVED',
+            },
+          });
+        }
+      }
+
+      // create or ensure desired
+      for (const d of desired) {
+        const ex = existingByNeighborhood.get(d.neighborhoodId);
+        if (ex) {
+          if (ex.revokedAt !== null) {
+            // cannot reactivate (append-only)
+            throw new ConflictException('ADMIN_RESOURCE_UNAVAILABLE');
+          }
+          // already active; optionally update grantPurpose? immutable except revoke fields
+          continue;
+        }
+        await tx.committeeAssignment.create({
+          data: {
+            userId: id,
+            neighborhoodId: d.neighborhoodId,
+            grantedById: actor.userId,
+            grantedAt: now,
+            grantPurpose: (d.grantPurpose ?? defaultPurpose).slice(0, 120),
+          },
+        });
+      }
+
+      const active = await tx.committeeAssignment.findMany({
+        where: { userId: id, revokedAt: null },
+        select: {
+          id: true,
+          userId: true,
+          neighborhoodId: true,
+          grantedAt: true,
+          grantPurpose: true,
+          revokedAt: true,
+          neighborhood: {
+            select: { id: true, name: true, city: true, slug: true },
+          },
+        },
+        orderBy: { grantedAt: 'desc' },
+      });
+      return active;
+    });
+
+    try {
+      await this.audit.record({
+        actorId: actor.userId,
+        purpose: 'ADMINISTRATION',
+        subjectType: 'USER',
+        subjectId: id,
+        resultCode: 'ASSIGNMENTS_UPDATED',
+        safeMetadata: { count: result.length },
+      });
+    } catch {
+      // ignore
+    }
+
+    return { userId: id, assignments: result };
+  }
+
+  private nowDate(): Date {
+    return new Date();
+  }
+}
+
+function asRole(value: unknown): 'user' | 'committee' | 'super_admin' | null {
+  if (value === 'user' || value === 'committee' || value === 'super_admin')
+    return value;
+  return null;
 }

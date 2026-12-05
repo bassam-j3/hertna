@@ -2,24 +2,25 @@ import {
   Controller,
   Get,
   Patch,
+  Put,
+  Post,
   Param,
+  Body,
   UseGuards,
   Request,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
+import { CredentialsService } from '../auth/credentials.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
 
-/**
- * متحكم الإدارة (Admin Controller)
- *
- * Legacy administration is Super Admin-only until canonical committee
- * assignments exist. The service applies actor and target checks as well.
- */
 @Controller('admin')
 @UseGuards(JwtAuthGuard)
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly credentials: CredentialsService,
+  ) {}
 
   @Get('users')
   getAllUsers(@Request() req: AuthenticatedRequest) {
@@ -46,6 +47,32 @@ export class AdminController {
     return this.adminService.promoteUser(req.user, id);
   }
 
+  @Patch('users/:id/role')
+  changeRole(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.adminService.changeUserRole(req.user, id, body);
+  }
+
+  @Get('users/:id/neighborhood-assignments')
+  getAssignments(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.adminService.getNeighborhoodAssignments(req.user, id);
+  }
+
+  @Put('users/:id/neighborhood-assignments')
+  setAssignments(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.adminService.setNeighborhoodAssignments(req.user, id, body);
+  }
+
   @Get('tickets')
   getAllTickets(@Request() req: AuthenticatedRequest) {
     return this.adminService.getAllTickets(req.user);
@@ -69,5 +96,101 @@ export class AdminController {
   @Patch('initiatives/:id/reject')
   rejectInitiative(@Request() req: AuthenticatedRequest) {
     return this.adminService.denyInitiativeCuration(req.user);
+  }
+
+  // invitations
+  @Post('invitations')
+  createInvitation(
+    @Request() req: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.issueInvitation(req.user, body);
+  }
+
+  @Get('invitations')
+  listInvitations(@Request() req: AuthenticatedRequest) {
+    return this.credentials.listInvitations(req.user);
+  }
+
+  @Get('invitations/:id')
+  getInvitation(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.credentials.getInvitation(req.user, id);
+  }
+
+  @Post('invitations/:id/setup')
+  issueInvitationSetup(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.credentials.issueAdmissionSetup(req.user, id);
+  }
+
+  @Post('credential-setups')
+  issueCredentialSetup(
+    @Request() req: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.issueCredentialSetupForInvitation(req.user, body);
+  }
+
+  // phone challenges
+  @Post('phone-challenges')
+  issueChallenge(
+    @Request() req: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.issueChallenge(req.user, body);
+  }
+
+  @Post('phone-challenges/:id/verify')
+  verifyChallenge(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.verifyChallenge(req.user, id, body);
+  }
+
+  // recoveries
+  @Get('recoveries')
+  listRecoveries(@Request() req: AuthenticatedRequest) {
+    return this.credentials.listRecoveries(req.user);
+  }
+
+  @Get('recoveries/:id')
+  getRecovery(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.credentials.getRecovery(req.user, id);
+  }
+
+  @Post('recoveries/:id/authorize')
+  authorizeRecovery(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.authorizeRecovery(req.user, id, body);
+  }
+
+  // phone changes
+  @Get('phone-changes')
+  listPhoneChanges(@Request() req: AuthenticatedRequest) {
+    return this.credentials.listRecoveries(req.user, 'PHONE_CHANGE');
+  }
+
+  @Get('phone-changes/:id')
+  getPhoneChange(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.credentials.getRecovery(req.user, id);
+  }
+
+  @Post('phone-changes/:id/authorize')
+  authorizePhoneChange(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.authorizePhoneChange(req.user, id, body);
   }
 }

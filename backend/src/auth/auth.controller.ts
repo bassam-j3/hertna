@@ -13,8 +13,8 @@ import {
 import type { Request as ExpressRequest, Response } from 'express';
 import { AuthService, AuthTransport, resolveTransport } from './auth.service';
 import { SessionsService, ACCESS_TTL_MS } from './sessions.service';
+import { CredentialsService } from './credentials.service';
 import { CsrfGuard } from './csrf.guard';
-import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import type { AuthenticatedRequest } from './auth-policy';
@@ -24,13 +24,38 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly sessions: SessionsService,
+    private readonly credentials: CredentialsService,
   ) {}
 
-  // التسجيل بلا جلسات: النقل الذي يصدر جلسات هو تسجيل الدخول حصراً،
-  // والإلحاق الطيار كنّة تُمنح بسلسلة إثبات W02 لا بتسجيل الذات.
+  // التسجيل (تفعيل مرتبط بدعوة): لا تسجيل مفتوح.
   @Post('register')
-  register(@Body() registerDto: RegisterDto) {
-    return this.authService.register(registerDto);
+  async register(
+    @Req() request: ExpressRequest,
+    @Body() body: Record<string, unknown>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const transport = resolveTransport(request.headers);
+    const result = await this.credentials.activateAdmission(body);
+    const user = result.user;
+    const authVersion = result.authVersion;
+    if (transport === 'LEGACY') {
+      return { token: this.authService.legacyTokenFor(user.id), user };
+    }
+    const session = await this.sessions.createSession(
+      user.id,
+      authVersion,
+      transport === 'WEB_COOKIE' ? 'WEB_COOKIE' : 'MOBILE_BEARER',
+    );
+    if (transport === 'MOBILE_BEARER') {
+      return {
+        token: session.accessToken,
+        refreshToken: session.refreshToken,
+        sessionId: session.sessionId,
+        user,
+      };
+    }
+    this.setSessionCookies(response, session, transport);
+    return { user, sessionId: session.sessionId };
   }
 
   @Post('login')
@@ -157,6 +182,30 @@ export class AuthController {
   @Get('me')
   getProfile(@Request() request: AuthenticatedRequest) {
     return this.authService.getProfile(request.user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('sessions')
+  listSessions(@Request() request: AuthenticatedRequest) {
+    return this.credentials.listSessions(
+      request.user.userId,
+      request.user.sessionId,
+    );
+  }
+
+  @Post('recovery/request')
+  requestRecovery(@Body() body: Record<string, unknown>) {
+    return this.credentials.requestRecovery(body);
+  }
+
+  @Post('credentials/setup')
+  setupCredentials(@Body() body: Record<string, unknown>) {
+    return this.credentials.consumeRecoverySetup(body);
+  }
+
+  @Post('phone-change/complete')
+  completePhoneChange(@Body() body: Record<string, unknown>) {
+    return this.credentials.phoneChangeComplete(body);
   }
 
   private setSessionCookies(
