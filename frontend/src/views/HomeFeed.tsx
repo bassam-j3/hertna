@@ -1,190 +1,180 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Post, CommunityInitiative } from '../types';
-// CommunityInitiativesSection moved to MySwapsView (Exchanges page)
-import { fetchItems, BackendPostResponse } from '../services/itemService';
-// CreateInitiativeModal moved to MySwapsView (Exchanges page)
-import { useAuth } from '../contexts/AuthContext';
+import { useEffect, useState } from 'react';
 import { CategoryFilter } from '../components/CategoryFilter';
 import { FeedCard } from '../components/FeedCard';
+import { CommunityInitiativesSection } from '../components/CommunityInitiativesSection';
+import { ItemDetailModal } from '../components/modals/ItemDetailModal';
+import { useAppOutlet } from '../components/layout/AppLayout';
+import { useAuth } from '../contexts/AuthContext';
+import { ItemService } from '../services/itemService';
+import { errorMessage } from '../services/apiClient';
+import type { RequestPost } from '../types';
 
-interface HomeFeedProps {
-  onSelectItem?: (post: Post) => void;
-  onOpenAddModal?: () => void;
-  onOpenMap?: () => void;
-  onToggleJoinInitiative?: (id: string) => void;
-  onOpenCreateInitiativeModal?: () => void;
-  onSelectInitiative?: (init: CommunityInitiative) => void;
-}
+export function HomeFeed() {
+  const { openAdd, dataVersion } = useAppOutlet();
+  const { currentUser, selectedNeighborhoodId, selectedNeighborhood } = useAuth();
+  const [posts, setPosts] = useState<RequestPost[]>([]);
+  const [category, setCategory] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const [localVersion, setLocalVersion] = useState(0);
 
-/**
- * المكون الرئيسي (HomeFeed)
- * 
- * هذا المكون هو واجهة المستخدم الرئيسية التي تعرض طلبات الجيران (إعارة، تبرع، حالات طارئة)
- * والمبادرات المجتمعية. يستخدم الـ Geolocation لحساب المسافات وتصفية الطلبات.
- */
-export const HomeFeed: React.FC<HomeFeedProps> = ({
-  onSelectItem = (post) => {},
-  onOpenMap = () => {},
-  onToggleJoinInitiative = (id) => {},
-  onOpenCreateInitiativeModal = () => {},
-  onSelectInitiative = (init) => {},
-}) => {
-  const { currentUser, selectedLocation } = useAuth();
-  const [posts, setPosts] = useState<Post[]>([]);
-
-  // initiatives state moved to MySwapsView
-  const [selectedRadius, setSelectedRadius] = useState<number>(4);
-  const [selectedCategory, setSelectedCategory] = useState<string>('الكل');
-
-  // isCreateInitiativeModalOpen state moved to MySwapsView
-
-  /**
-   * جلب البيانات من الخادم (Backend) بناءً على موقع المستخدم، نطاق البحث، والتصنيف المختار.
-   * استخدام useCallback يمنع إعادة إنشاء الدالة مع كل تحديث للواجهة (Performance optimization).
-   */
-  const loadItems = useCallback(async () => {
-    try {
-      let userLat = 33.5138; // Default Damascus
-      let userLon = 36.2765;
-
-      if (navigator.geolocation && (window.location.hostname === 'localhost' || window.isSecureContext)) {
-        try {
-          const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 });
-          });
-          userLat = position.coords.latitude;
-          userLon = position.coords.longitude;
-        } catch (error) {
-          // Silent fallback
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    ItemService.posts({
+      originNeighborhoodId: selectedNeighborhoodId || undefined,
+      category: category || undefined,
+      limit: 50,
+    })
+      .then((rows) => {
+        if (active) setPosts(rows);
+      })
+      .catch((err) => {
+        if (active) {
+          setPosts([]);
+          setError(errorMessage(err));
         }
-      }
-
-      const data = await fetchItems(userLat, userLon, selectedRadius, selectedCategory);
-      
-      const mappedPosts: Post[] = data.map((item: BackendPostResponse) => ({
-        id: item.id,
-        type: item.category === 'احتياجات عاجلة' ? 'urgent' : (item.category === 'طلب مساعدة' ? 'gift' : 'loan'),
-        title: item.title,
-        description: item.description || '',
-        category: item.category || 'أخرى',
-        maxDays: undefined,
-        image: item.image || 'https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=300&q=80',
-        ownerName: item.isAnonymous ? 'مستخدم مستور' : (item.user?.name || 'مستخدم'),
-        ownerId: item.userId || item.user?.id || '',
-        ownerAvatar: item.user?.avatar || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&q=80',
-        ownerRating: item.user?.trustPoints || 5.0,
-        distanceKm: item.distanceKm || 0.5,
-        distanceLabel: 'قريب منك',
-        locationName: item.location || 'دمشق',
-        status: 'available',
-        dateAdded: item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '',
-        isAnonymous: item.isAnonymous || false
-      }));
-      setPosts(mappedPosts);
-    } catch (err) {
-      console.error("Failed to load items", err);
-    }
-  }, [selectedRadius, selectedCategory]);
-
-  useEffect(() => {
-    loadItems();
-  }, [loadItems]);
-
-  useEffect(() => {
-    const handleItemAdded = () => {
-      loadItems();
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
     };
-    window.addEventListener('ITEM_ADDED', handleItemAdded);
-    return () => window.removeEventListener('ITEM_ADDED', handleItemAdded);
-  }, [loadItems]);
-
-  const categories = [
-    'الكل',
-    'مطلوب للإعارة',
-    'مطلوب مساعدة',
-    'احتياجات عاجلة',
-    'أثاث',
-    'مستلزمات أطفال',
-    'أدوات منزلية',
-    'ملابس',
-    'أدوات كهربائية'
-  ];
-
-  // تصفية المنشورات محلياً لتجنب البطء، مع استخدام useMemo لتحسين الأداء
-  const filteredPosts = useMemo(() => {
-    return posts.filter((post) => {
-      const selectedCityName = selectedLocation?.split(' - ')[0] || 'دمشق';
-      if (!post.locationName.includes(selectedCityName)) return false;
-      
-      if (post.distanceKm > selectedRadius) return false;
-      if (selectedCategory === 'الكل') return true;
-      if (selectedCategory === 'مطلوب للإعارة') return post.type === 'loan';
-      if (selectedCategory === 'مطلوب مساعدة') return post.type === 'gift';
-      if (selectedCategory === 'احتياجات عاجلة') return post.type === 'urgent';
-      return post.category === selectedCategory;
-    });
-  }, [posts, selectedRadius, selectedCategory, selectedLocation]);
-
-  const urgentCount = useMemo(() => posts.filter((p) => p.type === 'urgent').length, [posts]);
+  }, [selectedNeighborhoodId, category, dataVersion, localVersion]);
 
   return (
-    <main className="flex-1 w-full max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop py-stack-md flex flex-col gap-stack-lg rtl pb-24 md:pb-0 pt-20">
-      
-      {/* Urgent Hero from Stitch Design */}
-      <section>
-        <div className="bg-[#FFF3E0] border border-[#fc820c] rounded-xl p-4 flex items-start gap-4 shadow-sm relative overflow-hidden">
-          <div className="bg-[#fc820c] w-1 h-full absolute top-0 right-0"></div>
-          <div className="flex-shrink-0 bg-white rounded-full p-2 text-[#fc820c]">
-            <span className="material-symbols-outlined">campaign</span>
-          </div>
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-[2rem] border border-emerald-100 bg-gradient-to-l from-emerald-800 via-emerald-700 to-lime-700 text-white shadow-sm">
+        <div className="grid gap-5 p-5 sm:p-7 lg:grid-cols-[1.5fr_1fr] lg:items-center">
           <div>
-            <h2 className="font-title-lg text-title-lg text-[#954a00] mb-1">دعم الأسر العائدة</h2>
-            <p className="font-body-md text-body-md text-on-surface-variant mb-3">ساهم في مساعدة العائلات العائدة إلى منازلها من خلال تقديم الأدوات المنزلية الأساسية أو التطوع بوقتك.</p>
-            <button 
-              onClick={() => setSelectedCategory('احتياجات عاجلة')}
-              className="bg-[#fc820c] text-white font-label-md text-label-md px-4 py-2 rounded-full hover:bg-opacity-90 transition-opacity"
-            >
-              ساهم الآن
-            </button>
+            <p className="mb-2 inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+              مساحة تعاون موثّقة
+            </p>
+            <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
+              أهل الحي يسألون، والمساعدة تبدأ بموافقة واضحة.
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-emerald-50">
+              اعرض طلبك كجار أو كطلب مجهول مهيكل. المسافة تقريبية بين مراكز
+              الأحياء، ولا نكشف هاتفك أو عنوانك الشخصي.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={openAdd}
+                className="rounded-2xl bg-white px-5 py-2.5 text-sm font-bold text-emerald-900 shadow-sm hover:bg-emerald-50"
+              >
+                اطلب مساعدة
+              </button>
+              <span className="rounded-2xl border border-white/25 px-4 py-2.5 text-xs font-semibold text-emerald-50">
+                {selectedNeighborhood
+                  ? `الحي المرجعي: ${selectedNeighborhood.name}`
+                  : 'اختر حياً من الشريط العلوي'}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2 rounded-3xl bg-white/10 p-3 text-center backdrop-blur">
+            <div className="rounded-2xl bg-white/10 p-3">
+              <span className="material-symbols-outlined text-2xl">visibility_off</span>
+              <p className="mt-1 text-[11px] leading-4 text-emerald-50">خصوصية أولاً</p>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-3">
+              <span className="material-symbols-outlined text-2xl">contract</span>
+              <p className="mt-1 text-[11px] leading-4 text-emerald-50">شروط متبادلة</p>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-3">
+              <span className="material-symbols-outlined text-2xl">verified</span>
+              <p className="mt-1 text-[11px] leading-4 text-emerald-50">إتمام موثّق</p>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Categories & Radius from new component */}
-      <CategoryFilter 
-        categories={categories}
-        selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
-        selectedRadius={selectedRadius}
-        onSelectRadius={setSelectedRadius}
-      />
+      <CommunityInitiativesSection />
 
-      {/* Feed Grid */}
-      <section id="feed-section" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
-        {filteredPosts.length === 0 ? (
-          <div className="col-span-full bg-surface-container-lowest rounded-xl p-8 border border-outline-variant/30 text-center space-y-3 shadow-sm">
-            <span className="material-symbols-outlined text-4xl text-outline">search_off</span>
-            <h3 className="font-title-lg text-on-surface">لا توجد أغراض في هذا النطاق</h3>
-            <p className="text-on-surface-variant">جرّب توسيع نطاق البحث أو اختيار تصنيف آخر</p>
+      <section aria-labelledby="requests-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="requests-heading" className="text-xl font-bold text-stone-900">
+              طلبات الحي
+            </h2>
+            <p className="mt-1 text-sm text-stone-500">
+              {category ? `تصنيف: ${category}` : 'كل التصنيفات'} · مصدر المسافة هو مركز الحي المرجعي
+            </p>
+          </div>
+          <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-600">
+            {loading ? 'جارٍ التحديث…' : `${posts.length} طلب`}
+          </span>
+        </div>
+
+        <CategoryFilter value={category} onChange={setCategory} />
+
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <span>{error}</span>
             <button
-              onClick={() => {
-                setSelectedRadius(4);
-                setSelectedCategory('الكل');
-              }}
-              className="px-4 py-2 bg-surface-container text-primary font-label-md rounded-full hover:bg-surface-container-high"
+              type="button"
+              onClick={() => setLocalVersion((value) => value + 1)}
+              className="rounded-full bg-white px-3 py-1.5 font-bold text-rose-800"
             >
-              عرض جميع الأغراض
+              إعادة المحاولة
             </button>
           </div>
-        ) : (
-          filteredPosts.map((post) => (
-            <FeedCard key={post.id} post={post} onClick={onSelectItem} />
-          ))
+        )}
+
+        {loading && posts.length === 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5].map((row) => (
+              <div key={row} className="h-64 animate-pulse rounded-3xl bg-stone-200/70" />
+            ))}
+          </div>
+        )}
+
+        {!loading && !error && posts.length === 0 && (
+          <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
+            <span className="material-symbols-outlined mb-3 block text-4xl text-stone-300">
+              inbox
+            </span>
+            <p className="font-semibold text-stone-700">لا توجد طلبات مطابقة الآن.</p>
+            <p className="mt-1 text-sm text-stone-500">
+              هذا فراغ حقيقي من الخادم، وليس بيانات عرض تجريبية.
+            </p>
+            <button
+              type="button"
+              onClick={openAdd}
+              className="mt-4 rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white"
+            >
+              كن أول من يطلب
+            </button>
+          </div>
+        )}
+
+        {posts.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {posts.map((post) => (
+              <FeedCard
+                key={post.id}
+                post={post}
+                onOpen={(row) => setSelectedPostId(row.id)}
+              />
+            ))}
+          </div>
         )}
       </section>
 
-      {/* Community Initiatives moved to MySwapsView (Exchanges page) */}
+      {currentUser && (
+        <p className="pb-2 text-center text-xs text-stone-400">
+          لا توجد بيانات اتصال مباشرة في صفحات الطلبات العامة.
+        </p>
+      )}
 
-    </main>
+      <ItemDetailModal
+        postId={selectedPostId}
+        onClose={() => setSelectedPostId(null)}
+        onApplied={() => setLocalVersion((value) => value + 1)}
+      />
+    </div>
   );
-};
+}

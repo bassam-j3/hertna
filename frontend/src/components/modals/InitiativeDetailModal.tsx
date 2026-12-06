@@ -1,226 +1,269 @@
-import React, { useState } from 'react';
-import { CommunityInitiative } from '../../types';
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { InitiativeService } from '../../services/initiativeService';
+import { errorMessage } from '../../services/apiClient';
+import type { CommunityInitiative, InitiativeVenue } from '../../types';
+import {
+  INITIATIVE_STATUS_LABELS,
+  MODERATION_STATUS_LABELS,
+} from '../../types';
 
 interface InitiativeDetailModalProps {
-  isOpen: boolean;
+  initiativeId: string | null;
   onClose: () => void;
-  initiative: CommunityInitiative | null;
-  onToggleJoin: (id: string) => void;
-  onOpenChat: (organizerName: string) => void;
-  userProfileName?: string;
-  isDarkMode?: boolean;
+  onChanged?: () => void;
 }
 
-export const InitiativeDetailModal: React.FC<InitiativeDetailModalProps> = ({
-  isOpen,
+export function InitiativeDetailModal({
+  initiativeId,
   onClose,
-  initiative,
-  onToggleJoin,
-  onOpenChat,
-  userProfileName = 'مستخدم',
-  isDarkMode = false,
-}) => {
-  const [copied, setCopied] = useState(false);
+  onChanged,
+}: InitiativeDetailModalProps) {
+  const { currentUser, canReviewNeighborhood, ensureCsrf } = useAuth();
+  const [initiative, setInitiative] = useState<CommunityInitiative | null>(null);
+  const [venue, setVenue] = useState<InitiativeVenue | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
-  if (!isOpen || !initiative) return null;
+  const load = useCallback(async () => {
+    if (!initiativeId) {
+      setInitiative(null);
+      setVenue(null);
+      return;
+    }
+    setError(null);
+    try {
+      const row = await InitiativeService.get(initiativeId);
+      setInitiative(row);
+      if (row.myMembership === 'JOINED') {
+        try {
+          setVenue(await InitiativeService.venue(initiativeId));
+        } catch {
+          setVenue(null);
+        }
+      } else {
+        setVenue(null);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [initiativeId]);
 
-  const percent = initiative.maxParticipants
-    ? Math.min(100, Math.round((initiative.participantsCount / initiative.maxParticipants) * 100))
-    : 100;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const handleShare = () => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  if (!initiativeId) return null;
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await ensureCsrf();
+      await action();
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
+  const canCurate =
+    !!initiative && canReviewNeighborhood(initiative.neighborhoodId);
+  const canStart =
+    canCurate && initiative?.moderationStatus === 'APPROVED';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center rtl" onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`relative flex flex-col overflow-hidden transition-colors ${
-          isDarkMode
-            ? 'bg-[#142017] border border-slate-800 text-slate-100'
-            : 'bg-white border border-[#bfcaba] text-[#181d17]'
-        }`}
-      >
-        {/* Cover Image */}
-        {initiative.image && (
-          <div className="relative -mx-5 -mt-5 sm:-mx-6 sm:-mt-6 mb-4 h-48 sm:h-56 overflow-hidden">
-            <img
-              src={initiative.image}
-              alt={initiative.title}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="initiative-detail-heading">
+      <button
+        type="button"
+        aria-label="إغلاق"
+        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div className="relative mx-auto max-h-[90vh] w-[min(94vw,42rem)] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h2 id="initiative-detail-heading" className="text-xl font-bold text-stone-900">
+            تفاصيل المبادرة
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+            aria-label="إغلاق"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="absolute top-3 left-3 bg-black/40 text-white hover:bg-black/70 p-2 rounded-full transition-colors backdrop-blur-xs"
-            >
-              <span className="material-symbols-outlined text-xl">close</span>
-            </button>
+        {error && (
+          <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            {error}
+          </div>
+        )}
 
-            <div className="absolute bottom-3 right-4 left-4 text-white space-y-1">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[11px] inline-block shadow-2xs">
+        {!initiative && !error && (
+          <p className="py-10 text-center text-sm text-stone-500">جارٍ التحميل…</p>
+        )}
+
+        {initiative && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-700">
                 {initiative.categoryLabel}
               </span>
-              <h3 className="font-extrabold text-base sm:text-lg leading-snug drop-shadow-sm">
-                {initiative.title}
-              </h3>
-            </div>
-          </div>
-        )}
-
-        {!initiative.image && (
-          <header className="flex items-center justify-between pb-3 mb-3 border-b border-[#bfcaba]/40 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">🤝</span>
-              <h3 className="font-extrabold text-base text-[#181d17] dark:text-slate-100">
-                {initiative.title}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 rounded-full"
-            >
-              <span className="material-symbols-outlined text-xl">close</span>
-            </button>
-          </header>
-        )}
-
-        {/* Organizer & Status Banner */}
-        <div className="flex items-center justify-between p-3 rounded-2xl bg-[#f1f5eb] dark:bg-slate-800/80 border border-[#bfcaba]/60 dark:border-slate-700/80 mb-4">
-          <div className="flex items-center gap-2.5">
-            <img
-              src={initiative.organizerAvatar}
-              alt={initiative.organizerName}
-              className="w-10 h-10 rounded-full object-cover border border-[#0d631b]/30 shrink-0"
-            />
-            <div>
-              <div className="text-[10px] font-bold text-[#707a6c] dark:text-slate-400">
-                منظّم المبادرة
-              </div>
-              <div className="font-bold text-xs sm:text-sm text-[#181d17] dark:text-slate-100">
-                {initiative.organizerName}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              onOpenChat(initiative.organizerName);
-              onClose();
-            }}
-            className="px-3 py-1.5 bg-[#ebefe5] dark:bg-slate-700 hover:bg-[#e0e4da] text-[#0d631b] dark:text-emerald-300 font-bold text-xs rounded-xl transition-colors border border-[#0d631b]/30 flex items-center gap-1 shrink-0"
-          >
-            <span className="material-symbols-outlined text-sm">chat</span>
-            <span>مراسلة المنظم</span>
-          </button>
-        </div>
-
-        {/* Date, Time, Location Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 text-xs font-medium">
-          <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl flex items-center gap-2">
-            <span className="material-symbols-outlined text-amber-600 dark:text-amber-400 text-lg">event</span>
-            <div>
-              <div className="text-[10px] text-amber-800 dark:text-amber-300 font-bold">التاريخ والوقت</div>
-              <div className="font-bold text-[#181d17] dark:text-slate-100">
-                {initiative.date} • {initiative.time}
-              </div>
-            </div>
-          </div>
-
-          <div className="p-2.5 bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl flex items-center gap-2">
-            <span className="material-symbols-outlined text-emerald-600 dark:text-emerald-400 text-lg">location_on</span>
-            <div>
-              <div className="text-[10px] text-emerald-800 dark:text-emerald-300 font-bold">مكان التجمع</div>
-              <div className="font-bold text-[#181d17] dark:text-slate-100 truncate">
-                {initiative.location}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Description */}
-        <div className="space-y-1.5 mb-4">
-          <h4 className="font-bold text-xs text-[#40493d] dark:text-slate-300">
-            عن المبادرة والهدف منها:
-          </h4>
-          <p className="text-xs sm:text-sm text-[#181d17] dark:text-slate-200 leading-relaxed font-medium bg-[#f8faf7] dark:bg-slate-900/60 p-3 rounded-2xl border border-[#bfcaba]/40 dark:border-slate-800">
-            {initiative.description}
-          </p>
-        </div>
-
-        {/* Participants Progress Bar */}
-        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-[#bfcaba]/80 dark:border-slate-800 space-y-2 mb-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold">
-            <span className="text-[#181d17] dark:text-slate-100 flex items-center gap-1">
-              <span className="material-symbols-outlined text-sm text-[#0d631b] dark:text-emerald-400">group</span>
-              <span>المشاركون بالجوار ({initiative.participantsCount})</span>
-            </span>
-            <span className="text-[#0d631b] dark:text-emerald-400 font-extrabold">
-              {percent}% من الهدف ({initiative.maxParticipants || 20} متطوع)
-            </span>
-          </div>
-
-          <div className="w-full h-2.5 bg-gray-200 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-emerald-600 to-teal-500 rounded-full transition-all duration-500"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-
-          {/* Joined User Names List / Avatars */}
-          <div className="pt-2 border-t border-[#bfcaba]/30 dark:border-slate-800 space-y-1.5">
-            <div className="text-[11px] font-bold text-[#707a6c] dark:text-slate-400">
-              قائمة الجيران المنضمين للمبادرة:
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {initiative.joinedUserNames.map((name, idx) => (
-                <span
-                  key={idx}
-                  className="px-2.5 py-1 rounded-full bg-[#e0e4da] dark:bg-slate-800 text-[#181d17] dark:text-slate-200 text-[11px] font-bold border border-[#bfcaba]/50 dark:border-slate-700 flex items-center gap-1"
-                >
-                  <span className="material-symbols-outlined text-xs text-emerald-600">check_circle</span>
-                  <span>{name}</span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                {INITIATIVE_STATUS_LABELS[initiative.status]}
+              </span>
+              {initiative.moderationStatus && (
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+                  {MODERATION_STATUS_LABELS[initiative.moderationStatus]}
                 </span>
-              ))}
+              )}
             </div>
+            <div>
+              <h3 className="text-2xl font-extrabold leading-9 text-stone-900">
+                {initiative.title}
+              </h3>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-stone-700">
+                {initiative.description}
+              </p>
+            </div>
+            <dl className="grid gap-2 rounded-2xl bg-stone-50 p-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-stone-500">التاريخ</dt>
+                <dd className="font-semibold text-stone-800">{initiative.date} · {initiative.time}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">الحي</dt>
+                <dd className="font-semibold text-stone-800">
+                  {initiative.neighborhood?.name ?? 'غير محدد'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">المشاركون</dt>
+                <dd className="font-semibold text-stone-800">
+                  {initiative.participantCount}
+                  {initiative.maxParticipants ? ` / ${initiative.maxParticipants}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">المنطقة الزمنية</dt>
+                <dd className="font-semibold text-stone-800">{initiative.timeZone ?? '—'}</dd>
+              </div>
+              {initiative.cancelReason && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-stone-500">سبب الإلغاء</dt>
+                  <dd className="font-semibold text-rose-800">{initiative.cancelReason}</dd>
+                </div>
+              )}
+            </dl>
+
+            {venue && (
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-900">
+                <p className="font-bold">مكان اللقاء المنشور</p>
+                <p className="mt-1">{venue.venue ?? 'لم يُنشر المكان'}</p>
+                <p className="mt-2 text-xs text-emerald-700">
+                  لا يظهر هذا المكان إلا للأعضاء المنضمين بموجب موافقة النشر.
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {initiative.status !== 'CANCELLED' &&
+                initiative.status !== 'COMPLETED' &&
+                initiative.moderationStatus === 'APPROVED' &&
+                initiative.myMembership !== 'JOINED' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void run(() => InitiativeService.join(initiative.id))}
+                    className="rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                  >
+                    انضم للمبادرة
+                  </button>
+                )}
+              {initiative.myMembership === 'JOINED' &&
+                initiative.status !== 'CANCELLED' &&
+                initiative.status !== 'COMPLETED' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void run(() => InitiativeService.leave(initiative.id))}
+                    className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm font-bold text-stone-700 disabled:opacity-60"
+                  >
+                    مغادرة المبادرة
+                  </button>
+                )}
+              {initiative.myMembership === 'JOINED' && venue && (
+                <span className="rounded-2xl bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+                  مكانك متاح ضمن الأعضاء
+                </span>
+              )}
+            </div>
+
+            {canCurate && (
+              <div className="rounded-2xl border border-stone-200 p-4">
+                <h4 className="text-sm font-bold text-stone-900">إدارة اللجنة</h4>
+                <p className="mt-1 text-xs leading-5 text-stone-500">
+                  الإلغاء متاح للحالات المعلّقة أيضاً. البدء لا يُفعّل إلا بعد
+                  اعتماد المراجعة. كل تغيير يتحقق من النسخة على الخادم.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {initiative.status === 'UPCOMING' && canStart && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(() => InitiativeService.start(initiative.id))}
+                      className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                    >
+                      بدء المبادرة
+                    </button>
+                  )}
+                  {initiative.status === 'ACTIVE' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(() => InitiativeService.complete(initiative.id))}
+                      className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                    >
+                      إكمال المبادرة
+                    </button>
+                  )}
+                </div>
+                {initiative.status !== 'CANCELLED' && initiative.status !== 'COMPLETED' && (
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <input
+                      value={cancelReason}
+                      onChange={(event) => setCancelReason(event.target.value)}
+                      placeholder="سبب الإلغاء (إلزامي)"
+                      className="flex-1 rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !cancelReason.trim()}
+                      onClick={() =>
+                        void run(() => InitiativeService.cancel(initiative.id, cancelReason.trim()))
+                      }
+                      className="rounded-xl bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                    >
+                      إلغاء المبادرة
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <p className="text-[11px] leading-5 text-stone-400">
+              أنت مسجل باسم {currentUser?.name ?? 'جار / جارة'}. لا يتم عرض
+              هوية المنظم أو الحضور خارج ما تسمح به الخدمة.
+            </p>
           </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="pt-2 border-t border-[#bfcaba]/40 dark:border-slate-800 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleShare}
-            className="px-3.5 py-2.5 bg-[#f1f5eb] dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 text-[#40493d] dark:text-slate-300 font-bold text-xs rounded-xl transition-colors flex items-center gap-1"
-          >
-            <span className="material-symbols-outlined text-sm">share</span>
-            <span>{copied ? 'تم نسخ الرابط! 📋' : 'مشاركة'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onToggleJoin(initiative.id)}
-            className={`flex-1 py-2.5 px-4 rounded-xl font-bold text-xs transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 ${
-              initiative.isUserJoined
-                ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700'
-                : 'bg-[#0d631b] hover:bg-[#2e7d32] text-white'
-            }`}
-          >
-            <span className="material-symbols-outlined text-base">
-              {initiative.isUserJoined ? 'task_alt' : 'how_to_reg'}
-            </span>
-            <span>
-              {initiative.isUserJoined ? 'أنت منضم للمبادرة ✅ (إلغاء)' : 'الانضمام للمبادرة الآن 🤝'}
-            </span>
-          </button>
-        </div>
+        )}
       </div>
     </div>
   );
-};
+}

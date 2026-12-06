@@ -1,82 +1,152 @@
-import apiClient from './apiClient';
-
-export interface UserProfile {
-  id?: string;
-  name: string;
-  phone: string;
-  city: string;
-  neighborhood: string;
-  userType?: string;
-  avatar?: string;
-  isLoggedIn?: boolean;
-}
+import apiClient, { apiFetch } from './apiClient';
+import type {
+  AuthSession,
+  IssuedSecretResponse,
+  OwnerProfile,
+} from '../types';
 
 export interface LoginDto {
   phone: string;
   password: string;
 }
 
-export interface RegisterDto {
-  name: string;
-  phone: string;
-  password: string;
-  city?: string;
-  neighborhood?: string;
-  userType?: string;
-  lat?: number;
-  lng?: number;
-  avatar?: string;
+export interface LoginResponse {
+  user: OwnerProfile;
+  sessionId: string;
 }
 
-export interface AuthResponse {
-  user: UserProfile;
-  sessionId?: string;
+export interface ActivateAdmissionDto {
+  phone: string;
+  password: string;
+  token: string;
+}
+
+export interface RequestRecoveryDto {
+  phone: string;
+  mode: 'REGISTERED_PHONE' | 'LOST_PHONE' | 'PHONE_CHANGE';
+  newPhone?: string;
 }
 
 /**
- * محوّل المصادقة للويب (W03 — الحد الأدنى).
+ * W03 cookie auth adapter.
  *
- * لا تُخزَّن الشفرات في الـ localStorage إطلاقاً: الاعتمادات الصادرة من
- * الخادم كوكيز HttpOnly Secure، وتجديد الحامل يتمّ على الخادم من كوكي
- * سلالة التحديث. كل الطلب غير الآمن يرفع رأس X-CSRF-Token من كوكي
- * csrf_token المقروء (مقارنة خادمية ثابتة-Zaman ضد الأصل الحرفي).
+ * Credentials are never returned to app state, never written to
+ * localStorage/sessionStorage, and never put in an Authorization header.
+ * The only readable cookie is the CSRF token required by the server guard.
  */
 export const AuthService = {
-  register: async (data: RegisterDto): Promise<AuthResponse> => {
-    const res = await apiClient.post<AuthResponse>('/auth/register', data);
-    return res.data;
+  issueCsrf: () => apiFetch<{ csrfToken: string }>('/auth/csrf'),
+
+  login: (dto: LoginDto) =>
+    apiFetch<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  activateAdmission: (dto: ActivateAdmissionDto) =>
+    apiFetch<LoginResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  me: () => apiFetch<OwnerProfile>('/auth/me'),
+
+  updateProfile: (input: {
+    name?: string;
+    city?: string;
+    neighborhood?: string;
+    bio?: string;
+    avatar?: string;
+  }) =>
+    apiFetch<unknown>('/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+
+  sessions: () => apiFetch<AuthSession[]>('/auth/sessions'),
+
+  logout: async () => {
+    try {
+      await apiClient.post('/auth/logout', {});
+    } catch {
+      // Local state is cleared regardless; the server clears cookies when it
+      // is reachable. We do not queue a protected mutation offline.
+    }
+    return { loggedOut: true };
   },
 
-  login: async (data: LoginDto): Promise<AuthResponse> => {
-    const res = await apiClient.post<AuthResponse>('/auth/login', data);
-    return res.data;
-  },
+  logoutAll: () => apiFetch<{ loggedOut: boolean }>('/auth/logout-all', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  }),
 
-  /** رمز ما قبل المصادقة: كوكي csrf_token مقروء قبل أول طلب غير آمن. */
-  fetchCsrf: async (): Promise<{ csrfToken: string }> => {
-    const res = await apiClient.get<{ csrfToken: string }>('/auth/csrf');
-    return res.data;
-  },
+  requestRecovery: (dto: RequestRecoveryDto) =>
+    apiFetch<{ requested: true }>('/auth/recovery/request', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
 
-  refresh: async (): Promise<AuthResponse> => {
-    const res = await apiClient.post<AuthResponse>('/auth/refresh', {});
-    return res.data;
-  },
+  setupCredentials: (setupToken: string, password: string) =>
+    apiFetch<unknown>('/auth/credentials/setup', {
+      method: 'POST',
+      body: JSON.stringify({ setupToken, password }),
+    }),
 
-  logout: async (): Promise<void> => {
-    await apiClient.post('/auth/logout', {});
-  },
+  completePhoneChange: (setupToken: string, password: string) =>
+    apiFetch<unknown>('/auth/phone-change/complete', {
+      method: 'POST',
+      body: JSON.stringify({ setupToken, password }),
+    }),
 
-  logoutAllDevices: async (): Promise<number> => {
-    const res = await apiClient.post<{ revokedFamilies: number }>(
-      '/auth/logout-all',
-      {},
-    );
-    return res.data.revokedFamilies;
-  },
+  issueInvitation: (phone: string, neighborhoodId: string) =>
+    apiFetch<IssuedSecretResponse>('/admin/invitations', {
+      method: 'POST',
+      body: JSON.stringify({ phone, neighborhoodId, purpose: 'ADMISSION' }),
+    }),
 
-  getProfile: async (): Promise<UserProfile> => {
-    const res = await apiClient.get<UserProfile>('/auth/me');
-    return res.data;
-  },
+  invitations: () => apiFetch<unknown[]>('/admin/invitations'),
+
+  issueInvitationSetup: (invitationId: string) =>
+    apiFetch<IssuedSecretResponse>(
+      `/admin/invitations/${invitationId}/setup`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
+
+  issueChallenge: (body: Record<string, unknown>) =>
+    apiFetch<{
+      id: string;
+      purpose: string;
+      normalizedPhone: string;
+      neighborhoodId: string;
+      expiresAt: string;
+      maxAttempts: number;
+      challengeToken: string;
+    }>('/admin/phone-challenges', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  verifyChallenge: (id: string, code: string, verificationReference: string) =>
+    apiFetch<unknown>(`/admin/phone-challenges/${id}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ code, verificationReference }),
+    }),
+
+  recoveries: () => apiFetch<unknown[]>('/admin/recoveries'),
+
+  authorizeRecovery: (id: string, body: Record<string, unknown>) =>
+    apiFetch<unknown>(`/admin/recoveries/${id}/authorize`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  phoneChanges: () => apiFetch<unknown[]>('/admin/phone-changes'),
+
+  authorizePhoneChange: (id: string, body: Record<string, unknown>) =>
+    apiFetch<unknown>(`/admin/phone-changes/${id}/authorize`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
+
+export type { OwnerProfile } from '../types';

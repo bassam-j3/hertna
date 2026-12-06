@@ -1,96 +1,141 @@
-import React from 'react';
-import apiClient from '../../services/apiClient';
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { TicketService } from '../../services/communityService';
+import { errorMessage } from '../../services/apiClient';
 
 interface SupportTicketModalProps {
-  isTicketModalOpen: boolean;
-  setIsTicketModalOpen: (open: boolean) => void;
-  ticketForm: { type: string; message: string };
-  setTicketForm: React.Dispatch<React.SetStateAction<{ type: string; message: string }>>;
+  isOpen: boolean;
+  onClose: () => void;
 }
 
-export default function SupportTicketModal({
-  isTicketModalOpen,
-  setIsTicketModalOpen,
-  ticketForm,
-  setTicketForm
+const inputClass =
+  'w-full rounded-2xl border border-stone-300 bg-white px-4 py-2.5 text-sm text-stone-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
+
+export function SupportTicketModal({
+  isOpen,
+  onClose,
 }: SupportTicketModalProps) {
-  if (!isTicketModalOpen) return null;
+  const { ensureCsrf } = useAuth();
+  const [type, setType] = useState('general');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setError(null);
+      setDone(false);
+      setMessage('');
+      setType('general');
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await ensureCsrf();
+      await TicketService.create(type, message.trim());
+      setDone(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <>
-      {/* ================= MODAL: SUPPORT TICKET ================= */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center rtl" onClick={() => setIsTicketModalOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="bg-white dark:bg-[#121212] relative flex flex-col overflow-hidden text-[#181d17] dark:text-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#bfcaba] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#bfcaba]/40 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#0d631b] text-2xl">mail</span>
-                <h3 className="font-bold text-lg text-[#181d17] dark:text-white">تواصل مع اللجنة</h3>
-              </div>
-              <button
-                onClick={() => setIsTicketModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:text-gray-300 p-1"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-
-            <form onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await apiClient.post('/tickets', ticketForm);
-                alert('تم إرسال تذكرتك بنجاح!');
-                setIsTicketModalOpen(false);
-                setTicketForm({ type: 'استفسار عام', message: '' });
-              } catch (error) {
-                console.error(error);
-                alert('حدث خطأ أثناء الإرسال');
-              }
-            }} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#40493d] dark:text-gray-200 mb-1">نوع التذكرة:</label>
-                <select
-                  value={ticketForm.type}
-                  onChange={(e) => setTicketForm({ ...ticketForm, type: e.target.value })}
-                  className="w-full h-11 px-3 text-sm bg-white dark:bg-[#121212] border border-gray-300 rounded-xl outline-none font-bold text-[#181d17] dark:text-white"
-                >
-                  <option value="استفسار عام">استفسار عام</option>
-                  <option value="بلاغ عن غرض أو جار">بلاغ عن غرض أو جار</option>
-                  <option value="اقتراح تطويري للمنصة">اقتراح تطويري للمنصة</option>
-                  <option value="مشكلة تقنية">مشكلة تقنية</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#40493d] dark:text-gray-200 mb-1">نص الرسالة:</label>
-                <textarea
-                  required
-                  rows={4}
-                  value={ticketForm.message}
-                  onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })}
-                  placeholder="اكتب رسالتك للجنة هنا بوضوح..."
-                  className="w-full p-3 text-sm bg-white dark:bg-[#121212] border border-gray-300 rounded-xl outline-none resize-none font-medium text-[#181d17] dark:text-white"
-                ></textarea>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="submit"
-                  className="flex-1 py-3 bg-[#0d631b] hover:bg-[#0a4d15] text-white font-bold text-sm rounded-xl transition-colors"
-                >
-                  إرسال التذكرة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsTicketModalOpen(false)}
-                  className="px-4 py-3 bg-gray-100 dark:bg-[#222222] hover:bg-gray-200 text-gray-700 dark:text-gray-200 font-bold text-xs rounded-xl"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </form>
+    <div
+      className="fixed inset-0 z-50"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="support-heading"
+    >
+      <button
+        type="button"
+        aria-label="إغلاق"
+        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div className="relative mx-auto w-[min(94vw,32rem)] rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 id="support-heading" className="text-xl font-bold text-stone-900">
+              فتح تذكرة دعم
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-stone-500">
+              لا تُرفق كلمات مرور أو رموز دخول. الإشراف لا يرى محتوى التذكرة في
+              قائمة الإشراف العامة.
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+            aria-label="إغلاق"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
         </div>
-      
-    </>
+
+        {error && (
+          <div role="alert" className="mb-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            {error}
+          </div>
+        )}
+
+        {done ? (
+          <div className="rounded-2xl bg-emerald-50 p-4 text-sm leading-6 text-emerald-900">
+            سُجلت التذكرة. لا يوجد رد فوري مزعوم؛ ستظهر الحالة من الخادم عند
+            معالجتها.
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-3 rounded-xl bg-emerald-800 px-4 py-2 font-bold text-white"
+            >
+              حسناً
+            </button>
+          </div>
+        ) : (
+          <form className="space-y-3" onSubmit={submit}>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              النوع
+              <select
+                value={type}
+                onChange={(event) => setType(event.target.value)}
+                className={inputClass}
+              >
+                <option value="general">استفسار عام</option>
+                <option value="account">مشكلة في الحساب</option>
+                <option value="safety">بلاغ سلامة</option>
+                <option value="privacy">خصوصية أو بيانات</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              التفاصيل
+              <textarea
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                required
+                maxLength={4000}
+                className={`${inputClass} min-h-28`}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-2xl bg-emerald-800 px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
+            >
+              {busy ? 'جارٍ الإرسال…' : 'إرسال التذكرة'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }

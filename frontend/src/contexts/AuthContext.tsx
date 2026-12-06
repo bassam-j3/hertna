@@ -1,95 +1,244 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { AuthService, UserProfile } from '../services/authService';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { AuthService } from '../services/authService';
+import { ItemService } from '../services/itemService';
+import type { Neighborhood, OwnerProfile } from '../types';
 
-interface AuthContextType {
-  currentUser: UserProfile | null;
+interface AuthContextValue {
+  currentUser: OwnerProfile | null;
   isLoading: boolean;
-  login: (user: UserProfile) => void;
-  logout: () => Promise<void>;
-  setIsLoginModalOpen: (isOpen: boolean) => void;
   isLoginModalOpen: boolean;
-  selectedLocation: string;
-  setSelectedLocation: (location: string) => void;
+  setIsLoginModalOpen: (isOpen: boolean) => void;
+  login: (phone: string, password: string) => Promise<void>;
+  activate: (phone: string, password: string, token: string) => Promise<void>;
+  refreshProfile: () => Promise<OwnerProfile | null>;
+  logout: () => Promise<void>;
+  logoutAllDevices: () => Promise<void>;
+  ensureCsrf: () => Promise<void>;
+  neighborhoods: Neighborhood[];
+  selectedNeighborhoodId: string;
+  setSelectedNeighborhoodId: (id: string) => void;
+  selectedNeighborhood: Neighborhood | null;
+  isSuperAdmin: boolean;
+  isCommittee: boolean;
+  canReviewNeighborhood: (neighborhoodId: string | null | undefined) => boolean;
+  canCurateInitiatives: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
 }
 
-// إنشاء سياق المصادقة (AuthContext) لمشاركة بيانات المستخدم الحالي في كل أجزاء التطبيق بدون الحاجة لتمريرها كـ Props
-const AuthContext = createContext<AuthContextType>({} as AuthContextType);
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [currentUser, setCurrentUser] = useState<OwnerProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
-  const [selectedLocation, setSelectedLocation] = useState('دمشق - حي الروضة');
+  const [neighborhoods, setNeighborhoods] = useState<Neighborhood[]>([]);
+  const [selectedNeighborhoodId, setSelectedNeighborhoodIdState] =
+    useState('');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const lastUserId = useRef<string | null>(null);
 
+  const resetUserScopedState = useCallback(() => {
+    lastUserId.current = null;
+    setCurrentUser(null);
+    setNeighborhoods([]);
+    setSelectedNeighborhoodIdState('');
+    setIsLoginModalOpen(true);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const profile = await AuthService.me();
+      setCurrentUser(profile);
+      setIsLoginModalOpen(false);
+      setAuthNotice(null);
+      return profile;
+    } catch {
+      resetUserScopedState();
+      return null;
+    }
+  }, [resetUserScopedState]);
+
+  // Establish the CSRF cookie before the first unsafe request, then attempt a
+  // silent cookie-session restore. No token is ever read by application code.
   useEffect(() => {
-    // عند بداية تحميل التطبيق: إتاحة كوكي CSRF قبل المصادقة، ثم جرّب
-    // استعادة الجلسة من كوكيز HttpOnly إن وُجدت ولو غير منتهية الصلاحية.
-    const initAuth = async () => {
-      // إخلاء أي رمز تراثي متبّقٍ من W02 (localStorage) — W03 لا يقرأه.
+    let active = true;
+    (async () => {
       try {
-        localStorage.removeItem('haretna_token');
+        await AuthService.issueCsrf();
       } catch {
-        // ignore
+        // The login form will retry; a failed preflight is not an auth state.
       }
+      if (!active) return;
       try {
-        await AuthService.fetchCsrf();
-      } catch (error) {
-        console.warn('CSRF handshake unavailable', error);
-      }
-      try {
-        const profile = await AuthService.getProfile();
-        setCurrentUser({ ...profile, isLoggedIn: true });
+        const profile = await AuthService.me();
+        if (!active) return;
+        setCurrentUser(profile);
+        setIsLoginModalOpen(false);
       } catch {
-        // كوكي الوصول منتهية (15 دقيقة) لكن التحديث حي: جدد الجلسة
-        // واستعد الهوية من الاستجابة — لا تُضيّع المستخدم مجدداً.
-        try {
-          const session = await AuthService.refresh();
-          setCurrentUser({ ...session.user, isLoggedIn: true });
-        } catch {
-          // لا جلسة حية ولا تحديث: التطبيق يفتح كزائر.
+        if (active) {
+          setIsLoginModalOpen(true);
         }
+      } finally {
+        if (active) setIsLoading(false);
       }
-      setIsLoading(false);
-    };
-    initAuth();
-
-    // الاستماع لحدث انتهاء صلاحية الجلسة (401 Unauthorized) وتسجيل خروج المستخدم تلقائياً
-    const handleUnauthorized = () => {
-      setCurrentUser(null);
-    };
-    window.addEventListener('auth-unauthorized', handleUnauthorized);
-
+    })();
     return () => {
-      window.removeEventListener('auth-unauthorized', handleUnauthorized);
+      active = false;
     };
   }, []);
 
-  const login = (user: UserProfile) => {
-    setCurrentUser(user);
-    setIsLoginModalOpen(false);
-  };
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setAuthNotice('انتهت الجلسة. سجّل الدخول من جديد للمتابعة.');
+      resetUserScopedState();
+    };
+    window.addEventListener('auth-unauthorized', onUnauthorized);
+    return () =>
+      window.removeEventListener('auth-unauthorized', onUnauthorized);
+  }, [resetUserScopedState]);
 
-  // الخروج بلا انتظار يُضيّع الطلب على التنقل؛ الخادم يُبطِل العائلة
-  // حتى بكوكي التحديث وحده، فيُصفّى الجهاز فعلاً لا شكلاً فقط.
-  const logout = async () => {
-    try {
-      await AuthService.logout();
-    } catch (error) {
-      console.warn('Logout request failed', error);
+  // Neighborhood list is authenticated and canonical; no local geography is
+  // invented. Reset selection when the account identity changes.
+  useEffect(() => {
+    if (!currentUser) {
+      lastUserId.current = null;
+      setNeighborhoods([]);
+      setSelectedNeighborhoodIdState('');
+      return;
     }
-    try {
-      localStorage.removeItem('haretna_token');
-    } catch {
-      // ignore
+    if (lastUserId.current !== currentUser.id) {
+      lastUserId.current = currentUser.id;
+      setSelectedNeighborhoodIdState('');
     }
-    setCurrentUser(null);
-  };
+    let active = true;
+    ItemService.neighborhoods()
+      .then((rows) => {
+        if (active) setNeighborhoods(rows);
+      })
+      .catch(() => {
+        if (active) setNeighborhoods([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const stillValid = neighborhoods.some(
+      (row) => row.id === selectedNeighborhoodId,
+    );
+    if (stillValid) return;
+    const preferred = neighborhoods.find(
+      (row) => row.id === currentUser.neighborhoodId,
+    );
+    setSelectedNeighborhoodIdState(preferred?.id ?? neighborhoods[0]?.id ?? '');
+  }, [currentUser, neighborhoods, selectedNeighborhoodId]);
+
+  const ensureCsrf = useCallback(async () => {
+    await AuthService.issueCsrf();
+  }, []);
+
+  const login = useCallback(
+    async (phone: string, password: string) => {
+      setAuthNotice(null);
+      await AuthService.issueCsrf();
+      await AuthService.login({ phone: phone.trim(), password });
+      const profile = await AuthService.me();
+      setCurrentUser(profile);
+      setIsLoginModalOpen(false);
+    },
+    [],
+  );
+
+  const activate = useCallback(
+    async (phone: string, password: string, token: string) => {
+      setAuthNotice(null);
+      await AuthService.issueCsrf();
+      await AuthService.activateAdmission({ phone: phone.trim(), password, token });
+      const profile = await AuthService.me();
+      setCurrentUser(profile);
+      setIsLoginModalOpen(false);
+    },
+    [],
+  );
+
+  const logout = useCallback(async () => {
+    await AuthService.logout();
+    setAuthNotice('تم تسجيل الخروج.');
+    resetUserScopedState();
+  }, [resetUserScopedState]);
+
+  const logoutAllDevices = useCallback(async () => {
+    await AuthService.logoutAll();
+    setAuthNotice('تم إنهاء كل الجلسات.');
+    resetUserScopedState();
+  }, [resetUserScopedState]);
+
+  const setSelectedNeighborhoodId = useCallback((id: string) => {
+    setSelectedNeighborhoodIdState(id);
+  }, []);
+
+  const selectedNeighborhood =
+    neighborhoods.find((row) => row.id === selectedNeighborhoodId) ?? null;
+  const isSuperAdmin = currentUser?.capabilities?.isSuperAdmin === true;
+  const isCommittee =
+    isSuperAdmin || currentUser?.capabilities?.isCommittee === true;
+  const canReviewNeighborhood = useCallback(
+    (neighborhoodId: string | null | undefined) => {
+      if (isSuperAdmin) return true;
+      if (!neighborhoodId) return false;
+      return (
+        currentUser?.capabilities?.committeeNeighborhoodIds?.includes(
+          neighborhoodId,
+        ) === true
+      );
+    },
+    [currentUser, isSuperAdmin],
+  );
 
   return (
-    <AuthContext.Provider value={{ currentUser, isLoading, login, logout, isLoginModalOpen, setIsLoginModalOpen, selectedLocation, setSelectedLocation }}>
+    <AuthContext.Provider
+      value={{
+        currentUser,
+        isLoading,
+        isLoginModalOpen,
+        setIsLoginModalOpen,
+        login,
+        activate,
+        refreshProfile,
+        logout,
+        logoutAllDevices,
+        ensureCsrf,
+        neighborhoods,
+        selectedNeighborhoodId,
+        setSelectedNeighborhoodId,
+        selectedNeighborhood,
+        isSuperAdmin,
+        isCommittee,
+        canReviewNeighborhood,
+        canCurateInitiatives: isCommittee,
+        authNotice,
+        clearAuthNotice: () => setAuthNotice(null),
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
 };
 
-export const useAuth = () => useContext(AuthContext);
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  return context;
+}

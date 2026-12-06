@@ -1,0 +1,277 @@
+import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { DisputeService } from '../services/communityService';
+import { errorMessage } from '../services/apiClient';
+import { purposeLabel, visibilityLabel } from '../utils/labels';
+import type { DisputeCase } from '../types';
+
+const PHASE_LABELS: Record<string, string> = {
+  OPEN: 'مفتوحة',
+  UNDER_REVIEW: 'قيد المراجعة',
+  DECISION_PROVISIONAL: 'قرار مؤقت',
+  APPEAL_REVIEW: 'مراجعة استئناف',
+  CLOSED: 'مغلقة',
+};
+
+export function DisputeView() {
+  const { id } = useParams<{ id: string }>();
+  const { ensureCsrf } = useAuth();
+  const [caseFile, setCaseFile] = useState<DisputeCase | null>(null);
+  const [summary, setSummary] = useState('');
+  const [visibility, setVisibility] = useState<'PARTIES' | 'RESTRICTED'>('PARTIES');
+  const [appealReason, setAppealReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    setError(null);
+    try {
+      setCaseFile(await DisputeService.get(id));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!id) {
+    return (
+      <div className="rounded-3xl bg-white p-8 text-center text-stone-600">
+        لا يوجد معرف قضية. افتحها من إشعار أو من تبادل نشط.
+      </div>
+    );
+  }
+
+  const submitStatement = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy('statement');
+    setError(null);
+    setNotice(null);
+    try {
+      await ensureCsrf();
+      await DisputeService.submit(id, summary.trim(), visibility);
+      setSummary('');
+      setNotice('تم تسجيل إفادتك ضمن القضية.');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submitAppeal = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy('appeal');
+    setError(null);
+    setNotice(null);
+    try {
+      await ensureCsrf();
+      await DisputeService.appeal(id, appealReason.trim());
+      setAppealReason('');
+      setNotice('تم تسجيل الاستئناف ضمن المدة المتاحة.');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const canAppeal =
+    !!caseFile &&
+    caseFile.phase !== 'CLOSED' &&
+    (caseFile.decisions?.length ?? 0) > 0;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold text-stone-900">ملف القضية</h1>
+          <p className="mt-1 text-sm text-stone-500">
+            تظهر لك الإفادات المسموح بها فقط. المحتوى المقيد لا يُعاد في واجهة
+            الطرف.
+          </p>
+        </div>
+        <Link to="/swaps" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-bold text-stone-700">
+          العودة للتبادلات
+        </Link>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          {notice}
+        </div>
+      )}
+
+      {!caseFile && !error && (
+        <div className="rounded-3xl bg-white p-8 text-center text-sm text-stone-500">
+          جارٍ تحميل القضية…
+        </div>
+      )}
+
+      {caseFile && (
+        <>
+          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-700">
+                {PHASE_LABELS[caseFile.phase] ?? caseFile.phase}
+              </span>
+              {caseFile.held && (
+                <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
+                  التبادل موقوف
+                </span>
+              )}
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+                {purposeLabel(caseFile.purpose)}
+              </span>
+            </div>
+            <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-stone-500">رقم القضية</dt>
+                <dd className="break-all font-mono text-xs text-stone-700">{caseFile.id}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">التبادل</dt>
+                <dd className="break-all font-mono text-xs text-stone-700">{caseFile.swapId}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">فُتحت</dt>
+                <dd className="font-semibold text-stone-800">
+                  {new Date(caseFile.openedAt).toLocaleString('ar-SY')}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">النسخة</dt>
+                <dd className="font-semibold text-stone-800">{caseFile.version}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-bold text-stone-900">الإفادات</h2>
+            {(caseFile.submissions?.length ?? 0) === 0 ? (
+              <p className="mt-2 text-sm text-stone-500">
+                لا توجد إفادات مرئية بعد. أضف إفادتك بصياغة لا تتضمن بيانات
+                حساسة غير لازمة.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {caseFile.submissions?.map((submission) => (
+                  <li key={submission.id} className="rounded-2xl bg-stone-50 p-3 text-sm">
+                    <p className="whitespace-pre-wrap leading-6 text-stone-700">
+                      {submission.redactedSummary || 'إفادة بلا ملخص مرئي.'}
+                    </p>
+                    <p className="mt-1 text-[11px] text-stone-400">
+                      {visibilityLabel(submission.visibility)} ·{' '}
+                      {new Date(submission.recordedAt).toLocaleString('ar-SY')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <form onSubmit={submitStatement} className="mt-4 space-y-3">
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                إفادتك (ملخص قابل للمشاركة)
+                <textarea
+                  value={summary}
+                  onChange={(event) => setSummary(event.target.value)}
+                  required
+                  className="min-h-24 rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                  placeholder="اكتب ما حدث دون إرفاق أسرار أو بيانات شخصية غير لازمة."
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                الظهور
+                <select
+                  value={visibility}
+                  onChange={(event) => setVisibility(event.target.value as 'PARTIES' | 'RESTRICTED')}
+                  className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                >
+                  <option value="PARTIES">للأطراف</option>
+                  <option value="RESTRICTED">مقيد للمراجعة المخولة فقط</option>
+                </select>
+              </label>
+              <button
+                type="submit"
+                disabled={busy !== null}
+                className="rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+              >
+                {busy === 'statement' ? 'جارٍ التسجيل…' : 'تسجيل الإفادة'}
+              </button>
+            </form>
+          </section>
+
+          {(caseFile.decisions?.length ?? 0) > 0 && (
+            <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-bold text-stone-900">القرارات</h2>
+              <ul className="mt-3 space-y-2">
+                {caseFile.decisions?.map((decision) => (
+                  <li key={decision.id} className="rounded-2xl bg-stone-50 p-3 text-sm">
+                    <p className="font-bold text-stone-800">{decision.outcome}</p>
+                    <p className="mt-1 leading-6 text-stone-600">{decision.reason}</p>
+                    <p className="mt-1 text-[11px] text-stone-400">
+                      نسخة {decision.version} · {new Date(decision.decidedAt).toLocaleString('ar-SY')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+
+              {canAppeal && (
+                <form onSubmit={submitAppeal} className="mt-4 space-y-2">
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                    سبب الاستئناف
+                    <textarea
+                      value={appealReason}
+                      onChange={(event) => setAppealReason(event.target.value)}
+                      required
+                      className="min-h-20 rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy !== null}
+                    className="rounded-2xl bg-stone-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                  >
+                    {busy === 'appeal' ? 'جارٍ التسجيل…' : 'تقديم استئناف'}
+                  </button>
+                </form>
+              )}
+            </section>
+          )}
+
+          {(caseFile.evidence?.length ?? 0) > 0 && (
+            <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-bold text-stone-900">الأدلة</h2>
+              <ul className="mt-2 space-y-1 text-sm text-stone-600">
+                {caseFile.evidence?.map((evidence) => (
+                  <li key={evidence.id} className="rounded-xl bg-stone-50 px-3 py-2">
+                    {evidence.storedObject.mediaType}
+                    {' · '}
+                    {evidence.variant}
+                    {' · '}
+                    {visibilityLabel(evidence.visibility)}
+                    {' · '}
+                    {evidence.purpose ?? 'غرض غير معروض'}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

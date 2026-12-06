@@ -1,106 +1,112 @@
 import { useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
+import {
+  BrowserRouter as Router,
+  Navigate,
+  Route,
+  Routes,
+  useParams,
+} from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
+import { AddItemModal } from './components/modals/AddItemModal';
+import { LoginModal } from './components/modals/LoginModal';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { AdminDashboardView } from './views/AdminDashboardView';
+import { DisputeView } from './views/DisputeView';
 import { HomeFeed } from './views/HomeFeed';
+import { InitiativesView } from './views/InitiativesView';
 import { MySwapsView } from './views/MySwapsView';
 import { ProfileView } from './views/ProfileView';
 import { SearchView } from './views/SearchView';
-import { AddItemModal } from './components/modals/AddItemModal';
-import { insertItem } from './services/itemService';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { ToastProvider } from './contexts/ToastContext';
-import { LoginModal, UserProfile } from './components/modals/LoginModal';
-import { ItemDetailModal } from './components/modals/ItemDetailModal';
-import AdminDashboardView from './views/AdminDashboardView';
-import { createExchangeRequest } from './services/exchangeService';
-import { Post } from './types';
 
-// المكون الداخلي للتطبيق للوصول لخطافات React Router و AuthContext
+function LoadingScreen() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-stone-100 px-4" dir="rtl">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-800 text-white shadow-lg">
+          <span className="material-symbols-outlined text-3xl">diversity_3</span>
+        </span>
+        <p className="text-sm font-semibold text-stone-600">جارٍ التحقق من الجلسة…</p>
+        <p className="text-xs text-stone-400">
+          نستخدم كوكي HttpOnly؛ لا نقرأ رموز الدخول من المتصفح.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Notification deep links may use the backend's aggregate path. Exchanges are
+ * not a separate screen in this web client, so route the permitted deep link to
+ * the real swap panel rather than inventing an exchange page.
+ */
+function ExchangeDeepLink() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/swaps?swap=${encodeURIComponent(id ?? '')}`} replace />;
+}
+
+function DisputesLanding() {
+  return (
+    <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
+      <span className="material-symbols-outlined mb-3 block text-4xl text-stone-300">
+        gavel
+      </span>
+      <h1 className="text-xl font-bold text-stone-800">ملفات القضايا</h1>
+      <p className="mt-2 text-sm leading-6 text-stone-500">
+        لا توجد قائمة عامة للقضايا. افتح ملف القضية من تبادل نشط أو من إشعار
+        مخوّل يحمل رابط القضية.
+      </p>
+    </div>
+  );
+}
+
 function AppContent() {
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false); // حالة فتح/إغلاق نافذة إضافة طلب جديد
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null); // حالة حفظ الطلب المختار لعرض تفاصيله
-  const { currentUser, isLoginModalOpen, setIsLoginModalOpen, login, logout, isLoading } = useAuth(); // جلب بيانات تسجيل الدخول من الكونتكست
-  const navigate = useNavigate(); // أداة التوجيه بين الصفحات
-  const location = useLocation(); // المسار الحالي لإخفاء الشريط العلوي في الخريطة
+  const { currentUser, isLoading } = useAuth();
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
 
-  // دالة لإرسال الطلب الجديد للباك إند
-  const handleAddItem = async (data: Partial<Post>) => {
-    if (!data.title || !data.category) return;
-    await insertItem({
-      title: data.title,
-      category: data.category,
-      type: 'REQUEST',
-      description: data.description,
-      urgent: data.urgent || false,
-      distanceKm: data.distanceKm,
-      location: data.locationName,
-      image: data.image,
-      isAnonymous: data.isAnonymous,
-    });
-    setIsAddModalOpen(false);
-  };
-
-  // أثناء تحميل حالة الدخول
-  if (isLoading) return <div className="min-h-screen w-full flex items-center justify-center bg-background text-on-background">جاري التحميل...</div>;
-
-  // دالة تُنفذ عند إرسال المستخدم لطلب مبادلة أو تبرع لجار آخر
-  const handleRequestSubmitted = async (postTitle: string, message: string, requesterName?: string) => {
-    if (!selectedPost) return;
-    try {
-      // إنشاء طلب مبادلة جديد (Handshake Request)
-      await createExchangeRequest(
-        selectedPost.id,
-        selectedPost.title,
-        new Date().toISOString(),
-        new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() // ينتهي بعد 3 أيام
-      );
-
-      setSelectedPost(null);
-      alert('تم تقديم الطلب بنجاح');
-      window.dispatchEvent(new Event('ITEM_ADDED')); // تحديث الواجهة تلقائياً
-    } catch (e) {
-      console.error(e);
-      alert('حدث خطأ أثناء تقديم الطلب');
-    }
-  };
+  if (isLoading) return <LoadingScreen />;
+  if (!currentUser) return <LoginModal />;
 
   return (
     <>
       <Routes>
-        <Route element={<AppLayout onAddClick={() => setIsAddModalOpen(true)} />}>
-          <Route path="/" element={<HomeFeed onSelectItem={setSelectedPost} onOpenMap={() => navigate('/search')} />} />
-          <Route path="/search" element={<SearchView onSelectItem={setSelectedPost} onOpenMap={() => navigate('/search')} />} />
+        <Route
+          element={
+            <AppLayout
+              key={currentUser.id}
+              openAdd={() => setIsAddOpen(true)}
+              dataVersion={dataVersion}
+            />
+          }
+        >
+          <Route path="/" element={<HomeFeed />} />
+          <Route path="/search" element={<SearchView />} />
           <Route path="/swaps" element={<MySwapsView />} />
           <Route path="/profile" element={<ProfileView />} />
+          <Route path="/account" element={<Navigate to="/profile" replace />} />
           <Route path="/admin" element={<AdminDashboardView />} />
+          <Route path="/initiatives" element={<InitiativesView />} />
+          <Route path="/initiatives/:id" element={<InitiativesView />} />
+          <Route path="/disputes" element={<DisputesLanding />} />
+          <Route path="/disputes/:id" element={<DisputeView />} />
+          <Route path="/exchanges/:id" element={<ExchangeDeepLink />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
 
-      <AddItemModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} />
-
-      {/* نافذة تسجيل الدخول تظهر تلقائياً إذا لم يكن هناك مستخدم مسجل */}
-      <LoginModal 
-        isOpen={isLoginModalOpen || !currentUser} 
-        onClose={() => setIsLoginModalOpen(false)} 
-        currentUser={currentUser || { name: '', phone: '', city: '', neighborhood: '', userType: 'resident', avatar: '', isLoggedIn: false }}
-        onLoginSuccess={login}
-        onLogout={logout}
+      <AddItemModal
+        isOpen={isAddOpen}
+        onClose={() => setIsAddOpen(false)}
+        onCreated={() => {
+          setDataVersion((value) => value + 1);
+          setIsAddOpen(false);
+        }}
       />
-
-      {/* نافذة تفاصيل الطلب التي تفتح عند النقر على أي بطاقة (Card) */}
-      {selectedPost && (
-        <ItemDetailModal
-          post={selectedPost}
-          onClose={() => setSelectedPost(null)}
-          onRequestSubmitted={handleRequestSubmitted}
-          onOpenChat={() => { setSelectedPost(null); alert('تم فتح الدردشة'); }}
-        />
-      )}
     </>
   );
 }
 
-// المكون الرئيسي للتطبيق
 export default function App() {
   return (
     <AuthProvider>

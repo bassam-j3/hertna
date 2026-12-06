@@ -1,425 +1,420 @@
-import React, { useState } from 'react';
-import { CITIES_DATA } from '../../data/constants';
+import type React from 'react';
+import { useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
 import { AuthService } from '../../services/authService';
+import { errorMessage } from '../../services/apiClient';
 
-export interface UserProfile {
-  name: string;
-  phone: string;
-  city: string;
-  neighborhood: string;
-  userType: 'resident' | 'returning' | 'donor' | 'committee';
-  avatar: string;
-  isLoggedIn: boolean;
+type LoginTab = 'login' | 'activate' | 'recovery' | 'setup';
+
+function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5 text-sm font-semibold text-stone-700">
+      <span>{label}</span>
+      {children}
+      {hint && <span className="text-xs font-normal text-stone-500">{hint}</span>}
+    </label>
+  );
 }
 
-interface ApiErrorResponse {
-  response?: {
-    status?: number;
-    data?: {
-      message?: string | string[];
-    } | string;
-  };
-  message?: string;
-}
+const inputClass =
+  'w-full rounded-2xl border border-stone-300 bg-white px-4 py-3 text-base font-normal text-stone-900 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
 
-interface LoginModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  currentUser: UserProfile;
-  onLoginSuccess: (user: UserProfile) => void;
-  onLogout: () => void;
-  isDarkMode?: boolean;
-}
-
-
-
-export const LoginModal: React.FC<LoginModalProps> = ({
-  isOpen,
-  onClose,
-  currentUser,
-  onLoginSuccess,
-  onLogout,
-  isDarkMode = false,
-}) => {
-  if (!isOpen) return null;
-
-  const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
-  const [fullName, setFullName] = useState('');
+export function LoginModal() {
+  const {
+    login,
+    activate,
+    ensureCsrf,
+    authNotice,
+    clearAuthNotice,
+  } = useAuth();
+  const [tab, setTab] = useState<LoginTab>('login');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedCity, setSelectedCity] = useState('دمشق');
-  const [selectedNeighborhood, setSelectedNeighborhood] = useState('دمشق - حي الروضة');
-  const [userType, setUserType] = useState<'resident' | 'returning' | 'donor' | 'committee'>('resident');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [activationToken, setActivationToken] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState<
+    'REGISTERED_PHONE' | 'LOST_PHONE' | 'PHONE_CHANGE'
+  >('REGISTERED_PHONE');
+  const [newPhone, setNewPhone] = useState('');
+  const [setupToken, setSetupToken] = useState('');
+  const [setupKind, setSetupKind] = useState<'RECOVERY' | 'PHONE_CHANGE'>(
+    'RECOVERY',
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const currentCityLocations =
-    CITIES_DATA.find((c) => c.cityName === selectedCity)?.locations || [];
-
-  const handleCustomLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!phone || !password) {
-      setErrorMsg('يرجى كتابة رقم الجوال وكلمة المرور');
-      return;
-    }
-    setErrorMsg('');
-    setIsLoading(true);
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    clearAuthNotice();
     try {
-      const res = await AuthService.login({ phone, password });
-      onLoginSuccess({ ...res.user, isLoggedIn: true });
-    } catch (err: unknown) {
-      const error = err as ApiErrorResponse;
-      let finalMsg = 'بيانات الدخول غير صحيحة';
-      const data = error.response?.data;
-
-      if (data) {
-        if (typeof data === 'object' && typeof data.message === 'string') {
-          finalMsg = data.message;
-        } else if (typeof data === 'object' && Array.isArray(data.message)) {
-          finalMsg = data.message[0];
-        } else if (typeof data === 'string') {
-          finalMsg = data;
-        } else if (typeof data === 'object' && data.message && typeof data.message === 'object') {
-          finalMsg = 'بيانات غير صالحة'; // Fallback if message itself is a nested object
-        }
-      } else if (error.message) {
-        finalMsg = error.message;
-      }
-
-      setErrorMsg(finalMsg);
+      await ensureCsrf();
+      await action();
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim() || !phone.trim() || !password) {
-      setErrorMsg('يرجى تعبئة كافة الحقول المطلوبة (بما فيها كلمة المرور)');
-      return;
-    }
-    setErrorMsg('');
-    setIsLoading(true);
-    try {
-      await AuthService.register({
-        name: fullName,
-        phone,
-        password,
-        city: selectedCity,
-        neighborhood: selectedNeighborhood,
-        userType,
+  const submitLogin = (event: React.FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      if (phone.trim().length < 6) throw new Error('PHONE_REQUIRED');
+      if (password.length < 6) throw new Error('PASSWORD_REQUIRED');
+      await login(phone, password);
+    }).catch(() => {
+      // `run` already surfaces the safe message.
+    });
+  };
+
+  const submitActivation = (event: React.FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      if (!activationToken.trim()) throw new Error('SETUP_TOKEN_REQUIRED');
+      await activate(phone, password, activationToken.trim());
+    });
+  };
+
+  const submitRecovery = (event: React.FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await AuthService.requestRecovery({
+        phone: phone.trim(),
+        mode: recoveryMode,
+        ...(recoveryMode === 'PHONE_CHANGE'
+          ? { newPhone: newPhone.trim() }
+          : {}),
       });
-      // التسجيل بلا جلسة: الحساب الجديد عقد تراثي بلا إلحاق طيار، ودخوله
-      // عبر الويب يُفتح فقط للحسابات المُلحقة بسلسلة إثبات W02 — لا
-      // نُعلن دخولاً زائفاً ولا نُخفي الحالة.
-      setErrorMsg('تم استلام طلب التسجيل. الحساب يصبح قابلاً لتسجيل الدخول بعد الالتحاق بالطيار.');
-    } catch (err: unknown) {
-      const error = err as ApiErrorResponse;
-      let finalMsg = 'حدث خطأ أثناء التسجيل';
-      const data = error.response?.data;
-
-      if (error.response?.status === 409) {
-        finalMsg = 'رقم الهاتف مسجل مسبقاً، يرجى تسجيل الدخول أو استخدام رقم آخر.';
-      } else if (data) {
-        if (typeof data === 'object' && typeof data.message === 'string') {
-          finalMsg = data.message;
-        } else if (typeof data === 'object' && Array.isArray(data.message)) {
-          finalMsg = data.message[0];
-        } else if (typeof data === 'string') {
-          finalMsg = data;
-        } else if (typeof data === 'object' && data.message && typeof data.message === 'object') {
-          finalMsg = 'بيانات غير صالحة'; // Fallback if message itself is a nested object
-        }
-      } else if (error.message) {
-        finalMsg = error.message;
-      }
-
-      setErrorMsg(finalMsg);
-    } finally {
-      setIsLoading(false);
-    }
+      setNotice(
+        'إذا كان الرقم مؤهلاً فسيُفتح طلب استرداد موثّق. لن نكشف هنا إن كان الرقم مسجلاً أم لا.',
+      );
+    });
   };
+
+  const submitSetup = (event: React.FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      if (!setupToken.trim()) throw new Error('SETUP_REQUIRED');
+      if (password.length < 6) throw new Error('PASSWORD_REQUIRED');
+      if (setupKind === 'RECOVERY') {
+        await AuthService.setupCredentials(setupToken.trim(), password);
+      } else {
+        await AuthService.completePhoneChange(setupToken.trim(), password);
+      }
+      setNotice('تم تحديث بيانات الدخول. يمكنك الآن تسجيل الدخول.');
+      setTab('login');
+      setPassword('');
+    });
+  };
+
+  const displayError =
+    error === 'PHONE_REQUIRED'
+      ? 'أدخل رقم الهاتف.'
+      : error === 'PASSWORD_REQUIRED'
+        ? 'كلمة المرور يجب ألا تقل عن 6 محارف.'
+        : error === 'SETUP_TOKEN_REQUIRED'
+          ? 'أدخل رمز الإعداد الذي صدر بعد التحقق من هاتفك.'
+          : error === 'SETUP_REQUIRED'
+            ? 'أدخل رمز إعداد الاعتماد.'
+            : error;
+
+  const tabs: Array<{ key: LoginTab; label: string }> = [
+    { key: 'login', label: 'دخول' },
+    { key: 'activate', label: 'تفعيل دعوة' },
+    { key: 'recovery', label: 'استرداد حساب' },
+    { key: 'setup', label: 'إكمال إعداد' },
+  ];
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 rtl">
-
-
-      {/* 2. صندوق النافذة - تمت إضافة shrink-0 لمنع الانكماش نهائياً */}
-      <main
-        onClick={(e) => e.stopPropagation()}
-        className="relative z-10 w-full sm:w-[450px] shrink-0 flex flex-col overflow-hidden bg-[#0e1711] text-white rounded-t-3xl sm:rounded-3xl shadow-2xl"
-        style={{ maxHeight: '90vh' }}
-      >
-        {/* Header */}
-        <header className="px-5 py-4 bg-gradient-to-r from-[#0d631b] to-emerald-800 text-white flex items-center justify-between shrink-0 shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0 border border-white/30">
-              <img src="/haretna_logo.png" alt="حارتنا" className="w-8 h-8 rounded-lg object-contain" />
-            </div>
-            <div>
-              <h3 className="font-extrabold text-base sm:text-lg">صفحة تسجيل الدخول والربط 🔑</h3>
-              <p className="text-xs text-emerald-100 font-medium">منصة حارتنا للتكافل - دمشق • حمص • حماة</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-white hover:bg-white/10 p-1.5 rounded-full transition-colors"
-          >
-            <span className="material-symbols-outlined text-xl">close</span>
-          </button>
-        </header>
-
-        {/* Logged in Current User Banner if active */}
-        {currentUser.isLoggedIn && (
-          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/80 border-b border-emerald-200 dark:border-emerald-900 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
-                className="w-10 h-10 rounded-full object-cover border-2 border-[#0d631b]"
-              />
+    <div
+      className="fixed inset-0 z-50 bg-stone-100/95 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="login-heading"
+      data-testid="login-screen"
+    >
+      <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center py-6">
+        <div className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-xl">
+          <div className="bg-emerald-800 px-6 pb-8 pt-7 text-white">
+            <div className="flex items-center gap-3">
+              <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white/15">
+                <img
+                  src="/haretna_logo.png"
+                  alt="شعار حارتنا"
+                  className="h-12 w-12 object-contain"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                  }}
+                />
+              </span>
               <div>
-                <div className="font-bold text-xs text-[#0d631b] dark:text-emerald-300 flex items-center gap-1">
-                  <span>مسجّل حالياً: {currentUser.name}</span>
-                  <span className="px-1.5 py-0.2 bg-emerald-200 text-emerald-900 rounded text-[10px]">
-                    {currentUser.city}
-                  </span>
-                </div>
-                <span className="text-[11px] text-[#707a6c] dark:text-slate-400">
-                  {currentUser.neighborhood}
-                </span>
+                <p className="text-sm text-emerald-100">منصة الحي التعاونية</p>
+                <h1 id="login-heading" className="text-2xl font-extrabold">
+                  حارتنا
+                </h1>
               </div>
             </div>
-            <button
-              onClick={onLogout}
-              className="px-3 py-1 bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 text-xs font-bold rounded-xl hover:bg-red-200 transition-colors"
-            >
-              تسجيل الخروج
-            </button>
+            <p className="mt-4 text-sm leading-6 text-emerald-50">
+              دخول آمن بكوكيز HttpOnly. لا تسجيل مفتوح، ولا اختيار دور من
+              الواجهة. الأدوار والصلاحيات تأتي من الخادم.
+            </p>
           </div>
-        )}
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-[#ebefe5] dark:border-[#19261c] bg-[#f7fbf0] dark:bg-[#0e1711] p-1.5 gap-1">
-          <button
-            onClick={() => setActiveTab('login')}
-            className={`flex-1 py-2 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 ${activeTab === 'login'
-              ? 'bg-[#0d631b] text-white shadow-xs'
-              : 'text-[#40493d] dark:text-[#f1f5f9]/70 hover:bg-[#ebefe5] dark:hover:bg-[#19261c]'
-              }`}
-          >
-            <span className="material-symbols-outlined text-base">key</span>
-            <span>تسجيل برقم الجوال</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('register')}
-            className={`flex-1 py-2 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 ${activeTab === 'register'
-              ? 'bg-[#0d631b] text-white shadow-xs'
-              : 'text-[#40493d] dark:text-[#f1f5f9]/70 hover:bg-[#ebefe5] dark:hover:bg-[#19261c]'
-              }`}
-          >
-            <span className="material-symbols-outlined text-base">person_add</span>
-            <span>حساب جار جديد 🇸🇾</span>
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-5 space-y-4 flex-1 overflow-y-auto bg-[#0e1711] text-white">
-          {errorMsg && (
-            <div className="p-2.5 bg-red-100 text-red-800 rounded-xl text-xs font-bold border border-red-300 flex items-center gap-2">
-              <span className="material-symbols-outlined text-base">error</span>
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {/* TAB 1: Custom Phone/Password Login */}
-          {activeTab === 'login' && (
-            <form onSubmit={handleCustomLogin} className="space-y-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  رقم الجوال السوري:
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  placeholder="0933123456"
-                  className="w-full h-11 px-3 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none focus:border-[#0d631b] text-white placeholder-gray-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  كلمة المرور:
-                </label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full h-11 px-3 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none focus:border-[#0d631b] text-white placeholder-gray-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-white">
-                    المدينة:
-                  </label>
-                  <select
-                    value={selectedCity}
-                    onChange={(e) => {
-                      setSelectedCity(e.target.value);
-                      const firstLoc =
-                        CITIES_DATA.find((c) => c.cityName === e.target.value)?.locations[0] || '';
-                      setSelectedNeighborhood(firstLoc);
-                    }}
-                    className="w-full h-10 px-2 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-bold outline-none text-white"
-                  >
-                    <option value="دمشق">دمشق</option>
-                    <option value="حمص">حمص</option>
-                    <option value="حماة">حماة</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-white">
-                    الحي:
-                  </label>
-                  <select
-                    value={selectedNeighborhood}
-                    onChange={(e) => setSelectedNeighborhood(e.target.value)}
-                    className="w-full h-10 px-2 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none text-white"
-                  >
-                    {currentCityLocations.map((loc) => (
-                      <option key={loc} value={loc}>
-                        {loc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 bg-[#0d631b] hover:bg-[#16501f] text-white rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer mt-2"
+          <div className="p-5 sm:p-6">
+            {authNotice && (
+              <div
+                role="status"
+                className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900"
               >
-                <span className="material-symbols-outlined text-lg">login</span>
-                <span>تسجيل الدخول إلى حساب حارتنا 🔑</span>
-              </button>
-            </form>
-          )}
-
-          {/* TAB 3: Register New Neighbor */}
-          {activeTab === 'register' && (
-            <form onSubmit={handleRegister} className="space-y-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  اسم الجار / اللقب بالحي:
-                </label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثلاً: أبو محمود الحمصي"
-                  className="w-full h-11 px-3 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none focus:border-[#0d631b] text-white placeholder-gray-500"
-                />
+                {authNotice}
               </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  رقم الجوال لتأكيد التواصل:
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  placeholder="09XXXXXXXX"
-                  className="w-full h-11 px-3 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none focus:border-[#0d631b] text-white placeholder-gray-500"
-                />
+            )}
+            {notice && (
+              <div
+                role="status"
+                className="mb-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+              >
+                {notice}
               </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  كلمة المرور:
-                </label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full h-11 px-3 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none focus:border-[#0d631b] text-white placeholder-gray-500"
-                />
+            )}
+            {displayError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900"
+              >
+                {displayError}
               </div>
+            )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-white">
-                    المدينة السورية:
-                  </label>
-                  <select
-                    value={selectedCity}
-                    onChange={(e) => {
-                      setSelectedCity(e.target.value);
-                      const firstLoc =
-                        CITIES_DATA.find((c) => c.cityName === e.target.value)?.locations[0] || '';
-                      setSelectedNeighborhood(firstLoc);
-                    }}
-                    className="w-full h-10 px-2 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-bold outline-none text-white"
-                  >
-                    <option value="دمشق">دمشق</option>
-                    <option value="حمص">حمص</option>
-                    <option value="حماة">حماة</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-white">
-                    الحي التابع له:
-                  </label>
-                  <select
-                    value={selectedNeighborhood}
-                    onChange={(e) => setSelectedNeighborhood(e.target.value)}
-                    className="w-full h-10 px-2 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none text-white"
-                  >
-                    {currentCityLocations.map((loc) => (
-                      <option key={loc} value={loc}>
-                        {loc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-white">
-                  صفة الحساب في الحي:
-                </label>
-                <select
-                  value={userType}
-                  onChange={(e) =>
-                    setUserType(e.target.value as 'resident' | 'returning' | 'donor' | 'committee')
-                  }
-                  className="w-full h-10 px-2 bg-[#19261c] border border-[#0d631b]/30 rounded-xl text-xs font-medium outline-none text-white"
+            <div
+              className="mb-5 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1 text-sm font-semibold"
+              role="tablist"
+              aria-label="خيارات الدخول"
+            >
+              {tabs.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.key}
+                  onClick={() => {
+                    setTab(item.key);
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  className={`rounded-xl px-2 py-2 transition ${
+                    tab === item.key
+                      ? 'bg-white text-emerald-800 shadow-sm'
+                      : 'text-stone-600 hover:text-stone-900'
+                  }`}
                 >
-                  <option value="resident">أهالي الحي الأصليين 🏡</option>
-                  <option value="returning">أسرة عائدة حديثاً 🌸</option>
-                  <option value="donor">متبرع ومقرض مجتمعي 🤝</option>
-                  <option value="committee">لجنة الحي التكافلية 🏅</option>
-                </select>
-              </div>
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 bg-[#0d631b] hover:bg-[#16501f] text-white rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer mt-2"
-              >
-                <span className="material-symbols-outlined text-lg">person_add</span>
-                <span>إنشاء حساب انضمام لحارتنا ✨</span>
-              </button>
-            </form>
-          )}
+            {tab === 'login' && (
+              <form className="space-y-4" onSubmit={submitLogin}>
+                <Field label="رقم الهاتف">
+                  <input
+                    id="login-phone"
+                    data-testid="login-phone"
+                    className={inputClass}
+                    inputMode="tel"
+                    autoComplete="username"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="كلمة المرور">
+                  <input
+                    id="login-password"
+                    data-testid="login-password"
+                    className={inputClass}
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                </Field>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-2xl bg-emerald-800 px-5 py-3.5 font-bold text-white transition hover:bg-emerald-900 disabled:opacity-60"
+                >
+                  {busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}
+                </button>
+                <p className="text-center text-xs leading-5 text-stone-500">
+                  لا توجد حسابات مشتركة أو أدوار قابلة للاختيار. إذا لم تصل
+                  دعوتك بعد فتواصل مع لجنة الحي.
+                </p>
+              </form>
+            )}
+
+            {tab === 'activate' && (
+              <form className="space-y-4" onSubmit={submitActivation}>
+                <Field
+                  label="رمز الإعداد"
+                  hint="يصدر بعد التحقق من هاتفك عبر الإدارة المختصة. رمز الدعوة وحده لا يكفي."
+                >
+                  <input
+                    data-testid="activation-setup-token"
+                    className={inputClass}
+                    value={activationToken}
+                    onChange={(event) => setActivationToken(event.target.value)}
+                    autoComplete="one-time-code"
+                    required
+                  />
+                </Field>
+                <Field label="رقم الهاتف">
+                  <input
+                    className={inputClass}
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="كلمة مرور جديدة">
+                  <input
+                    className={inputClass}
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    minLength={6}
+                    required
+                  />
+                </Field>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-2xl bg-emerald-800 px-5 py-3.5 font-bold text-white transition hover:bg-emerald-900 disabled:opacity-60"
+                >
+                  {busy ? 'جارٍ التفعيل…' : 'تفعيل الدعوة'}
+                </button>
+              </form>
+            )}
+
+            {tab === 'recovery' && (
+              <form className="space-y-4" onSubmit={submitRecovery}>
+                <Field label="رقم الهاتف">
+                  <input
+                    data-testid="recovery-phone"
+                    className={inputClass}
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="نوع الطلب">
+                  <select
+                    className={inputClass}
+                    value={recoveryMode}
+                    onChange={(event) =>
+                      setRecoveryMode(
+                        event.target.value as
+                          | 'REGISTERED_PHONE'
+                          | 'LOST_PHONE'
+                          | 'PHONE_CHANGE',
+                      )
+                    }
+                  >
+                    <option value="REGISTERED_PHONE">استرداد بالهاتف المسجل</option>
+                    <option value="LOST_PHONE">فقدت الهاتف</option>
+                    <option value="PHONE_CHANGE">تغيير رقم الهاتف</option>
+                  </select>
+                </Field>
+                {recoveryMode === 'PHONE_CHANGE' && (
+                  <Field label="رقم الهاتف الجديد">
+                    <input
+                      className={inputClass}
+                      inputMode="tel"
+                      value={newPhone}
+                      onChange={(event) => setNewPhone(event.target.value)}
+                      required
+                    />
+                  </Field>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-2xl bg-emerald-800 px-5 py-3.5 font-bold text-white transition hover:bg-emerald-900 disabled:opacity-60"
+                >
+                  {busy ? 'جارٍ الإرسال…' : 'بدء طلب موثّق'}
+                </button>
+                <p className="text-xs leading-5 text-stone-500">
+                  لا يوجد تجاوز مباشر. تُراجع الطلبات من الإدارة المختصة عبر
+                  قنوات التحقق، وقد تتطلب حضوراً أو شاهداً بحسب الحالة.
+                </p>
+              </form>
+            )}
+
+            {tab === 'setup' && (
+              <form className="space-y-4" onSubmit={submitSetup}>
+                <Field label="نوع الإعداد">
+                  <select
+                    className={inputClass}
+                    value={setupKind}
+                    onChange={(event) =>
+                      setSetupKind(
+                        event.target.value as 'RECOVERY' | 'PHONE_CHANGE',
+                      )
+                    }
+                  >
+                    <option value="RECOVERY">استرداد حساب</option>
+                    <option value="PHONE_CHANGE">إكمال تغيير الهاتف</option>
+                  </select>
+                </Field>
+                <Field label="رمز الإعداد">
+                  <input
+                    data-testid="setup-token"
+                    className={inputClass}
+                    value={setupToken}
+                    onChange={(event) => setSetupToken(event.target.value)}
+                    autoComplete="one-time-code"
+                    required
+                  />
+                </Field>
+                <Field label="كلمة المرور الجديدة">
+                  <input
+                    className={inputClass}
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    minLength={6}
+                    required
+                  />
+                </Field>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-2xl bg-emerald-800 px-5 py-3.5 font-bold text-white transition hover:bg-emerald-900 disabled:opacity-60"
+                >
+                  {busy ? 'جارٍ الحفظ…' : 'حفظ بيانات الدخول'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
-      </main>
+        <p className="mt-4 text-center text-xs text-stone-500">
+          الجلسات محمية؛ لا نحفظ رموز الدخول في متصفحك القابل للقراءة.
+        </p>
+      </div>
     </div>
   );
-};
+}

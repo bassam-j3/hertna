@@ -1,114 +1,226 @@
-import React, { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  ExchangeService,
+  type DisclosedValues,
+  type DisclosureScope,
+} from '../../services/exchangeService';
+import { errorMessage } from '../../services/apiClient';
 
 interface ChatModalProps {
+  swapId: string | null;
   isOpen: boolean;
   onClose: () => void;
-  contactName: string;
+  onChanged?: () => void;
+  canGrant?: boolean;
+  canRevoke?: boolean;
+  canDisclose?: boolean;
 }
 
-export const ChatModal: React.FC<ChatModalProps> = ({ isOpen, onClose, contactName }) => {
-  const [messages, setMessages] = useState<Array<{ sender: string; text: string; time: string }>>([
-    {
-      sender: contactName,
-      text: `أهلاً بك يا أخي! يسعدني التعاون والتواصل معك في حي الروضة.`,
-      time: '10:30 ص'
-    },
-    {
-      sender: 'me',
-      text: 'السلام عليكم ورحمة الله، حياك الله أخي.',
-      time: '10:32 ص'
+const SCOPES: Array<{ scope: DisclosureScope; label: string; icon: string }> = [
+  { scope: 'IDENTITY', label: 'الاسم والصورة', icon: 'badge' },
+  { scope: 'PHONE', label: 'رقم الهاتف', icon: 'call' },
+  { scope: 'MEETING_POINT', label: 'نقطة لقاء محددة', icon: 'location_on' },
+];
+
+export function ChatModal({
+  swapId,
+  isOpen,
+  onClose,
+  onChanged,
+  canGrant = false,
+  canRevoke = false,
+  canDisclose = false,
+}: ChatModalProps) {
+  const { ensureCsrf } = useAuth();
+  const [disclosed, setDisclosed] = useState<DisclosedValues>({});
+  const [meetingPoint, setMeetingPoint] = useState('');
+  const [busyScope, setBusyScope] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!swapId) return;
+    setError(null);
+    try {
+      setDisclosed(await ExchangeService.counterpartDisclosures(swapId));
+    } catch (err) {
+      setError(errorMessage(err));
     }
-  ]);
-  const [input, setInput] = useState('');
+  }, [swapId]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen && swapId) {
+      setNotice(null);
+      setMeetingPoint('');
+      void load();
+    }
+  }, [isOpen, swapId, load]);
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim()) return;
+  if (!isOpen || !swapId) return null;
 
-    const newMsg = { sender: 'me', text: input.trim(), time: 'الآن' };
-    setMessages((prev) => [...prev, newMsg]);
-    setInput('');
+  const grant = async (scope: DisclosureScope) => {
+    if (!canDisclose || !canGrant) return;
+    if (scope === 'MEETING_POINT' && !meetingPoint.trim()) {
+      setError('أدخل نقطة لقاء محددة قبل المشاركة. لا نخمّن الموقع.');
+      return;
+    }
+    setBusyScope(scope);
+    setError(null);
+    setNotice(null);
+    try {
+      await ensureCsrf();
+      await ExchangeService.upsertDisclosure(
+        swapId,
+        scope,
+        scope === 'MEETING_POINT' ? meetingPoint.trim() : undefined,
+      );
+      await ExchangeService.grantConsent(swapId, scope);
+      setNotice('تمت المشاركة المحددة. يمكنك سحبها في أي وقت.');
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyScope(null);
+    }
+  };
 
-    // Auto reply simulation
-    setTimeout(() => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          sender: contactName,
-          text: 'تم الاستلام أخي، نتفق على موعد الاستلام والتسليم إن شاء الله.',
-          time: 'الآن'
-        }
-      ]);
-    }, 1000);
+  const revoke = async (scope: DisclosureScope) => {
+    if (!canRevoke) return;
+    setBusyScope(`revoke-${scope}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await ensureCsrf();
+      await ExchangeService.revokeConsent(swapId, scope);
+      setNotice('تم سحب الموافقة على هذا النطاق.');
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyScope(null);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center rtl" onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col overflow-hidden transition-colors bg-white text-[#181d17]"
-      >
-        {/* Header */}
-        <header className="px-4 py-3 bg-[#0d631b] text-white flex items-center justify-between shrink-0 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center font-bold text-sm border border-white/40">
-              {contactName.charAt(0)}
-            </div>
-            <div>
-              <h3 className="font-bold text-sm">{contactName}</h3>
-              <span className="text-[10px] text-emerald-100 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping"></span>
-                متصل الآن بالحي
-              </span>
-            </div>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="disclosure-heading">
+      <button
+        type="button"
+        aria-label="إغلاق"
+        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div className="relative mx-auto max-h-[90vh] w-[min(94vw,38rem)] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 id="disclosure-heading" className="text-xl font-bold text-stone-900">
+              بيانات التواصل المصرّح بها
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-stone-500">
+              لا توجد دردشة داخلية ولا أرقام مستنتجة. كل كشف بيانات يحتاج
+              موافقة منفصلة وقابلة للسحب.
+            </p>
           </div>
-          <button onClick={onClose} className="text-white hover:bg-white/10 p-1.5 rounded-full">
-            <span className="material-symbols-outlined text-xl">close</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+            aria-label="إغلاق"
+          >
+            <span className="material-symbols-outlined">close</span>
           </button>
-        </header>
+        </div>
 
-        {/* Message History */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#f7fbf0]">
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              className={`flex flex-col ${
-                m.sender === 'me' ? 'items-start' : 'items-end'
-              }`}
-            >
-              <div
-                className={`max-w-[80%] p-3 rounded-2xl text-xs sm:text-sm font-medium leading-relaxed shadow-2xs ${
-                  m.sender === 'me'
-                    ? 'bg-[#0d631b] text-white rounded-br-none'
-                    : 'bg-white text-[#181d17] border border-[#bfcaba] rounded-bl-none'
-                }`}
-              >
-                {m.text}
+        {error && (
+          <div role="alert" className="mb-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="mb-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {notice}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          {SCOPES.map((row) => (
+            <div key={row.scope} className="rounded-2xl border border-stone-200 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-sm font-bold text-stone-800">
+                  <span className="material-symbols-outlined text-lg text-emerald-700">
+                    {row.icon}
+                  </span>
+                  {row.label}
+                </span>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    disabled={busyScope !== null || !canDisclose || !canGrant}
+                    onClick={() => void grant(row.scope)}
+                    className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 disabled:opacity-50"
+                  >
+                    مشاركة
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyScope !== null || !canRevoke}
+                    onClick={() => void revoke(row.scope)}
+                    className="rounded-full bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-700 disabled:opacity-50"
+                  >
+                    سحب
+                  </button>
+                </div>
               </div>
-              <span className="text-[10px] text-[#707a6c] mt-1 px-1">{m.time}</span>
+              {row.scope === 'MEETING_POINT' && (
+                <input
+                  value={meetingPoint}
+                  onChange={(event) => setMeetingPoint(event.target.value)}
+                  placeholder="نقطة اللقاء التي توافق على مشاركتها"
+                  className="mt-2 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              )}
             </div>
           ))}
         </div>
 
-        {/* Input Bar */}
-        <form onSubmit={handleSend} className="p-3 bg-white border-t border-[#bfcaba]/40 flex gap-2">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="اكتب رسالتك للجار..."
-            className="flex-1 px-4 py-2 bg-[#f1f5eb] border border-[#bfcaba] rounded-xl text-xs sm:text-sm outline-none focus:border-[#0d631b]"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 bg-[#0d631b] text-white font-bold rounded-xl hover:bg-[#2e7d32] transition-colors"
-          >
-            <span className="material-symbols-outlined text-lg">send</span>
-          </button>
-        </form>
+        <div className="mt-4 rounded-2xl bg-stone-50 p-4">
+          <h3 className="text-sm font-bold text-stone-900">ما شاركه الطرف الآخر معك الآن</h3>
+          {!disclosed.IDENTITY && !disclosed.PHONE && !disclosed.MEETING_POINT ? (
+            <p className="mt-2 text-sm text-stone-500">
+              لا توجد بيانات مصرّحاً بها حالياً. لن نخمّن اسماً أو رقماً.
+            </p>
+          ) : (
+            <dl className="mt-2 space-y-2 text-sm">
+              {disclosed.IDENTITY && (
+                <div>
+                  <dt className="text-xs text-stone-500">الهوية</dt>
+                  <dd className="font-semibold text-stone-800">
+                    {disclosed.IDENTITY.name ?? 'اسم غير متاح'}
+                  </dd>
+                </div>
+              )}
+              {disclosed.PHONE && (
+                <div>
+                  <dt className="text-xs text-stone-500">الهاتف</dt>
+                  <dd className="font-semibold text-stone-800" dir="ltr">
+                    {disclosed.PHONE.phone ?? 'غير متاح'}
+                  </dd>
+                </div>
+              )}
+              {disclosed.MEETING_POINT && (
+                <div>
+                  <dt className="text-xs text-stone-500">نقطة اللقاء</dt>
+                  <dd className="font-semibold text-stone-800">
+                    {disclosed.MEETING_POINT.meetingPoint ?? 'غير متاحة'}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+        </div>
       </div>
     </div>
   );
-};
+}

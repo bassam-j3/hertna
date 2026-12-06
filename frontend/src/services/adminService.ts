@@ -1,95 +1,72 @@
-import apiClient from './apiClient';
+import { apiFetch } from './apiClient';
+import type {
+  AdminTicket,
+  AdminUser,
+  InvitationRecord,
+  Neighborhood,
+  NeighborhoodAssignment,
+  RecoveryRecord,
+} from '../types';
 
-export interface AdminUser {
-  id: string;
-  name: string;
-  phone: string | null;
-  status: 'active' | 'blocked' | string;
-  warnings: number;
-  userType?: string;
-}
-
-export interface AdminTicket {
-  id: string;
-  type: string;
-  message: string;
-  status: 'open' | 'resolved' | string;
-  createdAt?: string;
-  user: {
-    name: string;
-    phone?: string;
-  };
-}
-
-export interface AdminInitiative {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  categoryLabel?: string;
-  date: string;
-  time?: string;
-  location: string;
-  status: 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | string;
-  organizer: {
-    id: string;
-    name: string;
-    phone?: string | null;
-    avatar?: string | null;
-  };
-  _count?: {
-    participants: number;
-  };
+interface AssignmentsResponse {
+  userId: string;
+  assignments: NeighborhoodAssignment[];
 }
 
 export const AdminService = {
-  getUsers: async (): Promise<AdminUser[]> => {
-    const res = await apiClient.get<AdminUser[]>('/admin/users');
-    return res.data;
-  },
+  users: () => apiFetch<AdminUser[]>('/admin/users'),
 
-  warnUser: async (id: string): Promise<AdminUser> => {
-    const res = await apiClient.patch<AdminUser>(`/admin/users/${id}/warn`);
-    return res.data;
-  },
+  warn: (id: string) =>
+    apiFetch<AdminUser>(`/admin/users/${id}/warn`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    }),
 
-  blockUser: async (id: string): Promise<AdminUser> => {
-    const res = await apiClient.patch<AdminUser>(`/admin/users/${id}/block`);
-    return res.data;
-  },
+  block: (id: string) =>
+    apiFetch<AdminUser>(`/admin/users/${id}/block`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    }),
 
-  activateUser: async (id: string): Promise<AdminUser> => {
-    const res = await apiClient.patch<AdminUser>(`/admin/users/${id}/activate`);
-    return res.data;
-  },
+  activate: (id: string) =>
+    apiFetch<AdminUser>(`/admin/users/${id}/activate`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    }),
 
-  promoteUser: async (id: string): Promise<AdminUser> => {
-    const res = await apiClient.patch<AdminUser>(`/admin/users/${id}/promote`);
-    return res.data;
-  },
+  changeRole: (id: string, role: 'user' | 'committee' | 'super_admin') =>
+    apiFetch<unknown>(`/admin/users/${id}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
 
-  getTickets: async (): Promise<AdminTicket[]> => {
-    const res = await apiClient.get<AdminTicket[]>('/admin/tickets');
-    return res.data;
-  },
+  assignments: (id: string) =>
+    apiFetch<AssignmentsResponse>(
+      `/admin/users/${id}/neighborhood-assignments`,
+    ),
 
-  resolveTicket: async (id: string): Promise<AdminTicket> => {
-    const res = await apiClient.patch<AdminTicket>(`/admin/tickets/${id}/resolve`);
-    return res.data;
-  },
+  setAssignments: (id: string, neighborhoodIds: string[]) =>
+    apiFetch<AssignmentsResponse>(
+      `/admin/users/${id}/neighborhood-assignments`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ neighborhoodIds }),
+      },
+    ),
 
-  getInitiatives: async (): Promise<AdminInitiative[]> => {
-    const res = await apiClient.get<AdminInitiative[]>('/admin/initiatives');
-    return res.data;
-  },
+  tickets: () => apiFetch<AdminTicket[]>('/admin/tickets'),
 
-  approveInitiative: async (id: string): Promise<AdminInitiative> => {
-    const res = await apiClient.patch<AdminInitiative>(`/admin/initiatives/${id}/approve`);
-    return res.data;
-  },
+  resolveTicket: (id: string) =>
+    apiFetch<AdminTicket>(`/admin/tickets/${id}/resolve`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    }),
 
-  rejectInitiative: async (id: string): Promise<AdminInitiative> => {
-    const res = await apiClient.patch<AdminInitiative>(`/admin/initiatives/${id}/reject`);
-    return res.data;
-  },
+  neighborhoods: () => apiFetch<Neighborhood[]>('/neighborhoods'),
+
+  invitations: () => apiFetch<InvitationRecord[]>('/admin/invitations'),
+
+  recoveries: () => apiFetch<RecoveryRecord[]>('/admin/recoveries'),
+
+  phoneChanges: () => apiFetch<RecoveryRecord[]>('/admin/phone-changes'),
 };

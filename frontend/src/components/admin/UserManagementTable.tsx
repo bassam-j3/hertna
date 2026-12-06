@@ -1,161 +1,293 @@
-import React from 'react';
-import { AdminUser } from '../../services/adminService';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { AdminService } from '../../services/adminService';
+import { errorMessage } from '../../services/apiClient';
+import { roleLabel } from '../../utils/roles';
+import { statusLabel } from '../../utils/labels';
+import type { AccountRole, AdminUser, NeighborhoodAssignment } from '../../types';
 
-interface UserManagementTableProps {
-  users: AdminUser[];
-  warnUser: (id: string) => void;
-  blockUser: (id: string) => void;
-  activateUser: (id: string) => void;
-  promoteUser: (id: string) => void;
-  actionLoading?: Record<string, boolean>;
-  currentUserRole?: string;
-}
+export function UserManagementTable() {
+  const { currentUser, neighborhoods } = useAuth();
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [assignmentsFor, setAssignmentsFor] = useState<string | null>(null);
+  const [assignments, setAssignments] = useState<NeighborhoodAssignment[]>([]);
+  const [selectedNeighborhoods, setSelectedNeighborhoods] = useState<string[]>([]);
+  const [assignmentsError, setAssignmentsError] = useState<string | null>(null);
+  const [assignmentsBusy, setAssignmentsBusy] = useState(false);
 
-export default function UserManagementTable({
-  users,
-  warnUser,
-  blockUser,
-  activateUser,
-  promoteUser,
-  actionLoading = {},
-  currentUserRole,
-}: UserManagementTableProps) {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setUsers(await AdminService.users());
+    } catch (err) {
+      setUsers([]);
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return users;
+    return users.filter(
+      (user) =>
+        user.name.toLowerCase().includes(needle) ||
+        (user.city ?? '').toLowerCase().includes(needle) ||
+        (user.neighborhood ?? '').toLowerCase().includes(needle),
+    );
+  }, [users, query]);
+
+  const run = async (id: string, action: () => Promise<unknown>) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await action();
+      setVersion((value) => value + 1);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openAssignments = async (user: AdminUser) => {
+    setAssignmentsFor(user.id);
+    setAssignmentsError(null);
+    setAssignments([]);
+    setSelectedNeighborhoods([]);
+    try {
+      const response = await AdminService.assignments(user.id);
+      setAssignments(response.assignments ?? []);
+      setSelectedNeighborhoods(
+        (response.assignments ?? [])
+          .filter((row) => !row.revokedAt)
+          .map((row) => row.neighborhoodId),
+      );
+    } catch (err) {
+      setAssignmentsError(errorMessage(err));
+    }
+  };
+
+  const saveAssignments = async () => {
+    if (!assignmentsFor) return;
+    setAssignmentsBusy(true);
+    setAssignmentsError(null);
+    try {
+      await AdminService.setAssignments(assignmentsFor, selectedNeighborhoods);
+      setAssignmentsFor(null);
+      setVersion((value) => value + 1);
+    } catch (err) {
+      setAssignmentsError(errorMessage(err));
+    } finally {
+      setAssignmentsBusy(false);
+    }
+  };
+
   return (
-    <div className="bg-white dark:bg-[#121212] rounded-2xl shadow-sm border border-[#bfcaba] dark:border-[#333] overflow-hidden">
-      <div className="p-4 border-b border-[#bfcaba]/40 dark:border-[#333] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#0d631b] dark:text-emerald-400">group</span>
-          <h2 className="font-bold text-base text-[#181d17] dark:text-white">سجل الجيران والمستخدمين</h2>
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold text-stone-900">المستخدمون والصلاحيات</h2>
+          <p className="mt-1 text-sm leading-6 text-stone-500">
+            الأدوار والتكليفات تُحدد من الخادم. لا يمكن ترقية النفس أو تعديل
+            حسابك من هذه اللوحة.
+          </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-[#0d631b] dark:text-emerald-400 rounded-lg">
-          إجمالي المستخدمين: {users.length}
-        </span>
+        <div className="flex gap-2">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="بحث بالاسم أو الحي"
+            className="w-44 rounded-2xl border border-stone-300 px-3 py-2 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => setVersion((value) => value + 1)}
+            className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700"
+          >
+            تحديث
+          </button>
+        </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-right text-sm">
-          <thead className="bg-[#f1f5eb] dark:bg-[#1a1a1a] border-b border-[#bfcaba] dark:border-[#333]">
-            <tr>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white">الاسم</th>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white">رقم الهاتف</th>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white">الدور والصفة</th>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white">الحالة</th>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white">الإنذارات</th>
-              <th className="p-4 font-bold text-[#181d17] dark:text-white text-center">الإجراءات</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => {
-              const isWarnLoading = !!actionLoading[`warn-${user.id}`];
-              const isBlockLoading = !!actionLoading[`block-${user.id}`];
-              const isActivateLoading = !!actionLoading[`activate-${user.id}`];
-              const isPromoteLoading = !!actionLoading[`promote-${user.id}`];
-              const isAnyLoading = isWarnLoading || isBlockLoading || isActivateLoading || isPromoteLoading;
+      {error && (
+        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+          {error}
+        </div>
+      )}
 
-              return (
-                <tr
-                  key={user.id}
-                  className="border-b border-gray-100 dark:border-[#222] last:border-0 hover:bg-gray-50 dark:hover:bg-[#1a1a1a]/50 transition-colors"
-                >
-                  <td className="p-4 text-[#40493d] dark:text-gray-200 font-bold">{user.name}</td>
-                  <td className="p-4 text-[#40493d] dark:text-gray-200 font-mono" dir="ltr">
-                    {user.phone || '-'}
-                  </td>
-                  <td className="p-4">
+      {loading && users.length === 0 && (
+        <p className="rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-500">جارٍ التحميل…</p>
+      )}
+
+      <div className="grid gap-2">
+        {visible.map((user) => {
+          const isSelf = user.id === currentUser?.id;
+          return (
+            <article key={user.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-bold text-stone-900">{user.name}</p>
+                    {isSelf && (
+                      <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                        أنت
+                      </span>
+                    )}
+                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-600">
+                      {roleLabel(user.userType as AccountRole)}
+                    </span>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        user.userType === 'committee' || user.userType === 'admin'
-                          ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300'
-                          : 'bg-gray-100 text-gray-700 dark:bg-[#262626] dark:text-gray-300'
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        user.status === 'active'
+                          ? 'bg-emerald-50 text-emerald-800'
+                          : 'bg-rose-50 text-rose-800'
                       }`}
                     >
-                      {user.userType === 'committee' || user.userType === 'admin' ? '👑 عضو لجنة' : 'جار ساكن'}
+                      {statusLabel(user.status)}
                     </span>
-                  </td>
-                  <td className="p-4">
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                        user.status === 'blocked'
-                          ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
-                          : 'bg-emerald-100 text-[#0d631b] dark:bg-emerald-900/40 dark:text-emerald-300'
-                      }`}
-                    >
-                      {user.status === 'blocked' ? 'محظور' : 'نشط'}
-                    </span>
-                  </td>
-                  <td className="p-4 font-bold text-amber-600 dark:text-amber-500">{user.warnings}</td>
-                  <td className="p-4">
-                    <div className="flex gap-2 justify-center">
-                      <button
-                        disabled={isAnyLoading}
-                        onClick={() => warnUser(user.id)}
-                        className="px-2.5 py-1.5 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 rounded-xl text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-50 flex items-center gap-1"
+                  </div>
+                  <p className="mt-1 text-xs text-stone-500">
+                    {user.city || 'مدينة غير محددة'} · {user.neighborhood || 'حي غير محدد'}
+                    {' · '}تنبيهات: {user.warnings}
+                  </p>
+                  <p className="mt-1 break-all font-mono text-[10px] text-stone-400">{user.id}</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {!isSelf && (
+                    <>
+                      <select
+                        aria-label={`دور ${user.name}`}
+                        value={
+                          user.userType === 'committee' || user.userType === 'super_admin'
+                            ? user.userType
+                            : 'user'
+                        }
+                        disabled={busyId !== null}
+                        onChange={(event) => {
+                          const role = event.target.value as AccountRole;
+                          if (!window.confirm(`تغيير دور ${user.name} إلى ${roleLabel(role)}؟`)) return;
+                          void run(user.id, () => AdminService.changeRole(user.id, role));
+                        }}
+                        className="rounded-xl border border-stone-300 px-2 py-1.5 text-xs"
                       >
-                        {isWarnLoading ? (
-                          <span className="w-3 h-3 border-2 border-amber-600 border-t-transparent rounded-full animate-spin"></span>
-                        ) : (
-                          <span>⚠️</span>
-                        )}
-                        <span>إنذار</span>
-                      </button>
-
+                        <option value="user">جار / جارة</option>
+                        <option value="committee">لجنة الحي</option>
+                        <option value="super_admin">إدارة النظام</option>
+                      </select>
+                      {user.userType === 'committee' && (
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() => void openAssignments(user)}
+                          className="rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 disabled:opacity-50"
+                        >
+                          الأحياء المسندة
+                        </button>
+                      )}
                       {user.status === 'active' ? (
                         <button
-                          disabled={isAnyLoading}
-                          onClick={() => blockUser(user.id)}
-                          className="px-2.5 py-1.5 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-xl text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors disabled:opacity-50 flex items-center gap-1"
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() => {
+                            if (!window.confirm(`حظر ${user.name}؟`)) return;
+                            void run(user.id, () => AdminService.block(user.id));
+                          }}
+                          className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-800 disabled:opacity-50"
                         >
-                          {isBlockLoading ? (
-                            <span className="w-3 h-3 border-2 border-red-600 border-t-transparent rounded-full animate-spin"></span>
-                          ) : (
-                            <span>🚫</span>
-                          )}
-                          <span>حظر</span>
+                          حظر
                         </button>
                       ) : (
                         <button
-                          disabled={isAnyLoading}
-                          onClick={() => activateUser(user.id)}
-                          className="px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 text-[#0d631b] dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors disabled:opacity-50 flex items-center gap-1"
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() => void run(user.id, () => AdminService.activate(user.id))}
+                          className="rounded-xl bg-emerald-800 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                         >
-                          {isActivateLoading ? (
-                            <span className="w-3 h-3 border-2 border-[#0d631b] border-t-transparent rounded-full animate-spin"></span>
-                          ) : (
-                            <span>✅</span>
-                          )}
-                          <span>تفعيل</span>
+                          تفعيل
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => {
+                          if (!window.confirm(`إرسال تنبيه إلى ${user.name}؟`)) return;
+                          void run(user.id, () => AdminService.warn(user.id));
+                        }}
+                        className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-50"
+                      >
+                        تنبيه
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
 
-                      {currentUserRole === 'super_admin' && user.userType !== 'committee' && user.userType !== 'admin' && (
-                        <button
-                          disabled={isAnyLoading}
-                          onClick={() => promoteUser(user.id)}
-                          className="px-2.5 py-1.5 bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 rounded-xl text-xs font-bold hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors disabled:opacity-50 flex items-center gap-1"
-                        >
-                          {isPromoteLoading ? (
-                            <span className="w-3 h-3 border-2 border-purple-600 border-t-transparent rounded-full animate-spin"></span>
-                          ) : (
-                            <span>👑</span>
-                          )}
-                          <span>ترقية</span>
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {users.length === 0 && (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-gray-500 dark:text-gray-400">
-                  لا يوجد مستخدمون مسجلون حالياً
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              {assignmentsFor === user.id && (
+                <div className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-stone-800">الأحياء المسندة</p>
+                    <button
+                      type="button"
+                      onClick={() => setAssignmentsFor(null)}
+                      className="text-xs font-bold text-stone-500"
+                    >
+                      إغلاق
+                    </button>
+                  </div>
+                  {assignmentsError && (
+                    <p role="alert" className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                      {assignmentsError}
+                    </p>
+                  )}
+                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                    {neighborhoods.map((row) => (
+                      <label key={row.id} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={selectedNeighborhoods.includes(row.id)}
+                          onChange={(event) => {
+                            setSelectedNeighborhoods((current) =>
+                              event.target.checked
+                                ? [...new Set([...current, row.id])]
+                                : current.filter((id) => id !== row.id),
+                            );
+                          }}
+                        />
+                        {row.name} — {row.city}
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={assignmentsBusy}
+                    onClick={() => void saveAssignments()}
+                    className="mt-3 rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  >
+                    {assignmentsBusy ? 'جارٍ الحفظ…' : 'حفظ التكليفات'}
+                  </button>
+                  {assignments.length > 0 && (
+                    <p className="mt-2 text-[10px] text-stone-400">
+                      التكليفات الحالية: {assignments.filter((row) => !row.revokedAt).length}
+                    </p>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })}
       </div>
-    </div>
+    </section>
   );
 }

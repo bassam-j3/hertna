@@ -1,199 +1,331 @@
-import React, { useState } from 'react';
-import { insertItem } from '../../services/itemService';
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { ItemService } from '../../services/itemService';
+import { errorMessage } from '../../services/apiClient';
+import type {
+  AnonymousCategoryCode,
+  AnonymousNeedCode,
+  CreatePostInput,
+  RequestPost,
+} from '../../types';
 
 interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onCreated: (post: RequestPost) => void;
 }
 
-export const AddItemModal: React.FC<AddItemModalProps> = ({ isOpen, onClose }) => {
-  const [type, setType] = useState<'borrow' | 'donation' | 'urgent'>('borrow');
+const inputClass =
+  'w-full rounded-2xl border border-stone-300 bg-white px-4 py-2.5 text-sm text-stone-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
+
+const ANONYMOUS_CATEGORIES: Array<{
+  value: AnonymousCategoryCode;
+  label: string;
+}> = [
+  { value: 'FOOD', label: 'طعام' },
+  { value: 'CLOTHING', label: 'ملابس' },
+  { value: 'HOUSEHOLD', label: 'مستلزمات منزلية' },
+  { value: 'FURNITURE', label: 'أثاث' },
+  { value: 'TOOLS', label: 'أدوات' },
+  { value: 'TRANSPORT', label: 'نقل' },
+  { value: 'MEDICAL', label: 'طبي' },
+  { value: 'OTHER', label: 'أخرى' },
+];
+
+const ANONYMOUS_NEEDS: Array<{ value: AnonymousNeedCode; label: string }> = [
+  { value: 'ITEM', label: 'عنصر / مادة' },
+  { value: 'SERVICE', label: 'خدمة' },
+  { value: 'DELIVERY', label: 'توصيل' },
+  { value: 'REPAIR', label: 'إصلاح' },
+];
+
+export function AddItemModal({
+  isOpen,
+  onClose,
+  onCreated,
+}: AddItemModalProps) {
+  const {
+    neighborhoods,
+    selectedNeighborhoodId,
+    ensureCsrf,
+  } = useAuth();
+  const [anonymous, setAnonymous] = useState(false);
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('');
-  const [duration, setDuration] = useState(3);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('طعام');
+  const [urgent, setUrgent] = useState(false);
+  const [location, setLocation] = useState('');
+  const [tags, setTags] = useState('');
+  const [neighborhoodId, setNeighborhoodId] = useState(selectedNeighborhoodId);
+  const [anonymousCategory, setAnonymousCategory] =
+    useState<AnonymousCategoryCode>('FOOD');
+  const [anonymousNeed, setAnonymousNeed] =
+    useState<AnonymousNeedCode>('ITEM');
+  const [quantity, setQuantity] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setNeighborhoodId(selectedNeighborhoodId);
+      setError(null);
+    }
+  }, [isOpen, selectedNeighborhoodId]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = async () => {
-    if (!title || !category) {
-      alert("الرجاء تعبئة العنوان والتصنيف");
+  const payload = (): CreatePostInput => {
+    if (anonymous) {
+      return {
+        isAnonymous: true,
+        urgent,
+        neighborhoodId: neighborhoodId || undefined,
+        anonymousCategoryCode: anonymousCategory,
+        anonymousNeedCode: anonymousNeed,
+        anonymousQuantity: Math.max(1, Math.min(100, Math.floor(quantity))),
+      };
+    }
+    return {
+      type: 'REQUEST',
+      title: title.trim(),
+      category: category.trim(),
+      description: description.trim() || undefined,
+      urgent,
+      location: location.trim() || undefined,
+      tags: tags
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+      neighborhoodId: neighborhoodId || undefined,
+    };
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    if (!anonymous && !title.trim()) {
+      setError('عنوان الطلب مطلوب.');
       return;
     }
-    
-    setIsSubmitting(true);
+    if (!neighborhoodId) {
+      setError('اختر حياً مرجعياً حتى يظهر الطلب ضمن نطاق صحيح.');
+      return;
+    }
+    setBusy(true);
     try {
-      const backendType = 'REQUEST' as const;
-      let backendCategory = category;
-
-      if (type === 'urgent') {
-        backendCategory = 'احتياجات عاجلة';
-      } else if (type === 'donation') {
-        backendCategory = 'طلب مساعدة';
-      } else if (type === 'borrow') {
-        backendCategory = category;
-      }
-
-      const newItem = {
-        title,
-        description: '', // Optional description for now
-        category: backendCategory,
-        type: backendType,
-        urgent: type === 'urgent',
-        distanceKm: 0.5,
-        location: 'دمشق - حي الروضة',
-        image: 'https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&w=300&q=80',
-        isAnonymous: false,
-        tags: []
-      };
-      
-      const createdItem = await insertItem(newItem);
-      
-      // Dispatch custom event to tell HomeFeed to update
-      window.dispatchEvent(new CustomEvent('ITEM_ADDED', { detail: createdItem }));
-      
-      // Reset form and close
+      await ensureCsrf();
+      const created = await ItemService.createPost(payload());
+      onCreated(created);
       setTitle('');
-      setCategory('');
-      setDuration(3);
-      setType('borrow');
+      setDescription('');
+      setTags('');
+      setLocation('');
+      setUrgent(false);
       onClose();
-      
-    } catch (e) {
-      console.error("Failed to add item", e);
-      alert("حدث خطأ أثناء الإضافة");
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
-      setIsSubmitting(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center rtl" onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col overflow-hidden transition-colors bg-surface-container-lowest text-on-surface"
-      >
-        
-        <div className="w-full flex justify-center pt-xs pb-sm">
-          <div className="w-12 h-1.5 bg-outline-variant rounded-full opacity-50"></div>
-        </div>
-        
-        <header className="px-container-margin pb-md border-b border-outline-variant/30 shrink-0">
-          <div className="flex items-center justify-between">
-            <h1 className="font-title-lg text-title-lg text-on-surface">إضافة مشاركة جديدة للحي</h1>
-            <button 
-              onClick={onClose}
-              className="p-2 -mr-2 rounded-full hover:bg-surface-container transition-colors text-on-surface-variant"
-            >
-              <span className="material-symbols-outlined text-[24px]" style={{ fontVariationSettings: "'FILL' 0" }}>close</span>
-            </button>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="add-request-heading">
+      <button
+        type="button"
+        aria-label="إغلاق نافذة الطلب"
+        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div className="relative mx-auto max-h-[90vh] w-[min(94vw,36rem)] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h2 id="add-request-heading" className="text-xl font-bold text-stone-900">
+              طلب مساعدة من الحي
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-stone-500">
+              كل المنشورات طلبات. لا توجد أزرار «إعارة/هدية»، ولا تُرسل إحداثيات
+              شخصية.
+            </p>
           </div>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-container-margin py-lg space-y-xl pb-32">
-          
-          {/* Segmented Selector */}
-          <div className="bg-surface-container p-1 rounded-lg flex gap-1 w-full relative">
-            <button 
-              onClick={() => setType('borrow')}
-              className={`flex-1 py-2 px-1 text-center font-label-lg text-label-lg rounded z-10 transition-colors flex items-center justify-center gap-1 ${type === 'borrow' ? 'bg-surface-container-lowest shadow-sm text-primary' : 'text-on-surface-variant hover:text-on-surface'}`}
-            >
-              <span>🔨</span> طلب إعارة
-            </button>
-            <button 
-              onClick={() => setType('donation')}
-              className={`flex-1 py-2 px-1 text-center font-label-lg text-label-lg rounded z-10 transition-colors flex items-center justify-center gap-1 ${type === 'donation' ? 'bg-surface-container-lowest shadow-sm text-primary' : 'text-on-surface-variant hover:text-on-surface'}`}
-            >
-              <span>🎁</span> طلب مساعدة
-            </button>
-            <button 
-              onClick={() => setType('urgent')}
-              className={`flex-1 py-2 px-1 text-center font-label-lg text-label-lg rounded z-10 transition-colors flex items-center justify-center gap-1 ${type === 'urgent' ? 'bg-surface-container-lowest shadow-sm text-primary' : 'text-on-surface-variant hover:text-on-surface'}`}
-            >
-              <span>🆘</span> فزعة عاجلة
-            </button>
-          </div>
-
-          <div className="w-full border-2 border-dashed border-outline-variant rounded-xl bg-surface-container-lowest hover:bg-surface-container-low transition-colors cursor-pointer group flex flex-col items-center justify-center py-xl h-40">
-            <div className="w-12 h-12 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center mb-sm group-hover:scale-110 transition-transform">
-              <span className="material-symbols-outlined text-[24px]" style={{ fontVariationSettings: "'FILL' 1" }}>photo_camera</span>
-            </div>
-            <span className="font-body-md text-body-md text-on-surface-variant group-hover:text-primary transition-colors">ارفع صورة الغرض (اختياري)</span>
-          </div>
-
-          <div className="space-y-lg">
-            <div className="space-y-sm">
-              <label className="block font-label-lg text-label-lg text-on-surface" htmlFor="itemTitle">عنوان الغرض أو الطلب</label>
-              <input 
-                className="w-full h-12 px-md border border-outline-variant rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:ring-1 focus:ring-primary transition-all outline-none font-body-lg text-body-lg" 
-                id="itemTitle" 
-                placeholder="مثال: سلم معدني 3 أمتار" 
-                type="text" 
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-sm relative">
-              <label className="block font-label-lg text-label-lg text-on-surface" htmlFor="itemCategory">التصنيف</label>
-              <div className="relative">
-                <select 
-                  className="w-full h-12 px-md border border-outline-variant rounded-lg bg-surface-container-lowest text-on-surface appearance-none focus:border-primary focus:ring-1 focus:ring-primary transition-all outline-none font-body-lg text-body-lg pr-4 pl-10 cursor-pointer" 
-                  id="itemCategory"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                >
-                  <option disabled value="">اختر التصنيف المناسب</option>
-                  <option value="tools">أدوات منزلية</option>
-                  <option value="garden">معدات زراعية</option>
-                  <option value="kids">مستلزمات أطفال</option>
-                  <option value="clothes">ملابس</option>
-                  <option value="electric">أدوات كهربائية</option>
-                  <option value="furniture">أثاث</option>
-                </select>
-                <span className="material-symbols-outlined absolute left-md top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" style={{ fontVariationSettings: "'FILL' 0" }}>expand_more</span>
-              </div>
-            </div>
-
-            {type === 'borrow' && (
-              <div className="space-y-sm">
-                <label className="block font-label-lg text-label-lg text-on-surface">المدة الأقصى للإعارة (بالأيام)</label>
-                <div className="flex items-center justify-between border border-outline-variant rounded-lg bg-surface-container-lowest h-12 px-xs w-48">
-                  <button 
-                    onClick={() => setDuration(d => d + 1)}
-                    className="w-10 h-10 rounded flex items-center justify-center text-primary hover:bg-surface-container active:scale-95 transition-all"
-                  >
-                    <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 0" }}>add</span>
-                  </button>
-                  <span className="font-title-lg text-title-lg text-on-surface min-w-[2ch] text-center">{duration}</span>
-                  <button 
-                    onClick={() => setDuration(d => Math.max(1, d - 1))}
-                    className="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container active:scale-95 transition-all"
-                  >
-                    <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 0" }}>remove</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="inline-flex items-center gap-2 px-md py-sm rounded-full bg-secondary-container/20 text-on-secondary-container border border-secondary-container/30 w-fit">
-            <span className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>location_on</span>
-            <span className="font-label-sm text-label-sm">الموقع الحالي: حي الروضة (تحديد تلقائي)</span>
-          </div>
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0 p-container-margin bg-gradient-to-t from-surface-container-lowest via-surface-container-lowest to-transparent pt-xl border-t border-outline-variant/10">
-          <button 
-            onClick={handleSubmit}
-            disabled={isSubmitting}
-            className="w-full h-14 rounded-xl bg-primary hover:bg-primary-container active:scale-[0.98] transition-all flex items-center justify-center text-on-primary font-title-md text-title-md shadow-sm gap-2 disabled:opacity-50"
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+            aria-label="إغلاق"
           >
-            <span>{isSubmitting ? 'جاري النشر...' : 'نشر في نطاق 4 كم'}</span>
-            <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 0" }}>send</span>
+            <span className="material-symbols-outlined">close</span>
           </button>
         </div>
+
+        <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1 text-sm font-semibold">
+          <button
+            type="button"
+            onClick={() => setAnonymous(false)}
+            className={`rounded-xl px-3 py-2 ${!anonymous ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-600'}`}
+          >
+            طلب عادي
+          </button>
+          <button
+            type="button"
+            onClick={() => setAnonymous(true)}
+            className={`rounded-xl px-3 py-2 ${anonymous ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-600'}`}
+          >
+            طلب مجهول مهيكل
+          </button>
+        </div>
+
+        {error && (
+          <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            {error}
+          </div>
+        )}
+
+        <form className="space-y-3.5" onSubmit={submit}>
+          {anonymous ? (
+            <>
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3 text-xs leading-5 text-emerald-900">
+                الطلب المجهول يسمح فقط بالفئة والحاجة والكمية. لا عنوان حر، ولا
+                وصف، ولا صورة، ولا موقع، ولا وسوم.
+              </div>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                الفئة
+                <select
+                  className={inputClass}
+                  value={anonymousCategory}
+                  onChange={(event) =>
+                    setAnonymousCategory(event.target.value as AnonymousCategoryCode)
+                  }
+                >
+                  {ANONYMOUS_CATEGORIES.map((row) => (
+                    <option key={row.value} value={row.value}>{row.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                نوع الحاجة
+                <select
+                  className={inputClass}
+                  value={anonymousNeed}
+                  onChange={(event) =>
+                    setAnonymousNeed(event.target.value as AnonymousNeedCode)
+                  }
+                >
+                  {ANONYMOUS_NEEDS.map((row) => (
+                    <option key={row.value} value={row.value}>{row.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                الكمية
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  className={inputClass}
+                  value={quantity}
+                  onChange={(event) => setQuantity(Number(event.target.value))}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                عنوان الطلب
+                <input
+                  className={inputClass}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={120}
+                  required
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                الفئة
+                <select
+                  className={inputClass}
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                >
+                  {['طعام', 'ملابس', 'أدوات', 'صيانة', 'نقل', 'طبية', 'أخرى'].map(
+                    (row) => <option key={row} value={row}>{row}</option>,
+                  )}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                تفاصيل مفيدة
+                <textarea
+                  className={`${inputClass} min-h-24 resize-y`}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={2000}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                مكان تقريبي (وصف فقط، بلا إحداثيات)
+                <input
+                  className={inputClass}
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                  placeholder="مثال: قرب حديقة الحي"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                وسوم مفصولة بفواصل (اختياري)
+                <input
+                  className={inputClass}
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value)}
+                  placeholder="كرسي متحرك, توصيل"
+                />
+              </label>
+            </>
+          )}
+
+          <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+            الحي
+            <select
+              className={inputClass}
+              value={neighborhoodId}
+              onChange={(event) => setNeighborhoodId(event.target.value)}
+              required
+            >
+              <option value="">اختر الحي</option>
+              {neighborhoods.map((row) => (
+                <option key={row.id} value={row.id}>{row.name} — {row.city}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-2 rounded-2xl border border-stone-200 px-3 py-2.5 text-sm font-semibold text-stone-700">
+            <input
+              type="checkbox"
+              checked={urgent}
+              onChange={(event) => setUrgent(event.target.checked)}
+              className="h-4 w-4 rounded border-stone-300 text-emerald-700"
+            />
+            هذا الطلب عاجل
+          </label>
+
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-bold text-stone-700 hover:bg-stone-50"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex-[1.4] rounded-2xl bg-emerald-800 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-60"
+            >
+              {busy ? 'جارٍ النشر…' : 'نشر الطلب'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
-};
+}

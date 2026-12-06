@@ -1,159 +1,111 @@
-import React from 'react';
-import { Post } from '../types';
-import { useAuth } from '../contexts/AuthContext';
+import type { DistanceBand, RequestPost } from '../types';
+import { DISTANCE_BAND_LABELS, categoryLabel } from '../types';
 
 interface FeedCardProps {
-  post: Post;
-  onClick: (post: Post) => void;
+  post: RequestPost;
+  onOpen: (post: RequestPost) => void;
 }
 
-export const FeedCard: React.FC<FeedCardProps> = ({ post, onClick }) => {
-  const { currentUser } = useAuth();
-  const isOwner = post.ownerId === currentUser?.id;
-  const isAnon = post.isAnonymous;
-  const displayOwner = isAnon ? 'أسرة متعففة' : post.ownerName;
-
-  if (post.type === 'loan') {
-    return (
-      <div 
-        onClick={() => onClick(post)}
-        className="bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
-      >
-        <div className="relative h-48">
-          <img 
-            className="w-full h-full object-cover" 
-            src={post.image} 
-            alt={post.title} 
-          />
-          <div className="absolute top-3 right-3 bg-primary text-on-primary font-label-sm text-label-sm px-2 py-1 rounded-md shadow-sm">
-            إعارة
-          </div>
-        </div>
-        <div className="p-4 flex flex-col flex-grow">
-          <div className="flex justify-between items-start mb-2">
-            <h3 className="font-title-lg text-title-lg text-on-surface line-clamp-1">{post.title}</h3>
-            <span className="flex items-center gap-1 text-secondary font-label-sm text-label-sm shrink-0">
-              <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
-              {post.ownerRating || 4.9}
-            </span>
-          </div>
-          <p className="font-body-md text-body-md text-on-surface-variant mb-4 flex-grow line-clamp-2">
-            {post.description}
-          </p>
-          <div className="flex items-center justify-between mt-auto pt-3 border-t border-outline-variant/30">
-            <div className="flex items-center gap-2">
-              <img 
-                className="w-8 h-8 rounded-full object-cover" 
-                src={post.ownerAvatar} 
-                alt={displayOwner} 
-              />
-              <div>
-                <p className="font-label-sm text-label-sm text-on-surface">{displayOwner}</p>
-                <p className="font-label-sm text-label-sm text-on-surface-variant text-[10px]">{post.distanceLabel}</p>
-              </div>
-            </div>
-            {isOwner ? (
-              <span className="text-outline font-label-sm">طلبي</span>
-            ) : (
-              <button className="text-primary hover:bg-surface-container rounded-full p-2 transition-colors">
-                <span className="material-symbols-outlined">chat</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (post.type === 'gift') {
-    return (
-      <div 
-        onClick={() => onClick(post)}
-        className="bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
-      >
-        <div className="p-4 flex flex-col flex-grow">
-          <div className="flex justify-between items-start mb-2">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="bg-secondary-container text-on-secondary-container font-label-sm text-label-sm px-2 py-1 rounded-md shadow-sm">
-                هدية
-              </span>
-            </div>
-          </div>
-          <h3 className="font-title-lg text-title-lg text-on-surface mb-2">{post.title}</h3>
-          <p className="font-body-md text-body-md text-on-surface-variant mb-4 flex-grow line-clamp-2">
-            {post.description}
-          </p>
-          <div className="flex items-center justify-between mt-auto pt-3 border-t border-outline-variant/30">
-            <div className="flex items-center gap-2">
-              {post.ownerAvatar ? (
-                <img className="w-8 h-8 rounded-full object-cover" src={post.ownerAvatar} alt={displayOwner} />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center text-on-surface-variant font-label-md">
-                  {displayOwner.charAt(0)}
-                </div>
-              )}
-              <div>
-                <p className="font-label-sm text-label-sm text-on-surface">{displayOwner}</p>
-                <p className="font-label-sm text-label-sm text-on-surface-variant text-[10px]">{post.distanceLabel}</p>
-              </div>
-            </div>
-            {!isOwner && (
-              <button className="bg-primary text-on-primary font-label-sm text-label-sm px-4 py-1.5 rounded-full hover:bg-opacity-90 transition-opacity">
-                طلب
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Urgent type
-  return (
-    <div 
-      onClick={() => onClick(post)}
-      className="bg-error-container/10 rounded-xl shadow-sm border border-error-container overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow"
-    >
-      <div className="p-4 flex flex-col flex-grow">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="material-symbols-outlined text-error">error</span>
-          <span className="text-error font-label-md text-label-md">طلب مستعجل</span>
-          {isAnon && (
-            <span className="mr-auto px-2 py-0.5 rounded-full bg-surface-variant text-on-surface-variant font-label-sm text-[10px] flex items-center gap-1 border border-outline-variant">
-              <span className="material-symbols-outlined text-[12px]">shield_person</span>
-              مستور
-            </span>
-          )}
-        </div>
-        <h3 className="font-title-lg text-title-lg text-on-surface mb-2">{post.title}</h3>
-        <p className="font-body-md text-body-md text-on-surface-variant mb-4 flex-grow line-clamp-3">
-          {post.description}
-        </p>
-        <div className="flex items-center justify-between mt-auto pt-3 border-t border-error-container">
-          <div className="flex items-center gap-2">
-            {isAnon ? (
-              <div className="w-8 h-8 rounded-full bg-surface-variant flex items-center justify-center text-on-surface-variant">
-                <span className="material-symbols-outlined text-[16px]">shield_person</span>
-              </div>
-            ) : (
-              <img 
-                className="w-8 h-8 rounded-full object-cover" 
-                src={post.ownerAvatar} 
-                alt={displayOwner} 
-              />
-            )}
-            <div>
-              <p className="font-label-sm text-label-sm text-on-surface">{displayOwner}</p>
-              <p className="font-label-sm text-label-sm text-on-surface-variant text-[10px]">{post.distanceLabel}</p>
-            </div>
-          </div>
-          {!isOwner && (
-            <button className="text-secondary hover:bg-surface-container rounded-full p-2 transition-colors">
-              <span className="material-symbols-outlined">handshake</span>
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+const categoryTone: Record<string, string> = {
+  طعام: 'bg-amber-50 text-amber-800 border-amber-200',
+  ملابس: 'bg-sky-50 text-sky-800 border-sky-200',
+  أدوات: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  صيانة: 'bg-orange-50 text-orange-800 border-orange-200',
+  نقل: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  طبية: 'bg-rose-50 text-rose-800 border-rose-200',
 };
+
+function distanceTone(band: DistanceBand) {
+  if (band === 'SAME_NEIGHBORHOOD') return 'bg-emerald-600 text-white';
+  if (band === 'NEARBY') return 'bg-sky-100 text-sky-800';
+  if (band === 'FAR') return 'bg-stone-200 text-stone-700';
+  return 'bg-stone-100 text-stone-600';
+}
+
+export function FeedCard({ post, onOpen }: FeedCardProps) {
+  const ownerName = post.isAnonymous ? 'طلب مجهول الهوية' : post.user?.name;
+  const displayCategory = categoryLabel(post.category);
+  return (
+    <article
+      className="group flex h-full flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+      data-testid="feed-card"
+    >
+      <button
+        type="button"
+        onClick={() => onOpen(post)}
+        className="flex h-full flex-col text-right focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+        aria-label={`فتح الطلب: ${post.title}`}
+      >
+        {post.image ? (
+          <img
+            src={post.image}
+            alt=""
+            className="h-44 w-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex h-28 w-full items-center justify-center bg-gradient-to-l from-emerald-50 via-lime-50 to-amber-50">
+            <span className="material-symbols-outlined text-4xl text-emerald-800/70">
+              {post.isAnonymous ? 'shield_person' : 'volunteer_activism'}
+            </span>
+          </div>
+        )}
+        <div className="flex flex-1 flex-col gap-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                categoryTone[displayCategory] ??
+                'border-stone-200 bg-stone-50 text-stone-700'
+              }`}
+            >
+              {displayCategory}
+            </span>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${distanceTone(
+                post.distanceBand,
+              )}`}
+              title="المسافة التقريبية بين مراكز الأحياء"
+            >
+              {DISTANCE_BAND_LABELS[post.distanceBand]}
+            </span>
+          </div>
+          <div>
+            <h3 className="line-clamp-2 text-lg font-bold leading-7 text-stone-900">
+              {post.title}
+            </h3>
+            <p className="mt-1 line-clamp-2 min-h-10 text-sm leading-6 text-stone-600">
+              {post.description || 'لم تُضف تفاصيل إضافية.'}
+            </p>
+          </div>
+          {post.urgent && (
+            <span className="w-fit rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white">
+              عاجل
+            </span>
+          )}
+          <div className="mt-auto flex items-center justify-between gap-3 border-t border-stone-100 pt-3 text-xs text-stone-500">
+            <span className="flex min-w-0 items-center gap-2">
+              {!post.isAnonymous && post.user?.avatar ? (
+                <img
+                  src={post.user.avatar}
+                  alt=""
+                  className="h-7 w-7 rounded-full object-cover"
+                  loading="lazy"
+                />
+              ) : (
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+                  <span className="material-symbols-outlined text-base">
+                    {post.isAnonymous ? 'visibility_off' : 'person'}
+                  </span>
+                </span>
+              )}
+              <span className="truncate">{ownerName || 'جار / جارة'}</span>
+            </span>
+            <span className="shrink-0">
+              {post.neighborhood?.name || 'الحي غير محدد'}
+            </span>
+          </div>
+        </div>
+      </button>
+    </article>
+  );
+}

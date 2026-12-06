@@ -1,24 +1,30 @@
-import React from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useOutletContext } from 'react-router-dom';
 import { TopAppBar } from './TopAppBar';
 import { BottomNav } from './BottomNav';
 
-interface AppLayoutProps {
-  onAddClick: () => void;
+export interface AppOutletContext {
+  openAdd: () => void;
+  dataVersion: number;
 }
 
-export const AppLayout: React.FC<AppLayoutProps> = ({ onAddClick }) => {
-  const location = useLocation();
+export function useAppOutlet() {
+  return useOutletContext<AppOutletContext>();
+}
 
+export function AppLayout({
+  openAdd,
+  dataVersion,
+}: {
+  openAdd: () => void;
+  dataVersion: number;
+}) {
   return (
-    <div className="min-h-screen w-full bg-background text-on-background font-body antialiased rtl flex flex-col">
-      {location.pathname !== '/search' && <TopAppBar />}
-      
-      <div className="flex-1 flex flex-col">
-        <Outlet />
-      </div>
-
-      <BottomNav onAddClick={onAddClick} />
+    <div className="min-h-screen bg-stone-50 pb-24 text-stone-900 md:pb-0" dir="rtl">
+      <TopAppBar />
+      <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-7">
+        <Outlet context={{ openAdd, dataVersion } satisfies AppOutletContext} />
+      </main>
+      <BottomNav onAdd={openAdd} />
     </div>
   );
-};
+}

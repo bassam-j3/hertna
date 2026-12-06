@@ -1,19 +1,11 @@
-import axios from 'axios';
-import { Post, CommunityInitiative, SwapItem, Rating, NotificationItem, ItemAlert } from '../types';
+import axios, { AxiosError } from 'axios';
 
 /**
- * Base URL for the backend API, securely pulled from environment variables.
+ * Base URL for the backend API. Vite injects it for the browser harness; the
+ * relative fallback only makes local development friendlier.
  */
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
-/**
- * Axios instance pre-configured with the base URL and standard headers.
- *
- * جهاز المصادقة للويب (W03): اعتمادات الجلسة تعيش في كوكيز HttpOnly
- * Secure لا يكتبها هذا العميل ولا يقرؤها (بدون الـ localStorage)؛ كل
- * طلب يرافقه withCredentials وتصنيف العميل الصريح، والطلبات غير الآمنة
- * تحمل رأس X-CSRF-Token المقروء من كوكي csrf_token.
- */
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
@@ -33,149 +25,165 @@ function readCookie(name: string): string | null {
 
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete']);
 
-// Request interceptor: attach the CSRF token header for unsafe cookie requests
-apiClient.interceptors.request.use((config) => {
-  const method = (config.method || 'get').toLowerCase();
-  if (UNSAFE_METHODS.has(method) && config.headers) {
-    const csrf = readCookie('csrf_token');
-    if (csrf) {
-      config.headers['X-CSRF-Token'] = csrf;
+apiClient.interceptors.request.use(
+  (config) => {
+    const method = (config.method || 'get').toLowerCase();
+    if (UNSAFE_METHODS.has(method) && config.headers) {
+      const csrf = readCookie('csrf_token');
+      if (csrf) config.headers['X-CSRF-Token'] = csrf;
     }
-  }
-  return config;
-}, (error) => {
-  return Promise.reject(error);
-});
+    return config;
+  },
+  (error) => Promise.reject(error),
+);
 
-// التجديد يستخدم النسخة المشتركة نفسها: مُعترِضات الطلب والاستجابة
-// مثبتة عليها (رأس CSRF و withCredentials) — نسخة جديدة بلا اعتراضات
-// تفقد الرأس ويُحظر الطلب 403 من حارس CSRF.
+const NO_REFRESH_ROUTES = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/csrf',
+  '/auth/recovery/request',
+  '/auth/credentials/setup',
+  '/auth/phone-change/complete',
+];
+
 let refreshFlight: Promise<unknown> | null = null;
+
 function refreshSession(): Promise<unknown> {
   if (!refreshFlight) {
-    refreshFlight = apiClient.post('/auth/refresh', {}).finally(() => {
-      refreshFlight = null;
-    });
+    refreshFlight = apiClient
+      .post('/auth/refresh', {})
+      .finally(() => {
+        refreshFlight = null;
+      });
   }
   return refreshFlight;
 }
 
-// Response interceptor: renew once on 401 before conceding the session
+function shouldAttemptRefresh(url: string): boolean {
+  return !NO_REFRESH_ROUTES.some((route) => url.includes(route));
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    const original = error.config as (typeof error.config & { _retried?: boolean }) | undefined;
+  async (error: AxiosError) => {
+    const original = error.config as
+      | (typeof error.config & { _retried?: boolean })
+      | undefined;
     const status = error.response?.status;
-    const url: string = original?.url ?? '';
-    const isAuthRoute = url.includes('/auth/');
-    if (status === 401 && original && !original._retried && !isAuthRoute) {
+    const url = original?.url ?? '';
+
+    if (
+      status === 401 &&
+      original &&
+      !original._retried &&
+      shouldAttemptRefresh(url)
+    ) {
       original._retried = true;
       try {
         await refreshSession();
         return apiClient(original);
       } catch {
-        // no session to renew: fall through to the unauthorized broadcast
+        // The session is genuinely unavailable; fall through to the reset.
       }
     }
+
     if (status === 401) {
-      console.error('Unauthorized! Session invalid.');
       window.dispatchEvent(new Event('auth-unauthorized'));
     }
     return Promise.reject(error);
-  }
+  },
 );
 
-/**
- * Service to handle Community Posts (Loans, Gifts, Urgent Needs).
- */
-export const PostsService = {
-  getAll: (): Promise<Post[]> => apiClient.get('/posts').then(res => res.data),
-  getById: (id: string): Promise<Post> => apiClient.get(`/posts/${id}`).then(res => res.data),
-  create: (data: Partial<Post>): Promise<Post> => apiClient.post('/posts', data).then(res => res.data),
-  update: (id: string, data: Partial<Post>): Promise<Post> => apiClient.patch(`/posts/${id}`, data).then(res => res.data),
-  delete: (id: string): Promise<{ success: boolean }> => apiClient.delete(`/posts/${id}`).then(res => res.data),
+export interface SafeApiError {
+  status: number | null;
+  code: string | null;
+  message: string;
+}
+
+const FRIENDLY_CODES: Record<string, string> = {
+  AUTH_INVALID_CREDENTIALS: 'بيانات الدخول غير صحيحة.',
+  AUTH_SESSION_UNAVAILABLE:
+    'تعذر بدء الجلسة أو استمرارها. تحقق من بيانات الدخول أو تواصل مع لجنة الحي.',
+  AUTH_ACCOUNT_UNAVAILABLE: 'الحساب غير متاح للدخول حالياً.',
+  AUTH_REGISTRATION_UNAVAILABLE: 'تعذر إكمال التفعيل. تحقق من الدعوة والرمز.',
+  ADMIN_FORBIDDEN: 'هذه العملية تتطلب صلاحية إدارية أعلى.',
+  ADMIN_TARGET_FORBIDDEN: 'لا يمكن تنفيذ هذه العملية على الهدف المحدد.',
+  ADMIN_RESOURCE_UNAVAILABLE: 'المورد الإداري غير متاح.',
+  PROFILE_PHONE_CHANGE_UNAVAILABLE:
+    'تغيير الهاتف يحتاج مساراً موثقاً ولا يتم من تعديل الملف.',
+  POST_RESOURCE_UNAVAILABLE: 'الطلب غير متاح أو تغيّرت حالته.',
+  POST_FILTER_UNAVAILABLE: 'معايير البحث غير صالحة.',
+  POST_ANONYMOUS_UNAVAILABLE: 'الطلب المجهول يقبل فقط الحقول المهيكلة المسموحة.',
+  SWAP_RESOURCE_UNAVAILABLE: 'التبادل غير متاح أو تغيّرت حالته. أعد التحميل.',
+  RATING_RESOURCE_UNAVAILABLE:
+    'التقييم متاح فقط لطرفي تبادل مكتمل وموثّق ولم يُقيّم بعد.',
+  NOTIFICATION_RESOURCE_UNAVAILABLE: 'الإشعار غير متاح.',
+  DISPUTE_RESOURCE_UNAVAILABLE: 'ملف القضية غير متاح أو تغيّرت حالته.',
+  INITIATIVE_RESOURCE_UNAVAILABLE: 'المبادرة غير متاحة أو تغيّرت حالتها.',
+  INITIATIVE_CURATION_UNAVAILABLE: 'لا تملك صلاحية إدارة هذه المبادرة.',
+  INITIATIVE_MATERIAL_LOCKED:
+    'المادة الأساسية مقفلة بعد أول انضمام؛ يلزم إلغاء المبادرة وإنشاء غيرها.',
+  INITIATIVE_VERSION_CONFLICT: 'تغيّرت المبادرة. أعد التحميل قبل المحاولة.',
+  INITIATIVE_CANCEL_REASON_REQUIRED: 'سبب الإلغاء مطلوب.',
 };
 
-/**
- * Service to manage local Community Initiatives and voluntary campaigns.
- */
-export const InitiativesService = {
-  getAll: (category?: string): Promise<CommunityInitiative[]> => {
-    const query = category ? `?category=${category}` : '';
-    return apiClient.get(`/initiatives${query}`).then(res => res.data);
-  },
-  getById: (id: string): Promise<CommunityInitiative> => apiClient.get(`/initiatives/${id}`).then(res => res.data),
-  create: (data: Partial<CommunityInitiative>): Promise<CommunityInitiative> => apiClient.post('/initiatives', data).then(res => res.data),
-  update: (id: string, data: Partial<CommunityInitiative>): Promise<CommunityInitiative> => apiClient.patch(`/initiatives/${id}`, data).then(res => res.data),
-  delete: (id: string): Promise<{ success: boolean }> => apiClient.delete(`/initiatives/${id}`).then(res => res.data),
-  join: (id: string): Promise<{ success: boolean }> => apiClient.post(`/initiatives/${id}/join`).then(res => res.data),
-};
+export function toSafeApiError(error: unknown): SafeApiError {
+  if (axios.isAxiosError(error)) {
+    const body = error.response?.data as
+      | { message?: unknown; error?: unknown }
+      | undefined;
+    const raw =
+      typeof body?.message === 'string'
+        ? body.message
+        : Array.isArray(body?.message) && typeof body.message[0] === 'string'
+          ? body.message[0]
+          : typeof body?.error === 'string'
+            ? body.error
+            : null;
+    return {
+      status: error.response?.status ?? null,
+      code: raw,
+      message:
+        (raw && FRIENDLY_CODES[raw]) ||
+        (error.response
+          ? 'تعذر إكمال العملية. حاول مرة أخرى.'
+          : 'تعذر الاتصال بالخادم. تحقق من الشبكة.'),
+    };
+  }
+  return {
+    status: null,
+    code: null,
+    message: 'تعذر إكمال العملية. حاول مرة أخرى.',
+  };
+}
 
-/**
- * Service to orchestrate tracking of borrowed and lent items.
- */
-export const SwapsService = {
-  getAll: (): Promise<SwapItem[]> => apiClient.get('/swaps').then(res => res.data),
-  getById: (id: string): Promise<SwapItem> => apiClient.get(`/swaps/${id}`).then(res => res.data),
-  create: (data: Partial<SwapItem>): Promise<SwapItem> => apiClient.post('/swaps', data).then(res => res.data),
-  update: (id: string, data: Partial<SwapItem>): Promise<SwapItem> => apiClient.patch(`/swaps/${id}`, data).then(res => res.data),
-  delete: (id: string): Promise<{ success: boolean }> => apiClient.delete(`/swaps/${id}`).then(res => res.data),
-};
+export function errorMessage(error: unknown): string {
+  return toSafeApiError(error).message;
+}
 
-/**
- * Service to manage trust and reliability ratings among neighbors.
- */
-export const RatingsService = {
-  create: (data: Partial<Rating>): Promise<Rating> => apiClient.post('/ratings', data).then(res => res.data),
-  getAll: (): Promise<Rating[]> => apiClient.get('/ratings').then(res => res.data),
-};
-
-/**
- * Service for neighbor item alerts (wishlist tracking).
- */
-export const AlertsService = {
-  getAll: (): Promise<ItemAlert[]> => apiClient.get('/alerts').then(res => res.data),
-  create: (data: Partial<ItemAlert>): Promise<ItemAlert> => apiClient.post('/alerts', data).then(res => res.data),
-  delete: (id: string): Promise<{ success: boolean }> => apiClient.delete(`/alerts/${id}`).then(res => res.data),
-};
-
-/**
- * Service to manage asynchronous system and neighbor notifications.
- */
-export const NotificationsService = {
-  getAll: (): Promise<NotificationItem[]> => apiClient.get('/notifications').then(res => res.data),
-  create: (data: Partial<NotificationItem>): Promise<NotificationItem> => apiClient.post('/notifications', data).then(res => res.data),
-  markAsRead: (id: string): Promise<NotificationItem> => apiClient.patch(`/notifications/${id}/read`).then(res => res.data),
-  markAllAsRead: (): Promise<{ success: boolean }> => apiClient.patch('/notifications/read-all').then(res => res.data),
-  delete: (id: string): Promise<{ success: boolean }> => apiClient.delete(`/notifications/${id}`).then(res => res.data),
-  deleteAll: (): Promise<{ success: boolean }> => apiClient.delete('/notifications/all').then(res => res.data),
-};
-
-export const UsersService = {
-  updateProfile: (data: Record<string, unknown>): Promise<any> => apiClient.patch('/users/me', data).then(res => res.data),
-};
-
-export default apiClient;
-
-// Legacy support for older components
 export async function apiFetch<T>(
   url: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
 ): Promise<T> {
-  const method = options.method || 'GET';
-  let data = undefined;
+  let data: unknown;
   if (options.body) {
     try {
-      data = typeof options.body === 'string' ? JSON.parse(options.body as string) : options.body;
+      data =
+        typeof options.body === 'string'
+          ? JSON.parse(options.body as string)
+          : options.body;
     } catch {
       data = options.body;
     }
   }
   const response = await apiClient({
     url,
-    method,
+    method: options.method || 'GET',
     data,
-    headers: options.headers as any,
+    headers: options.headers as Record<string, string>,
   });
-  return response.data;
+  return response.data as T;
 }
+
+export default apiClient;

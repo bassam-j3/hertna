@@ -1,159 +1,161 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { NotificationModal } from '../modals/NotificationModal';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { NotificationItem } from '../../types';
+import { NotificationService } from '../../services/communityService';
+import { NotificationModal } from '../modals/NotificationModal';
 
-export const TopAppBar: React.FC = () => {
-  const { currentUser, selectedLocation, setSelectedLocation } = useAuth();
-  const [isLocationMenuOpen, setIsLocationMenuOpen] = useState(false);
-  const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [isDark, setIsDark] = useState(false);
+const navItems = [
+  { to: '/', label: 'الرئيسية', icon: 'home' },
+  { to: '/search', label: 'استكشاف', icon: 'travel_explore' },
+  { to: '/swaps', label: 'تبادلاتي', icon: 'handshake' },
+  { to: '/profile', label: 'ملفي', icon: 'person' },
+];
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
-      setIsDark(true);
-      document.documentElement.classList.add('dark');
-    } else {
-      setIsDark(false);
-      document.documentElement.classList.remove('dark');
+export function TopAppBar() {
+  const {
+    currentUser,
+    neighborhoods,
+    selectedNeighborhoodId,
+    setSelectedNeighborhoodId,
+    selectedNeighborhood,
+    isSuperAdmin,
+    isCommittee,
+  } = useAuth();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+
+  const loadUnread = useCallback(async () => {
+    try {
+      const rows = await NotificationService.list();
+      setUnread(rows.filter((row) => !row.read).length);
+    } catch {
+      setUnread(0);
     }
   }, []);
 
-  const toggleDarkMode = () => {
-    setIsDark(!isDark);
-    if (!isDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  };
-
-  const loadNotifs = async () => {
-    if (!currentUser?.isLoggedIn) return;
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      const data = await NotificationsService.getAll();
-      setNotifications(data);
-      setUnreadCount(data.filter((n: NotificationItem) => !n.read).length);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
   useEffect(() => {
-    if (currentUser?.isLoggedIn) {
-      loadNotifs();
-    }
-  }, [currentUser?.isLoggedIn]);
-
-  const handleMarkAllRead = async () => {
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      await NotificationsService.markAllAsRead();
-      loadNotifs();
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleToggleRead = async (id: string) => {
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      await NotificationsService.markAsRead(id);
-      loadNotifs();
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleDeleteNotification = async (id: string) => {
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      await NotificationsService.delete(id);
-      loadNotifs();
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleClearAll = async () => {
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      await NotificationsService.deleteAll();
-      loadNotifs();
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleAddSimulatedNotification = async (title: string, message: string, type: 'request' | 'approval' | 'urgent' | 'message') => {
-    try {
-      const { NotificationsService } = await import('../../services/apiClient');
-      await NotificationsService.create({
-        title,
-        message,
-        type,
-      });
-      loadNotifs();
-    } catch (e) {
-      console.error(e);
-    }
-  };
+    void loadUnread();
+  }, [loadUnread, currentUser?.id]);
 
   return (
     <>
-      <header className="bg-surface dark:bg-surface-dim shadow-sm w-full sticky top-0 z-40">
-        <div className="flex justify-between items-center px-margin-mobile md:px-margin-desktop py-stack-sm w-full max-w-container-max mx-auto">
-          <div className="flex items-center gap-2">
-            <img src="/haretna_logo.png" alt="حارتنا" className="w-8 h-8 rounded-lg object-contain" />
-            <Link to="/" className="font-headline-lg-mobile text-headline-lg-mobile md:font-headline-lg md:text-headline-lg text-primary dark:text-primary-fixed font-bold leading-none decoration-none">
+      <header className="sticky top-0 z-40 border-b border-stone-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6">
+          <Link
+            to="/"
+            className="flex shrink-0 items-center gap-2.5"
+            aria-label="حارتنا - الصفحة الرئيسية"
+          >
+            <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl bg-emerald-800">
+              <img
+                src="/haretna_logo.png"
+                alt=""
+                className="h-10 w-10 object-contain"
+                onError={(event) => {
+                  event.currentTarget.style.display = 'none';
+                }}
+              />
+              <span className="material-symbols-outlined text-white">diversity_3</span>
+            </span>
+            <span className="hidden text-xl font-extrabold tracking-tight text-emerald-900 sm:block">
               حارتنا
-            </Link>
-            {/* Neighborhood Dropdown */}
-            <div className="ml-4 flex items-center bg-surface-container-low rounded-full px-3 py-1.5 cursor-pointer">
-              <span className="font-label-md text-label-md text-on-surface">{selectedLocation ? selectedLocation.split(' - ')[0] : 'المهاجرين'}</span>
-              <span className="material-symbols-outlined text-on-surface-variant text-sm ml-1" data-icon="expand_more">expand_more</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="hidden md:flex items-center gap-1 bg-surface-container-low rounded-full px-3 py-1">
-              <span className="material-symbols-outlined text-secondary text-sm" data-icon="verified">verified</span>
-              <span className="font-label-sm text-label-sm text-on-surface-variant">موثوق</span>
-            </div>
-            <button 
-              onClick={() => setIsNotifOpen(true)}
-              className="relative text-on-surface-variant dark:text-outline-variant hover:bg-surface-container-high transition-colors p-2 rounded-full flex items-center justify-center">
-              <span className="material-symbols-outlined" data-icon="notifications">notifications</span>
-              {unreadCount > 0 && (
-                <span className="absolute top-2 right-2 w-3 h-3 bg-error border-2 border-surface rounded-full flex items-center justify-center text-[8px] text-white font-bold">
-                  {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          </Link>
+
+          <nav className="hidden flex-1 items-center justify-center gap-1 md:flex" aria-label="التنقل الرئيسي">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  `rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    isActive
+                      ? 'bg-emerald-50 text-emerald-900'
+                      : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+            {isCommittee && (
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    isActive
+                      ? 'bg-amber-50 text-amber-900'
+                      : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+                  }`
+                }
+              >
+                {isSuperAdmin ? 'الإدارة' : 'لجنة الحي'}
+              </NavLink>
+            )}
+          </nav>
+
+          <div className="flex flex-1 items-center justify-end gap-2 md:flex-none">
+            <label className="sr-only" htmlFor="origin-neighborhood">
+              الحي المرجعي
+            </label>
+            <select
+              id="origin-neighborhood"
+              data-testid="neighborhood-select"
+              value={selectedNeighborhoodId}
+              onChange={(event) => setSelectedNeighborhoodId(event.target.value)}
+              className="max-w-[9.5rem] rounded-full border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-800 outline-none focus:border-emerald-600 sm:max-w-none"
+              title="المسافة تُحسب من مركز هذا الحي، وليس من موقعك الشخصي"
+            >
+              {neighborhoods.length === 0 && (
+                <option value="">لا توجد أحياء متاحة</option>
+              )}
+              {neighborhoods.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name} — {row.city}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-stone-600 transition hover:bg-stone-100"
+              aria-label="فتح الإشعارات"
+            >
+              <span className="material-symbols-outlined">notifications</span>
+              {unread > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                  {unread > 9 ? '9+' : unread}
                 </span>
               )}
             </button>
+
+            <Link
+              to="/profile"
+              className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border border-stone-200 bg-stone-100 text-stone-700"
+              aria-label="الملف الشخصي"
+            >
+              {currentUser?.avatar ? (
+                <img src={currentUser.avatar} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <span className="material-symbols-outlined">person</span>
+              )}
+            </Link>
           </div>
+        </div>
+
+        <div className="border-t border-stone-100 bg-stone-50/70 px-4 py-1.5 text-center text-[11px] leading-5 text-stone-500 sm:px-6 md:text-right">
+          الحي المرجعي: <strong className="font-semibold text-stone-700">{selectedNeighborhood?.name ?? 'غير محدد'}</strong>
+          {' · '}المسافات تقريبية بين مراكز الأحياء ولا تمثل موقع أي شخص.
         </div>
       </header>
 
       <NotificationModal
-        isOpen={isNotifOpen}
-        onClose={() => {
-          setIsNotifOpen(false);
-          loadNotifs();
-        }}
-        notifications={notifications}
-        onMarkAllRead={handleMarkAllRead}
-        onToggleRead={handleToggleRead}
-        onDeleteNotification={handleDeleteNotification}
-        onClearAll={handleClearAll}
-        onAddSimulatedNotification={handleAddSimulatedNotification}
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onUnreadChange={loadUnread}
       />
     </>
   );
-};
+}

@@ -1,25 +1,43 @@
-export type UserRole = 'super_admin' | 'committee' | 'user';
+import type { AccountRole, OwnerProfile } from '../types';
 
-export const ROLES = {
-  SUPER_ADMIN: 'super_admin' as const,
-  COMMITTEE: 'committee' as const,
-  USER: 'user' as const,
+export const ROLES: Record<'USER' | 'COMMITTEE' | 'SUPER_ADMIN', AccountRole> = {
+  USER: 'user',
+  COMMITTEE: 'committee',
+  SUPER_ADMIN: 'super_admin',
 };
 
-export const ROLE_LABELS: Record<UserRole, string> = {
-  super_admin: 'مدير النظام',
-  committee: 'عضو لجنة / مشرف حي',
-  user: 'مستخدم عادي',
+export const ROLE_LABELS: Record<AccountRole, string> = {
+  user: 'جار / جارة',
+  committee: 'لجنة الحي',
+  super_admin: 'إدارة النظام',
 };
 
-export function isSuperAdmin(userType?: string): boolean {
-  return userType === ROLES.SUPER_ADMIN;
+export function roleLabel(role: AccountRole | null | undefined): string {
+  return role ? ROLE_LABELS[role] : 'جار / جارة';
 }
 
-export function isCommittee(userType?: string): boolean {
-  return userType === ROLES.COMMITTEE || userType === ROLES.SUPER_ADMIN;
+export function isSuperAdmin(user: OwnerProfile | null): boolean {
+  return user?.capabilities?.isSuperAdmin === true;
 }
 
-export function isUser(userType?: string): boolean {
-  return !userType || userType === ROLES.USER;
+export function isCommittee(user: OwnerProfile | null): boolean {
+  return (
+    isSuperAdmin(user) || user?.capabilities?.isCommittee === true
+  );
+}
+
+/**
+ * Committee jurisdiction comes only from current server assignments. A global
+ * role label is never used to infer a neighborhood the server did not grant.
+ */
+export function canReviewNeighborhood(
+  user: OwnerProfile | null,
+  neighborhoodId: string | null | undefined,
+): boolean {
+  if (isSuperAdmin(user)) return true;
+  if (!neighborhoodId) return false;
+  return (
+    user?.capabilities?.committeeNeighborhoodIds?.includes(neighborhoodId) ===
+    true
+  );
 }

@@ -1,81 +1,127 @@
-import React from 'react';
-import { AdminTicket } from '../../services/adminService';
+import { useCallback, useEffect, useState } from 'react';
+import { AdminService } from '../../services/adminService';
+import { errorMessage } from '../../services/apiClient';
+import { purposeLabel, statusLabel } from '../../utils/labels';
+import type { AdminTicket } from '../../types';
 
-interface TicketsInboxProps {
-  tickets: AdminTicket[];
-  resolveTicket: (id: string) => void;
-  actionLoading?: Record<string, boolean>;
-}
+export function TicketsInbox() {
+  const [tickets, setTickets] = useState<AdminTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
-export default function TicketsInbox({
-  tickets,
-  resolveTicket,
-  actionLoading = {},
-}: TicketsInboxProps) {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setTickets(await AdminService.tickets());
+    } catch (err) {
+      setTickets([]);
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+
+  const resolve = async (ticket: AdminTicket) => {
+    setBusyId(ticket.id);
+    setError(null);
+    try {
+      await AdminService.resolveTicket(ticket.id);
+      setVersion((value) => value + 1);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {tickets.map((ticket) => {
-        const isLoading = !!actionLoading[`resolve-${ticket.id}`];
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold text-stone-900">تذاكر الدعم</h2>
+          <p className="mt-1 text-sm leading-6 text-stone-500">
+            إسقاط الإشراف يحذف نص الرسالة الخاصة عمداً. لا نعرض محتوى مخترعاً ولا
+            ندّعي أن النص مرئي هنا.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setVersion((value) => value + 1)}
+          className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700"
+        >
+          تحديث
+        </button>
+      </div>
 
-        return (
-          <div
-            key={ticket.id}
-            className="bg-white dark:bg-[#121212] p-5 rounded-2xl shadow-sm border border-[#bfcaba] dark:border-[#333] flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex justify-between items-start mb-3">
-                <div>
-                  <span className="inline-block px-2.5 py-1 bg-[#ebefe5] dark:bg-[#222] text-gray-700 dark:text-gray-300 text-xs font-bold rounded-lg mb-2">
-                    {ticket.type}
-                  </span>
-                  <h3 className="font-bold text-sm text-[#181d17] dark:text-white">
-                    من: {ticket.user?.name || 'مستخدم'}
-                  </h3>
-                  {ticket.user?.phone && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400 font-mono" dir="ltr">
-                      {ticket.user.phone}
-                    </span>
-                  )}
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                    ticket.status === 'open'
-                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-                      : 'bg-emerald-100 text-[#0d631b] dark:bg-emerald-900/40 dark:text-emerald-300'
-                  }`}
-                >
-                  {ticket.status === 'open' ? 'قيد المتابعة' : 'محلولة ✅'}
-                </span>
-              </div>
-              <p className="text-sm text-[#40493d] dark:text-gray-200 bg-[#f8faf7] dark:bg-[#1a1a1a] p-3.5 rounded-xl border border-gray-100 dark:border-[#222] leading-relaxed">
-                {ticket.message}
-              </p>
-            </div>
-            {ticket.status === 'open' && (
-              <button
-                disabled={isLoading}
-                onClick={() => resolveTicket(ticket.id)}
-                className="mt-4 w-full py-2.5 bg-emerald-50 dark:bg-emerald-950/30 text-[#0d631b] dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/80 rounded-xl font-bold text-sm hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isLoading ? (
-                  <span className="w-4 h-4 border-2 border-[#0d631b] border-t-transparent rounded-full animate-spin"></span>
-                ) : (
-                  <span className="material-symbols-outlined text-base">task_alt</span>
-                )}
-                <span>تحديد كمحلولة وإغلاق التذكرة</span>
-              </button>
-            )}
-          </div>
-        );
-      })}
-      {tickets.length === 0 && (
-        <div className="col-span-2 text-center p-10 bg-white dark:bg-[#121212] rounded-2xl border border-dashed border-gray-300 dark:border-[#444] text-gray-500 dark:text-gray-400">
-          <div className="flex flex-col items-center gap-2">
-            <span className="material-symbols-outlined text-3xl text-gray-400">mark_email_read</span>
-            <p className="font-semibold text-sm">صندوق تذاكر الدعم فارغ تماماً</p>
-          </div>
+      {error && (
+        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+          {error}
         </div>
       )}
-    </div>
+
+      {loading && tickets.length === 0 && (
+        <p className="rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-500">جارٍ التحميل…</p>
+      )}
+
+      {!loading && !error && tickets.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">
+          لا توجد تذاكر دعم ظاهرة.
+        </div>
+      )}
+
+      <div className="grid gap-2">
+        {tickets.map((ticket) => {
+          const resolved = ticket.status.toLowerCase() === 'resolved';
+          return (
+          <article key={ticket.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-700">
+                    {purposeLabel(ticket.type)}
+                  </span>
+                  <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                    {statusLabel(ticket.status)}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-semibold text-stone-800">
+                  {ticket.user?.name ?? 'مستخدم غير معروض'}
+                </p>
+                <p className="mt-1 break-all font-mono text-[11px] text-stone-400">{ticket.id}</p>
+                <p className="mt-1 text-xs text-stone-500">
+                  {ticket.createdAt
+                    ? new Date(ticket.createdAt).toLocaleString('ar-SY')
+                    : 'وقت الإنشاء غير متاح'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busyId !== null || resolved}
+                onClick={() => void resolve(ticket)}
+                className="rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+              >
+                {resolved
+                  ? 'محلولة'
+                  : busyId === ticket.id
+                    ? 'جارٍ الحل…'
+                    : 'تعليم كمحلولة'}
+              </button>
+            </div>
+            <p className="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-xs leading-5 text-stone-500">
+              نص التذكرة غير مضمّن في إسقاط الإشراف. لا تحاول استنتاجه من اسم
+              المستخدم أو نوع التذكرة.
+            </p>
+          </article>
+          );
+        })}
+      </div>
+    </section>
   );
 }

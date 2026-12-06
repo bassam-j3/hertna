@@ -1,259 +1,274 @@
-import React, { useState } from 'react';
-import { CommunityInitiative } from '../../types';
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { InitiativeService } from '../../services/initiativeService';
+import { errorMessage } from '../../services/apiClient';
+import type {
+  CommunityInitiative,
+  InitiativeCategory,
+  Neighborhood,
+} from '../../types';
 
 interface CreateInitiativeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreateInitiative: (newInit: Omit<CommunityInitiative, 'id' | 'participantsCount' | 'joinedUserNames' | 'isUserJoined'>) => void;
-  userProfileName?: string;
-  userProfileAvatar?: string;
+  onCreated: (initiative: CommunityInitiative) => void;
 }
 
-export const CreateInitiativeModal: React.FC<CreateInitiativeModalProps> = ({
+const inputClass =
+  'w-full rounded-2xl border border-stone-300 bg-white px-4 py-2.5 text-sm text-stone-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
+
+const CATEGORIES: Array<{ value: InitiativeCategory; label: string }> = [
+  { value: 'GENERAL', label: 'عامة' },
+  { value: 'CLEANUP', label: 'تنظيف' },
+  { value: 'FOOD', label: 'غذاء' },
+  { value: 'MAINTENANCE', label: 'صيانة' },
+  { value: 'CHARITY', label: 'خيرية' },
+];
+
+export function CreateInitiativeModal({
   isOpen,
   onClose,
-  onCreateInitiative,
-  userProfileName = 'مستخدم',
-  userProfileAvatar = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-}) => {
+  onCreated,
+}: CreateInitiativeModalProps) {
+  const { neighborhoods, selectedNeighborhoodId, currentUser, ensureCsrf } =
+    useAuth();
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<'cleanup' | 'food' | 'maintenance' | 'charity' | 'general'>('cleanup');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState('الجمعة القادمة');
-  const [time, setTime] = useState('9:00 صباحاً');
-  const [location, setLocation] = useState('حي الروضة - الساحة الرئيسية');
-  const [maxParticipants, setMaxParticipants] = useState<number>(20);
-  const [selectedImage, setSelectedImage] = useState<string>(
-    'https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=600&q=80'
-  );
+  const [category, setCategory] = useState<InitiativeCategory>('GENERAL');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [location, setLocation] = useState('');
+  const [timeZone, setTimeZone] = useState('Asia/Damascus');
+  const [maxParticipants, setMaxParticipants] = useState('');
+  const [neighborhoodId, setNeighborhoodId] = useState(selectedNeighborhoodId);
+  const [venueConsent, setVenueConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) setNeighborhoodId(selectedNeighborhoodId);
+  }, [isOpen, selectedNeighborhoodId]);
 
   if (!isOpen) return null;
 
-  const categoryPresets = [
-    {
-      id: 'cleanup',
-      label: 'حملة تنظيف وتجميل 🧹',
-      image: 'https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      id: 'food',
-      label: 'توزيع طعام جماعي 🍲',
-      image: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      id: 'maintenance',
-      label: 'صيانة وتجهيز 💡',
-      image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      id: 'charity',
-      label: 'كسوة وتبرع أهلي 🧸',
-      image: 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      id: 'general',
-      label: 'مبادرة مجتمعية عامة 🤝',
-      image: 'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=600&q=80',
-    },
-  ];
-
-  const handleCategorySelect = (catId: 'cleanup' | 'food' | 'maintenance' | 'charity' | 'general') => {
-    setCategory(catId);
-    const preset = categoryPresets.find((p) => p.id === catId);
-    if (preset) {
-      setSelectedImage(preset.image);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    if (!start || !end) {
+      setError('حدد وقت البداية والنهاية.');
+      return;
+    }
+    const startDate = new Date(start);
+    const endDate = new Date(end);
+    if (
+      Number.isNaN(startDate.getTime()) ||
+      Number.isNaN(endDate.getTime()) ||
+      endDate <= startDate
+    ) {
+      setError('وقت النهاية يجب أن يكون بعد البداية.');
+      return;
+    }
+    if (!neighborhoodId) {
+      setError('اختر حياً.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await ensureCsrf();
+      const created = await InitiativeService.create({
+        title: title.trim(),
+        description: description.trim(),
+        category,
+        date: start.slice(0, 10),
+        time: start.slice(11, 16),
+        location: location.trim(),
+        timeZone: timeZone.trim(),
+        scheduledStartAt: startDate.toISOString(),
+        scheduledEndAt: endDate.toISOString(),
+        neighborhoodId,
+        ...(maxParticipants.trim()
+          ? { maxParticipants: Number(maxParticipants) }
+          : {}),
+        venuePublicationConsent: venueConsent,
+      });
+      onCreated(created);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !description.trim()) return;
-
-    const preset = categoryPresets.find((p) => p.id === category);
-
-    onCreateInitiative({
-      title: title.trim(),
-      description: description.trim(),
-      organizerName: userProfileName,
-      organizerAvatar: userProfileAvatar,
-      category,
-      categoryLabel: preset ? preset.label.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').trim() : 'مبادرة مجتمعية',
-      date,
-      time,
-      location,
-      maxParticipants,
-      status: 'upcoming',
-      image: selectedImage,
-      tags: ['تضامن أهلي', 'مبادرة حارة', category],
-    });
-
-    onClose();
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center rtl" onClick={onClose}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex flex-col overflow-hidden transition-colors bg-white dark:bg-[#152219] border border-[#bfcaba] dark:border-slate-800 text-[#181d17] dark:text-slate-100"
-      >
-        {/* Header */}
-        <header className="flex items-center justify-between pb-3 border-b border-[#bfcaba]/40 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-xl shadow-xs shrink-0">
-              🤝
-            </div>
-            <div>
-              <h3 className="font-extrabold text-base text-[#181d17] dark:text-slate-100">
-                تنظيم مبادرة تكافل جديدة
-              </h3>
-              <p className="text-[11px] text-[#707a6c] dark:text-slate-400">
-                دعوة جيرانك بالحي للمشاركة في عمل جماعي نافع
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="create-initiative-heading">
+      <button
+        type="button"
+        aria-label="إغلاق"
+        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div className="relative mx-auto max-h-[90vh] w-[min(94vw,40rem)] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 id="create-initiative-heading" className="text-xl font-bold text-stone-900">
+              مبادرة حي جديدة
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-stone-500">
+              تُنشأ كمسودة بانتظار مراجعة مستقلة. النشر لا يحدث تلقائياً.
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 rounded-full"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
+            aria-label="إغلاق"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <span className="material-symbols-outlined">close</span>
           </button>
-        </header>
+        </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Category Selector */}
-          <div>
-            <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1.5">
-              نوع المبادرة المجتمعية:
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {categoryPresets.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => handleCategorySelect(cat.id as any)}
-                  className={`p-2 rounded-xl text-xs font-bold border text-center transition-all ${
-                    category === cat.id
-                      ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs scale-[1.02]'
-                      : 'bg-[#f1f5eb] dark:bg-slate-800 text-[#40493d] dark:text-slate-300 border-[#bfcaba]/60 dark:border-slate-700 hover:bg-[#e0e4da]'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+        {error && (
+          <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            {error}
           </div>
+        )}
 
-          {/* Title */}
-          <div>
-            <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-              عنوان المبادرة:
-            </label>
+        <form className="space-y-3.5" onSubmit={submit}>
+          <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+            عنوان المبادرة
             <input
-              type="text"
-              required
-              placeholder="مثال: حملة تنظيف وزراعة أشجار بالشارع الرئيسي..."
+              className={inputClass}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium"
-            />
-          </div>
-
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-              تفاصيل المبادرة والهدف منها:
-            </label>
-            <textarea
+              onChange={(event) => setTitle(event.target.value)}
               required
-              rows={3}
-              placeholder="شرح الخطوات، الأدوات المطلوبة، وكيف يمكن للجيران المساهمة..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium resize-none"
             />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+            الوصف
+            <textarea
+              className={`${inputClass} min-h-24`}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              required
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              الفئة
+              <select
+                className={inputClass}
+                value={category}
+                onChange={(event) => setCategory(event.target.value as InitiativeCategory)}
+              >
+                {CATEGORIES.map((row) => (
+                  <option key={row.value} value={row.value}>{row.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              الحي
+              <select
+                className={inputClass}
+                value={neighborhoodId}
+                onChange={(event) => setNeighborhoodId(event.target.value)}
+                required
+              >
+                <option value="">اختر الحي</option>
+                {neighborhoods.map((row) => (
+                  <option key={row.id} value={row.id}>{row.name} — {row.city}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              البداية
+              <input
+                type="datetime-local"
+                className={inputClass}
+                value={start}
+                onChange={(event) => setStart(event.target.value)}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              النهاية
+              <input
+                type="datetime-local"
+                className={inputClass}
+                value={end}
+                onChange={(event) => setEnd(event.target.value)}
+                required
+              />
+            </label>
           </div>
-
-          {/* Date, Time, Location Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-                تاريخ المبادرة:
-              </label>
+          <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+            المكان التفصيلي (لن يظهر للعامة إلا بموافقتك)
+            <input
+              className={inputClass}
+              value={location}
+              onChange={(event) => setLocation(event.target.value)}
+              placeholder="مثال: مدخل الحديقة الشمالي"
+              required
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              المنطقة الزمنية
               <input
-                type="text"
+                className={inputClass}
+                value={timeZone}
+                onChange={(event) => setTimeZone(event.target.value)}
                 required
-                placeholder="الجمعة القادمة (10 أغسطس)"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-                وقت التجمع:
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="8:00 صباحاً - 11:00 صباحاً"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-                مكان التجمع بالحارة:
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="الحديقة الفرعية - حي الروضة"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#40493d] dark:text-slate-300 mb-1">
-                عدد المتطوعين المستهدف:
-              </label>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              الحد الأقصى للمشاركين (اختياري)
               <input
                 type="number"
-                min={2}
-                max={100}
+                min={1}
+                className={inputClass}
                 value={maxParticipants}
-                onChange={(e) => setMaxParticipants(Number(e.target.value))}
-                className="w-full p-2.5 border border-[#bfcaba] dark:border-slate-700 rounded-xl text-xs bg-white dark:bg-slate-900 text-[#181d17] dark:text-slate-100 outline-none focus:border-emerald-600 font-medium"
+                onChange={(event) => setMaxParticipants(event.target.value)}
               />
-            </div>
+            </label>
           </div>
-
-          {/* Buttons */}
-          <div className="pt-3 border-t border-[#bfcaba]/40 dark:border-slate-800 flex items-center justify-end gap-2">
+          <label className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4"
+              checked={venueConsent}
+              onChange={(event) => setVenueConsent(event.target.checked)}
+            />
+            <span>
+              أوافق على نشر اسم المكان للمشاركين المنضمين بعد الاعتماد. يمكن
+              سحبه لاحقاً، ويظل الموقع العام محجوباً افتراضياً.
+            </span>
+          </label>
+          <p className="text-[11px] text-stone-400">
+            أنت مسجل باسم {currentUser?.name ?? 'مستخدم'}؛ لا يمكن اختيار دور
+            أو حي غير موثّق من الواجهة.
+          </p>
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 bg-[#f1f5eb] dark:bg-slate-800 text-[#40493d] dark:text-slate-300 hover:bg-gray-200 dark:hover:bg-slate-700 font-bold text-xs rounded-xl transition-colors"
+              className="flex-1 rounded-2xl border border-stone-300 px-4 py-3 text-sm font-bold text-stone-700"
             >
               إلغاء
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[#0d631b] hover:bg-[#2e7d32] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5 active:scale-95"
+              disabled={busy}
+              className="flex-[1.4] rounded-2xl bg-emerald-800 px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
             >
-              <span className="material-symbols-outlined text-sm">campaign</span>
-              <span>نشر المبادرة بالحي 📣</span>
+              {busy ? 'جارٍ الإرسال…' : 'إرسال للمراجعة'}
             </button>
           </div>
         </form>
       </div>
     </div>
   );
-};
+}
+
+export type { Neighborhood };
