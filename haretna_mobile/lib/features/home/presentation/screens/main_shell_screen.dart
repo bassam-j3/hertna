@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
-import '../../../posts/presentation/widgets/create_post_bottom_sheet.dart';
+import '../../../posts/presentation/widgets/create_request_sheet.dart';
 
 /// Bottom navigation shell matching the Stitch "Haretna App" design:
 /// surface/90 blurred bar with rounded top corners, green active tabs and a
@@ -20,8 +20,8 @@ class MainShellScreen extends ConsumerWidget {
 
   void _onTap(BuildContext context, int index) {
     if (index == 2) {
-      // Add button
-      CreatePostBottomSheet.show(context);
+      // Add request button.
+      CreateRequestSheet.show(context);
       return;
     }
 

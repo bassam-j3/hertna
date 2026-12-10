@@ -1,92 +1,56 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/errors/failures.dart';
+import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/swaps_repository_impl.dart';
-import '../../domain/entities/swap.dart';
 import '../../domain/repositories/swaps_repository.dart';
 import 'swaps_state.dart';
 
 final swapsControllerProvider =
     StateNotifierProvider<SwapsController, SwapsState>((ref) {
+  ref.watch(sessionEpochProvider);
   final repository = ref.watch(swapsRepositoryProvider);
-  return SwapsController(repository: repository);
+  final controller = SwapsController(repository: repository);
+  controller.loadMySwaps();
+  return controller;
 });
 
 class SwapsController extends StateNotifier<SwapsState> {
   final SwapsRepository repository;
 
-  SwapsController({required this.repository}) : super(const SwapsState()) {
-    loadSwaps();
-  }
+  SwapsController({required this.repository}) : super(const SwapsState());
 
-  Future<void> loadSwaps() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<void> loadMySwaps() async {
+    final hasRows = state.asRequester.isNotEmpty || state.asHelper.isNotEmpty;
+    state = state.copyWith(
+      status: hasRows ? state.status : SwapsStatus.loading,
+      isRefreshing: hasRows,
+      clearError: true,
+    );
     try {
       final result = await repository.getMySwaps();
-      state = state.copyWith(
-        isLoading: false,
-        requests: result.requests,
-        offers: result.offers,
+      if (!mounted) return;
+      state = SwapsState(
+        status: SwapsStatus.loaded,
+        asRequester: result.asRequester,
+        asHelper: result.asHelper,
       );
-    } catch (e) {
+    } on Failure catch (failure) {
+      if (!mounted) return;
       state = state.copyWith(
-        isLoading: false,
-        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+        status: hasRows ? SwapsStatus.loaded : SwapsStatus.error,
+        isRefreshing: false,
+        errorMessage: failure.message,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(
+        status: hasRows ? SwapsStatus.loaded : SwapsStatus.error,
+        isRefreshing: false,
+        errorMessage: 'تعذر تحميل التبادلات. لم يتم افتراض أي نجاح.',
       );
     }
   }
 
-  Future<bool> updateStatus(String swapId, SwapStatus status) async {
-    state = state.copyWith(isUpdating: true, clearError: true);
-    try {
-      await repository.updateSwapStatus(id: swapId, status: status);
-
-      // Re-map the lists with the updated status
-      final updatedRequests = state.requests.map((s) {
-        if (s.id == swapId) {
-          return SwapItemEntity(
-            id: s.id,
-            title: s.title,
-            status: status,
-            startDate: s.startDate,
-            dueDate: s.dueDate,
-            postId: s.postId,
-            postImage: s.postImage,
-            otherParty: s.otherParty,
-            isLender: s.isLender,
-          );
-        }
-        return s;
-      }).toList();
-
-      final updatedOffers = state.offers.map((s) {
-        if (s.id == swapId) {
-          return SwapItemEntity(
-            id: s.id,
-            title: s.title,
-            status: status,
-            startDate: s.startDate,
-            dueDate: s.dueDate,
-            postId: s.postId,
-            postImage: s.postImage,
-            otherParty: s.otherParty,
-            isLender: s.isLender,
-          );
-        }
-        return s;
-      }).toList();
-
-      state = state.copyWith(
-        isUpdating: false,
-        requests: updatedRequests,
-        offers: updatedOffers,
-      );
-      return true;
-    } catch (e) {
-      state = state.copyWith(
-        isUpdating: false,
-        errorMessage: e.toString().replaceFirst('Exception: ', ''),
-      );
-      return false;
-    }
-  }
+  Future<void> refresh() => loadMySwaps();
 }

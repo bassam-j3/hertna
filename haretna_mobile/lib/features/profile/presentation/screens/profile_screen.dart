@@ -1,436 +1,635 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/app_colors.dart';
-import '../../../../shared/widgets/app_button.dart';
+import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
-import '../../../auth/presentation/widgets/auth_text_field.dart';
-import '../../../auth/presentation/widgets/city_neighborhood_picker.dart';
-import '../controllers/profile_controller.dart';
-import '../controllers/profile_state.dart';
+import '../../../auth/presentation/controllers/auth_state.dart';
+import '../../../auth/domain/entities/user.dart';
 
-/// Profile screen matching the Stitch "Haretna App" profile design:
-/// white header card with bordered avatar, trusted-neighbor badge and
-/// impact metric tiles, followed by info tiles and actions.
-class ProfileScreen extends ConsumerStatefulWidget {
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
-  @override
-  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
-}
+  Future<void> _editProfile(
+    BuildContext context,
+    WidgetRef ref,
+    AuthState auth,
+  ) async {
+    final user = auth.user;
+    if (user == null) return;
+    final nameController = TextEditingController(text: user.name);
+    final bioController = TextEditingController(text: user.bio ?? '');
+    final formKey = GlobalKey<FormState>();
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  void _showImagePickerSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surfaceLowest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'اختيار صورة للملف الشخصي',
-                  style: GoogleFonts.cairo(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  leading: const Icon(Icons.photo_library_rounded, color: AppColors.primary),
-                  title: const Text('المعرض (الصور)'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ref.read(profileControllerProvider.notifier).pickAndUploadAvatar(ImageSource.gallery);
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.camera_alt_rounded, color: AppColors.primary),
-                  title: const Text('الكاميرا'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ref.read(profileControllerProvider.notifier).pickAndUploadAvatar(ImageSource.camera);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _showEditProfileSheet(BuildContext context, dynamic currentProfile) {
-    final nameController = TextEditingController(text: currentProfile?.name ?? '');
-    final phoneController = TextEditingController(text: currentProfile?.phone ?? '');
-    String selectedCity = currentProfile?.city ?? 'دمشق';
-    String selectedNeighborhood = currentProfile?.neighborhood ?? 'حي الميدان';
-
-    showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: AppColors.surfaceLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: SingleChildScrollView(
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'تعديل البيانات الشخصية',
-                  style: GoogleFonts.cairo(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                const Text(
+                  'تعديل الملف الشخصي',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'لا يمكن تغيير رقم الهاتف من هنا. تغيير الهاتف يحتاج مساراً مشرفاً عبر لجنة الحي.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: AppColors.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 16),
-                AuthTextField(
+                TextFormField(
+                  key: const Key('profile_name'),
                   controller: nameController,
-                  label: 'الاسم الكامل',
-                  hint: 'اسمك كما يظهر للجيران',
-                  prefixIcon: Icons.person_outline,
-                ),
-                const SizedBox(height: 14),
-                AuthTextField(
-                  controller: phoneController,
-                  label: 'رقم الهاتف',
-                  hint: 'رقم هاتفك للتواصل',
-                  prefixIcon: Icons.phone_outlined,
-                  keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: 16),
-                CityNeighborhoodPicker(
-                  initialCity: selectedCity,
-                  initialNeighborhood: selectedNeighborhood,
-                  onChanged: (city, neighborhood) {
-                    selectedCity = city;
-                    selectedNeighborhood = neighborhood;
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                  validator: (value) {
+                    final clean = value?.trim() ?? '';
+                    if (clean.isEmpty) return 'أدخل اسماً صالحاً.';
+                    return null;
                   },
                 ),
-                const SizedBox(height: 24),
-                AppButton(
-                  text: 'حفظ التعديلات',
-                  icon: Icons.check_circle_outline_rounded,
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const Key('profile_bio'),
+                  controller: bioController,
+                  maxLength: 300,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'نبذة (اختياري)',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
                   onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    Navigator.pop(ctx);
-                    final success = await ref.read(profileControllerProvider.notifier).updateProfile(
-                      name: nameController.text.trim(),
-                      phone: phoneController.text.trim(),
-                      city: selectedCity,
-                      neighborhood: selectedNeighborhood,
-                    );
-                    if (success) {
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('تم تحديث البيانات بنجاح!'),
-                          backgroundColor: AppColors.success,
+                    if (!(formKey.currentState?.validate() ?? false)) return;
+                    Navigator.of(sheetContext).pop();
+                    final ok = await ref
+                        .read(authControllerProvider.notifier)
+                        .updateProfile(
+                          name: nameController.text.trim(),
+                          bio: bioController.text.trim(),
+                        );
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'تم تحديث الملف بعد تأكيد الخادم.'
+                              : 'تعذر تحديث الملف. لم يتم افتراض نجاح العملية.',
                         ),
-                      );
-                    }
+                      ),
+                    );
                   },
+                  child: const Text('حفظ'),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+
+    nameController.dispose();
+    bioController.dispose();
+  }
+
+  Future<void> _pickAvatar(
+    BuildContext sheetContext,
+    WidgetRef ref,
+    ImageSource source,
+  ) async {
+    Navigator.of(sheetContext).pop();
+    await ref.read(authControllerProvider.notifier).pickAndUploadAvatar(source);
+  }
+
+  void _showAvatarSheet(BuildContext context, WidgetRef ref) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surfaceLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'صورة الملف الشخصي',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library_rounded,
+                  color: AppColors.primary,
+                ),
+                title: const Text('المعرض'),
+                onTap: () => _pickAvatar(
+                  sheetContext,
+                  ref,
+                  ImageSource.gallery,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: AppColors.primary,
+                ),
+                title: const Text('الكاميرا'),
+                onTap: () => _pickAvatar(
+                  sheetContext,
+                  ref,
+                  ImageSource.camera,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final profileState = ref.watch(profileControllerProvider);
-    final profile = profileState.profile;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authControllerProvider);
+    final user = auth.user;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'حسابي',
-          style: GoogleFonts.cairo(
-            fontWeight: FontWeight.bold,
-            color: AppColors.primary,
-          ),
-        ),
+        title: const Text('حسابي'),
         actions: [
+          if (!auth.isOffline && user != null)
+            IconButton(
+              tooltip: 'تعديل الملف',
+              onPressed: () => _editProfile(context, ref, auth),
+              icon: const Icon(Icons.edit_outlined),
+            ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
             tooltip: 'تحديث',
-            onPressed: () =>
-                ref.read(profileControllerProvider.notifier).loadProfile(),
+            onPressed: auth.isOffline
+                ? null
+                : () => ref.read(authControllerProvider.notifier).refreshUser(),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
-      body: profileState.isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+      body: user == null
+          ? const Center(child: Text('لا توجد جلسة نشطة.'))
+          : RefreshIndicator(
+              color: AppColors.primary,
+              onRefresh: () =>
+                  ref.read(authControllerProvider.notifier).refreshUser(),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                 children: [
-                  // ── Header card ─────────────────────────────────────
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceLowest,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppColors.border.withValues(alpha: 0.2),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 6,
-                        ),
-                      ],
+                  if (auth.isOffline)
+                    const _Banner(
+                      color: AppColors.urgentHeroBg,
+                      icon: Icons.wifi_off_rounded,
+                      text:
+                          'وضع غير متصل: هذه نسخة محفوظة من ملفك. لا يمكن تعديل الملف أو الصورة أو فتح الجلسات.',
                     ),
-                    child: Column(
-                      children: [
-                        // Avatar
-                        Center(
-                          child: Stack(
-                            children: [
-                              Container(
-                                width: 96,
-                                height: 96,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.primary.withValues(alpha: 0.1),
-                                  border: Border.all(
-                                    color: AppColors.surface,
-                                    width: 4,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.12),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                  image: (profile?.avatarUrl != null &&
-                                          profile!.avatarUrl!.isNotEmpty)
-                                      ? DecorationImage(
-                                          image: NetworkImage(profile.avatarUrl!),
-                                          fit: BoxFit.cover,
-                                        )
-                                      : null,
-                                ),
-                                child: (profile?.avatarUrl == null ||
-                                        profile!.avatarUrl!.isEmpty)
-                                    ? Text(
-                                        (profile?.name.isNotEmpty ?? false)
-                                            ? profile!.name.substring(0, 1)
-                                            : 'ح',
-                                        style: GoogleFonts.cairo(
-                                          fontSize: 38,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.primary,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                              if (profileState.status ==
-                                  ProfileStatus.uploadingAvatar)
-                                const Positioned.fill(
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                ),
-                              Positioned(
-                                bottom: 0,
-                                right: 0,
-                                child: GestureDetector(
-                                  onTap: () => _showImagePickerSheet(context),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: const BoxDecoration(
-                                      color: AppColors.primary,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black26,
-                                          blurRadius: 4,
-                                          offset: Offset(0, 2),
-                                        ),
-                                      ],
-                                    ),
-                                    child: const Icon(
-                                      Icons.camera_alt_rounded,
-                                      size: 18,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          profile?.name ?? 'أحد الجيران',
-                          style: GoogleFonts.cairo(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.verified_rounded,
-                              size: 16,
-                              color: AppColors.primary,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              profile?.trustBadge ?? 'جار موثوق',
-                              style: GoogleFonts.cairo(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        // Impact metric tiles
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildStatTile(
-                                'نقاط الثقة',
-                                '${profile?.trustPoints ?? 0}',
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _buildStatTile(
-                                'المنشورات',
-                                '${profile?.postsCount ?? 0}',
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _buildStatTile(
-                                'التقييمات',
-                                '${profile?.receivedRatingsCount ?? 0}',
-                                color: AppColors.secondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                  if (auth.errorMessage != null)
+                    _Banner(
+                      color: AppColors.errorContainer,
+                      icon: Icons.error_outline,
+                      text: auth.errorMessage!,
                     ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // ── Info tiles ──────────────────────────────────────
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceLowest,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppColors.border.withValues(alpha: 0.3),
-                      ),
+                  if (auth.noticeMessage != null)
+                    _Banner(
+                      color: AppColors.primarySurface,
+                      icon: Icons.info_outline,
+                      text: auth.noticeMessage!,
                     ),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.phone_outlined, color: AppColors.primary),
-                          title: const Text('رقم الهاتف'),
-                          subtitle: Text(profile?.phone ?? '-'),
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(Icons.location_on_outlined, color: AppColors.primary),
-                          title: const Text('الحي والمدينة'),
-                          subtitle: Text(
-                              '${profile?.neighborhood ?? "-"}، ${profile?.city ?? "-"}'),
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(Icons.badge_outlined, color: AppColors.primary),
-                          title: const Text('نوع العضوية'),
-                          subtitle: Text(profile?.role ?? 'مقيم في الحي'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // ── Actions ─────────────────────────────────────────
-                  AppButton(
-                    text: 'تعديل البيانات الشخصية',
-                    icon: Icons.edit_note_rounded,
-                    isOutlined: true,
-                    onPressed: () => _showEditProfileSheet(context, profile),
+                  _HeaderCard(
+                    auth: auth,
+                    onAvatarTap:
+                        auth.isOffline ? null : () => _showAvatarSheet(context, ref),
                   ),
                   const SizedBox(height: 12),
-                  AppButton(
-                    text: 'تسجيل الخروج',
-                    icon: Icons.logout_rounded,
-                    onPressed: () =>
-                        ref.read(authControllerProvider.notifier).logout(),
+                  _ReputationCard(auth: auth),
+                  const SizedBox(height: 12),
+                  _InfoCard(user: user),
+                  const SizedBox(height: 12),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(
+                            Icons.devices_rounded,
+                            color: AppColors.primary,
+                          ),
+                          title: const Text('الجلسات والأجهزة'),
+                          subtitle: const Text(
+                            'راجع الجلسات النشطة وألغِ الأخرى.',
+                          ),
+                          trailing: const Icon(Icons.chevron_left_rounded),
+                          onTap: auth.isOffline
+                              ? null
+                              : () => context.push('/sessions'),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.lock_reset_rounded,
+                            color: AppColors.primary,
+                          ),
+                          title: const Text('استعادة الحساب أو تغيير الهاتف'),
+                          subtitle: const Text(
+                            'يُصدر الرمز عبر لجنة الحي فقط. لا يوجد إرسال SMS في هذا الإصدار.',
+                          ),
+                          trailing: const Icon(Icons.chevron_left_rounded),
+                          onTap: auth.isOffline
+                              ? null
+                              : () => context.push('/recover'),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: auth.isSubmitting
+                        ? null
+                        : () => ref
+                            .read(authControllerProvider.notifier)
+                            .logout(),
+                    icon: const Icon(Icons.logout_rounded),
+                    label: const Text('تسجيل الخروج'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'تسجيل الخروج يمسح رموز الجلسة والملف المحفوظ وخريطة التبادلات من هذا الجهاز.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                 ],
               ),
             ),
     );
   }
+}
 
-  Widget _buildStatTile(String label, String value, {required Color color}) {
+class _HeaderCard extends StatelessWidget {
+  final AuthState auth;
+  final VoidCallback? onAvatarTap;
+
+  const _HeaderCard({required this.auth, this.onAvatarTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = auth.user!;
+    final avatar = resolveMediaUrl(user.avatar);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Stack(
+              children: [
+                CircleAvatar(
+                  radius: 44,
+                  backgroundColor: AppColors.primarySurface,
+                  backgroundImage: avatar == null ? null : NetworkImage(avatar),
+                  child: avatar == null
+                      ? Text(
+                          user.name.trim().isEmpty
+                              ? 'ح'
+                              : user.name.trim().substring(0, 1),
+                          style: const TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        )
+                      : null,
+                ),
+                if (onAvatarTap != null)
+                  PositionedDirectional(
+                    bottom: 0,
+                    end: 0,
+                    child: GestureDetector(
+                      onTap: onAvatarTap,
+                      child: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: const BoxDecoration(
+                          color: AppColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              user.name,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              children: [
+                if (user.phoneVerified)
+                  const _Badge(
+                    icon: Icons.phone_android_rounded,
+                    label: 'هاتف موثّق',
+                    color: AppColors.primary,
+                  ),
+                if (user.admission == 'ADMITTED')
+                  const _Badge(
+                    icon: Icons.verified_user_outlined,
+                    label: 'عضوية معتمدة',
+                    color: AppColors.success,
+                  ),
+                _Badge(
+                  icon: Icons.badge_outlined,
+                  label: user.userType == 'user'
+                      ? 'مستخدم عادي'
+                      : user.userType,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              user.neighborhood?.trim().isNotEmpty == true
+                  ? '${user.neighborhood}${user.city?.trim().isNotEmpty == true ? '، ${user.city}' : ''}'
+                  : 'الحي غير محدد',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _Badge({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReputationCard extends StatelessWidget {
+  final AuthState auth;
+
+  const _ReputationCard({required this.auth});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = auth.user!;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'السمعة الموثّقة',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'تأتي التقييمات من تبادلات مكتملة بتحقق ثنائي فقط.',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _Metric(
+                    value: user.ratingAverage == null
+                        ? '—'
+                        : user.ratingAverage!.toStringAsFixed(1),
+                    label: 'متوسط التقييم',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _Metric(
+                    value: '${user.ratingCount}',
+                    label: 'تقييمات موثّقة',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _Metric(
+                    value: '${user.completedHelpCount}',
+                    label: 'مساعدة مكتملة',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  final String value;
+  final String label;
+
+  const _Metric({required this.value, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
         color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withValues(alpha: 0.3)),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         children: [
           Text(
             value,
-            style: GoogleFonts.cairo(
-              fontSize: 20,
+            style: const TextStyle(
+              fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: color,
+              color: AppColors.primaryDeep,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: GoogleFonts.cairo(
-              fontSize: 11,
+            style: const TextStyle(
+              fontSize: 10.5,
               color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  final User user;
+
+  const _InfoCard({required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.place_outlined, color: AppColors.primary),
+            title: const Text('الحي'),
+            subtitle: Text(
+              user.neighborhood?.trim().isNotEmpty == true
+                  ? user.neighborhood!
+                  : 'غير محدد',
+            ),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(
+              Icons.location_city_outlined,
+              color: AppColors.primary,
+            ),
+            title: const Text('المدينة'),
+            subtitle: Text(
+              user.city?.trim().isNotEmpty == true ? user.city! : 'غير محددة',
+            ),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(
+              Icons.calendar_today_outlined,
+              color: AppColors.primary,
+            ),
+            title: const Text('تاريخ الانضمام'),
+            subtitle: Text(formatDate(user.joinedDate)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String text;
+
+  const _Banner({
+    required this.color,
+    required this.icon,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: AppColors.textSecondary),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 12, height: 1.45),
             ),
           ),
         ],

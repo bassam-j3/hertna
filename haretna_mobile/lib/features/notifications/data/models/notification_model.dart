@@ -7,35 +7,23 @@ class NotificationModel extends NotificationItem {
     required super.message,
     required super.type,
     required super.isRead,
-    required super.createdAt,
+    super.createdAt,
+    super.deepLink,
   });
 
-  factory NotificationModel.fromJson(Map<String, dynamic> json) {
-    DateTime parsedDate;
-    if (json['createdAt'] != null) {
-      parsedDate = DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now();
-    } else {
-      parsedDate = DateTime.now();
-    }
-
+  static NotificationModel? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    final createdAtRaw = raw['createdAt'];
     return NotificationModel(
-      id: json['id'] as String? ?? '',
-      title: json['title'] as String? ?? 'إشعار جديد',
-      message: json['message'] as String? ?? '',
-      type: json['type'] as String? ?? 'SYSTEM',
-      isRead: json['read'] as bool? ?? false,
-      createdAt: parsedDate,
+      id: id,
+      title: raw['title'] as String? ?? '',
+      message: raw['message'] as String? ?? '',
+      type: raw['type'] as String? ?? 'SYSTEM',
+      isRead: raw['read'] == true,
+      createdAt: createdAtRaw is String ? DateTime.tryParse(createdAtRaw) : null,
+      deepLink: raw['deepLink'] as String?,
     );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'title': title,
-      'message': message,
-      'type': type,
-      'read': isRead,
-      'createdAt': createdAt.toIso8601String(),
-    };
   }
 }

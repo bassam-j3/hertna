@@ -2,115 +2,54 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
-import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/api_client.dart';
 import '../models/notification_model.dart';
 
 final notificationsRemoteDataSourceProvider =
     Provider<NotificationsRemoteDataSource>((ref) {
-  final dio = ref.watch(apiClientProvider);
-  return NotificationsRemoteDataSourceImpl(dio);
+  return NotificationsRemoteDataSource(ref.watch(apiClientProvider));
 });
 
-abstract class NotificationsRemoteDataSource {
-  Future<List<NotificationModel>> getNotifications();
-  Future<void> markAsRead(String id);
-  Future<void> markAllAsRead();
-  Future<void> deleteNotification(String id);
-  Future<void> clearAllNotifications();
-}
-
-class NotificationsRemoteDataSourceImpl
-    implements NotificationsRemoteDataSource {
+/// Real recipient notification calls. Notification creation is never exposed:
+/// the server refuses caller-authored notifications.
+class NotificationsRemoteDataSource {
   final Dio _dio;
 
-  NotificationsRemoteDataSourceImpl(this._dio);
+  NotificationsRemoteDataSource(this._dio);
 
-  @override
   Future<List<NotificationModel>> getNotifications() async {
-    try {
-      final response = await _dio.get(ApiEndpoints.notifications);
-      final rawList = response.data as List? ?? [];
-      return rawList
-          .map((item) =>
-              NotificationModel.fromJson(item as Map<String, dynamic>))
-          .toList();
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر جلب الإشعارات: $e');
-    }
+    final response = await _dio.get<List<dynamic>>(ApiEndpoints.notifications);
+    final rows = response.data ?? const [];
+    return rows
+        .map(NotificationModel.fromJson)
+        .whereType<NotificationModel>()
+        .toList(growable: false);
   }
 
-  @override
-  Future<void> markAsRead(String id) async {
-    try {
-      await _dio.patch(ApiEndpoints.readNotification(id));
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر تحديد الإشعار كمقروء: $e');
-    }
+  Future<NotificationModel?> markAsRead(String id) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.readNotification(id),
+    );
+    return NotificationModel.fromJson(response.data);
   }
 
-  @override
   Future<void> markAllAsRead() async {
-    try {
-      await _dio.patch(ApiEndpoints.readAllNotifications);
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر تحديد جميع الإشعارات كمقروءة: $e');
-    }
+    await _dio.patch<Map<String, dynamic>>(ApiEndpoints.readAllNotifications);
   }
 
-  @override
-  Future<void> deleteNotification(String id) async {
-    try {
-      await _dio.delete(ApiEndpoints.deleteNotification(id));
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر حذف الإشعار: $e');
-    }
+  Future<int> deleteNotification(String id) async {
+    final response = await _dio.delete<Map<String, dynamic>>(
+      ApiEndpoints.deleteNotification(id),
+    );
+    final count = response.data?['count'];
+    return count is num ? count.toInt() : 0;
   }
 
-  @override
-  Future<void> clearAllNotifications() async {
-    try {
-      await _dio.delete(ApiEndpoints.clearAllNotifications);
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر مسح الإشعارات: $e');
-    }
-  }
-
-  Never _handleDioError(DioException e) {
-    if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.receiveTimeout ||
-        e.type == DioExceptionType.connectionError) {
-      throw const NetworkException();
-    }
-
-    final statusCode = e.response?.statusCode;
-    final responseData = e.response?.data;
-
-    String errorMessage = 'حدث خطأ في الاتصال بالخادم ($statusCode)';
-
-    if (responseData is Map<String, dynamic>) {
-      final message = responseData['message'];
-      if (message is String) {
-        errorMessage = message;
-      } else if (message is List && message.isNotEmpty) {
-        errorMessage = message.join(', ');
-      }
-    }
-
-    if (statusCode == 401) {
-      throw UnauthorizedException(message: errorMessage);
-    }
-
-    throw ServerException(message: errorMessage, statusCode: statusCode);
+  Future<int> clearAllNotifications() async {
+    final response = await _dio.delete<Map<String, dynamic>>(
+      ApiEndpoints.clearAllNotifications,
+    );
+    final count = response.data?['count'];
+    return count is num ? count.toInt() : 0;
   }
 }

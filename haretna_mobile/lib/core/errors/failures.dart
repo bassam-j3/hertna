@@ -18,3 +18,7 @@ class NetworkFailure extends Failure {
 class AuthFailure extends Failure {
   const AuthFailure([super.message = 'بيانات الدخول غير صحيحة.']);
 }
+
+class ConflictFailure extends Failure {
+  const ConflictFailure([super.message = 'تغيّرت البيانات على الخادم.']);
+}

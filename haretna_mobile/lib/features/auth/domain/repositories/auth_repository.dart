@@ -1,21 +1,53 @@
+import '../entities/auth_session.dart';
 import '../entities/user.dart';
 
 abstract class AuthRepository {
-  Future<User> login({
+  Future<AuthSession> login({
     required String phone,
     required String password,
   });
 
-  Future<User> register({
-    required String name,
-    required String phone,
+  Future<AuthSession> activate({
+    required String setupToken,
     required String password,
-    required String city,
-    required String neighborhood,
-    String? userType,
+    String? name,
+    String? phone,
   });
 
-  Future<User?> getCurrentUser();
+  Future<void> requestRecovery({
+    required String phone,
+    required String mode,
+    String? newPhone,
+  });
+
+  Future<void> completeSetup({
+    required String setupToken,
+    required String password,
+  });
+
+  Future<void> completePhoneChange({
+    required String setupToken,
+    required String password,
+  });
+
+  Future<User> getCurrentUser();
+
+  Future<User?> readCachedUser();
+
+  Future<List<SessionInfo>> getSessions();
 
   Future<void> logout();
+
+  Future<int> logoutAll();
+
+  Future<void> clearLocalSession();
+
+  Future<User> updateProfile({
+    String? name,
+    String? city,
+    String? neighborhood,
+    String? bio,
+  });
+
+  Future<User> uploadAvatar(String filePath);
 }

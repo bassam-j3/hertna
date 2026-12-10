@@ -1,89 +1,611 @@
-class SwapParty {
-  final String id;
-  final String name;
-  final String? avatar;
-  final String? phone;
-
-  const SwapParty({
-    required this.id,
-    required this.name,
-    this.avatar,
-    this.phone,
-  });
-}
+import 'dart:convert';
 
 enum SwapStatus {
-  pending('PENDING'),
-  accepted('ACCEPTED'),
-  active('ACTIVE'),
-  completed('COMPLETED'),
-  cancelled('CANCELLED');
+  pending('PENDING', 'بانتظار قرار صاحب الطلب'),
+  accepted('ACCEPTED', 'مقبول — بانتظار التسليم'),
+  active('ACTIVE', 'قيد التنفيذ'),
+  completed('COMPLETED', 'مكتمل بتحقق ثنائي'),
+  cancelled('CANCELLED', 'ملغي');
 
-  final String value;
-  const SwapStatus(this.value);
+  final String code;
+  final String label;
 
-  static SwapStatus fromString(String? value) {
-    switch (value?.toUpperCase()) {
-      case 'PENDING':
-        return SwapStatus.pending;
-      case 'ACCEPTED':
-        return SwapStatus.accepted;
-      case 'ACTIVE':
-        return SwapStatus.active;
-      case 'COMPLETED':
-        return SwapStatus.completed;
-      case 'CANCELLED':
-        return SwapStatus.cancelled;
-      default:
-        return SwapStatus.pending;
+  const SwapStatus(this.code, this.label);
+
+  static SwapStatus? fromWire(String? value) {
+    for (final status in SwapStatus.values) {
+      if (status.code == value) return status;
     }
+    return null;
   }
 
-  @override
-  String toString() => value;
+  bool get isTerminal =>
+      this == SwapStatus.completed || this == SwapStatus.cancelled;
+
+  bool get isLive =>
+      this == SwapStatus.accepted || this == SwapStatus.active;
 }
 
-class SwapItemEntity {
-  final String id;
-  final String title;
-  final SwapStatus status;
-  final DateTime? startDate;
-  final DateTime? dueDate;
-  final String? postId;
-  final String? postImage;
-  final SwapParty? otherParty;
-  final bool isLender; // true if I am providing the aid/tool, false if I am requesting
+enum SwapRole {
+  requester('requester', 'صاحب الطلب'),
+  helper('helper', 'المساعد');
 
-  const SwapItemEntity({
+  final String wire;
+  final String label;
+
+  const SwapRole(this.wire, this.label);
+
+  static SwapRole? fromWire(String? value) {
+    for (final role in SwapRole.values) {
+      if (role.wire == value) return role;
+    }
+    return null;
+  }
+}
+
+enum AssistanceKind {
+  loan('LOAN', 'إعارة مع إرجاع'),
+  donation('DONATION', 'تبرع'),
+  service('SERVICE', 'خدمة');
+
+  final String code;
+  final String label;
+
+  const AssistanceKind(this.code, this.label);
+
+  static AssistanceKind? fromWire(String? value) {
+    for (final kind in AssistanceKind.values) {
+      if (kind.code == value) return kind;
+    }
+    return null;
+  }
+}
+
+enum DisclosureScope {
+  identity('IDENTITY', 'الاسم والصورة'),
+  phone('PHONE', 'رقم الهاتف'),
+  meetingPoint('MEETING_POINT', 'نقطة اللقاء');
+
+  final String code;
+  final String label;
+
+  const DisclosureScope(this.code, this.label);
+
+  static DisclosureScope? fromWire(String? value) {
+    for (final scope in DisclosureScope.values) {
+      if (scope.code == value) return scope;
+    }
+    return null;
+  }
+}
+
+enum SwapAction {
+  accept('accept'),
+  decline('decline'),
+  proposeTerms('proposeTerms'),
+  withdraw('withdraw'),
+  acknowledgeTerms('acknowledgeTerms'),
+  handover('handover'),
+  fulfillment('fulfillment'),
+  cancel('cancel'),
+  reopen('reopen'),
+  disclose('disclose'),
+  grantConsent('grantConsent'),
+  revokeConsent('revokeConsent'),
+  readCounterpartDisclosures('readCounterpartDisclosures');
+
+  final String wire;
+
+  const SwapAction(this.wire);
+
+  static SwapAction? fromWire(String value) {
+    for (final action in SwapAction.values) {
+      if (action.wire == value) return action;
+    }
+    return null;
+  }
+}
+
+class SwapTerms {
+  final int version;
+  final AssistanceKind? assistanceKind;
+  final bool returnRequired;
+  final DateTime? plannedStartAt;
+  final DateTime? dueAt;
+  final String conditions;
+  final String? proposerAlias;
+  final DateTime? createdAt;
+  final List<String> acknowledgedBy;
+
+  const SwapTerms({
+    required this.version,
+    required this.assistanceKind,
+    required this.returnRequired,
+    this.plannedStartAt,
+    this.dueAt,
+    required this.conditions,
+    this.proposerAlias,
+    this.createdAt,
+    this.acknowledgedBy = const [],
+  });
+
+  bool get isLoan => assistanceKind == AssistanceKind.loan;
+
+  static SwapTerms? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final version = raw['version'];
+    if (version is! num) return null;
+    final ack = raw['acknowledgedBy'];
+    return SwapTerms(
+      version: version.toInt(),
+      assistanceKind: AssistanceKind.fromWire(raw['assistanceKind'] as String?),
+      returnRequired: raw['returnRequired'] == true,
+      plannedStartAt: _parseDate(raw['plannedStartAt']),
+      dueAt: _parseDate(raw['dueAt']),
+      conditions: raw['conditions'] as String? ?? '',
+      proposerAlias: raw['proposerAlias'] as String?,
+      createdAt: _parseDate(raw['createdAt']),
+      acknowledgedBy: ack is List
+          ? ack.whereType<String>().toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+class SwapConfirmationState {
+  final List<String> handover;
+  final List<String> fulfillment;
+
+  const SwapConfirmationState({
+    this.handover = const [],
+    this.fulfillment = const [],
+  });
+
+  bool handoverBy(String alias) => handover.contains(alias);
+
+  bool fulfillmentBy(String alias) => fulfillment.contains(alias);
+
+  static SwapConfirmationState fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return const SwapConfirmationState();
+    List<String> aliases(Object? value) => value is List
+        ? value.whereType<String>().toList(growable: false)
+        : const [];
+    return SwapConfirmationState(
+      handover: aliases(raw['handover']),
+      fulfillment: aliases(raw['fulfillment']),
+    );
+  }
+}
+
+class SwapSnapshot {
+  final String id;
+  final String? title;
+  final SwapStatus status;
+  final int version;
+  final SwapRole myRole;
+  final SwapTerms? terms;
+  final SwapTerms? proposedTerms;
+  final SwapConfirmationState confirmationState;
+  final bool caseHold;
+  final Set<SwapAction> allowedActions;
+  final List<SwapTerms> termsHistory;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const SwapSnapshot({
     required this.id,
     required this.title,
     required this.status,
-    this.startDate,
-    this.dueDate,
-    this.postId,
-    this.postImage,
-    this.otherParty,
-    required this.isLender,
+    required this.version,
+    required this.myRole,
+    required this.terms,
+    required this.proposedTerms,
+    required this.confirmationState,
+    required this.caseHold,
+    required this.allowedActions,
+    required this.termsHistory,
+    this.createdAt,
+    this.updatedAt,
   });
 
-  bool get isPending => status == SwapStatus.pending;
-  bool get isAccepted => status == SwapStatus.accepted;
-  bool get isInUse => status == SwapStatus.active;
-  bool get isCompleted => status == SwapStatus.completed;
-  bool get isCancelled => status == SwapStatus.cancelled;
+  String get displayTitle =>
+      (title == null || title!.trim().isEmpty) ? 'تبادل مجتمعي' : title!.trim();
 
-  String get statusArabic {
-    switch (status) {
-      case SwapStatus.pending:
-        return 'بانتظار التأكيد';
-      case SwapStatus.accepted:
-        return 'تمت الموافقة';
-      case SwapStatus.active:
-        return 'قيد التبادل / الاستخدام';
-      case SwapStatus.completed:
-        return 'مكتمل بنجاح';
-      case SwapStatus.cancelled:
-        return 'ملغي';
-    }
+  String? get counterpartAlias =>
+      myRole == SwapRole.requester ? 'helper' : 'requester';
+
+  SwapRole? get counterpartRole =>
+      myRole == SwapRole.requester ? SwapRole.helper : SwapRole.requester;
+
+  bool get hasPendingProposal {
+    final proposal = proposedTerms;
+    if (proposal == null) return false;
+    final accepted = terms;
+    return accepted == null || proposal.version > accepted.version;
   }
+
+  bool can(SwapAction action) => allowedActions.contains(action);
+
+  bool get hasAnyDisclosureAction =>
+      can(SwapAction.disclose) ||
+      can(SwapAction.grantConsent) ||
+      can(SwapAction.revokeConsent) ||
+      can(SwapAction.readCounterpartDisclosures);
+
+  static SwapSnapshot? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    final status = SwapStatus.fromWire(raw['status'] as String?);
+    final role = SwapRole.fromWire(raw['myRole'] as String?);
+    final version = raw['version'];
+    if (status == null || role == null || version is! num) return null;
+
+    final rawActions = raw['allowedActions'];
+    final actions = <SwapAction>{};
+    if (rawActions is List) {
+      for (final value in rawActions.whereType<String>()) {
+        final action = SwapAction.fromWire(value);
+        if (action != null) actions.add(action);
+      }
+    }
+
+    final rawHistory = raw['termsHistory'];
+    return SwapSnapshot(
+      id: id,
+      title: raw['title'] as String?,
+      status: status,
+      version: version.toInt(),
+      myRole: role,
+      terms: SwapTerms.fromJson(raw['terms']),
+      proposedTerms: SwapTerms.fromJson(raw['proposedTerms']),
+      confirmationState:
+          SwapConfirmationState.fromJson(raw['confirmationState']),
+      caseHold: raw['caseHold'] == true,
+      allowedActions: actions,
+      termsHistory: rawHistory is List
+          ? rawHistory
+              .map(SwapTerms.fromJson)
+              .whereType<SwapTerms>()
+              .toList(growable: false)
+          : const [],
+      createdAt: _parseDate(raw['createdAt']),
+      updatedAt: _parseDate(raw['updatedAt']),
+    );
+  }
+}
+
+class MySwaps {
+  final List<SwapSnapshot> asRequester;
+  final List<SwapSnapshot> asHelper;
+
+  const MySwaps({required this.asRequester, required this.asHelper});
+
+  int get total => asRequester.length + asHelper.length;
+}
+
+class DisclosureIdentity {
+  final String? name;
+  final String? avatar;
+
+  const DisclosureIdentity({this.name, this.avatar});
+}
+
+/// Transient, screen-scoped counterpart disclosure data. It is never written to
+/// storage and is discarded when the exchange screen closes.
+class CounterpartDisclosures {
+  final DisclosureIdentity? identity;
+  final String? phone;
+  final String? meetingPoint;
+
+  const CounterpartDisclosures({
+    this.identity,
+    this.phone,
+    this.meetingPoint,
+  });
+
+  bool get hasAny =>
+      identity != null || phone != null || meetingPoint != null;
+
+  static CounterpartDisclosures fromJson(Map<String, dynamic> raw) {
+    DisclosureIdentity? identity;
+    final identityRaw = raw['IDENTITY'];
+    if (identityRaw is Map<String, dynamic>) {
+      final name = identityRaw['name'];
+      final avatar = identityRaw['avatar'];
+      identity = DisclosureIdentity(
+        name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+        avatar: avatar is String && avatar.trim().isNotEmpty
+            ? avatar.trim()
+            : null,
+      );
+    }
+    final phoneRaw = raw['PHONE'];
+    String? phone;
+    if (phoneRaw is Map<String, dynamic>) {
+      final value = phoneRaw['phone'];
+      if (value is String && value.trim().isNotEmpty) phone = value.trim();
+    }
+    final meetingRaw = raw['MEETING_POINT'];
+    String? meetingPoint;
+    if (meetingRaw is Map<String, dynamic>) {
+      final value = meetingRaw['meetingPoint'];
+      if (value is String && value.trim().isNotEmpty) {
+        meetingPoint = value.trim();
+      } else if (value != null) {
+        meetingPoint = jsonEncode(value);
+      }
+    }
+    return CounterpartDisclosures(
+      identity: identity,
+      phone: phone,
+      meetingPoint: meetingPoint,
+    );
+  }
+}
+
+class DisclosureSnapshotResult {
+  final String snapshotId;
+  final int version;
+
+  const DisclosureSnapshotResult({
+    required this.snapshotId,
+    required this.version,
+  });
+}
+
+enum DisputePhase {
+  open('OPEN', 'مفتوح'),
+  underReview('UNDER_REVIEW', 'قيد المراجعة'),
+  decisionProvisional('DECISION_PROVISIONAL', 'قرار مبدئي'),
+  appealReview('APPEAL_REVIEW', 'مراجعة الاستئناف'),
+  closed('CLOSED', 'مغلق');
+
+  final String code;
+  final String label;
+
+  const DisputePhase(this.code, this.label);
+
+  static DisputePhase? fromWire(String? value) {
+    for (final phase in DisputePhase.values) {
+      if (phase.code == value) return phase;
+    }
+    return null;
+  }
+}
+
+enum DisputeOutcome {
+  resume('RESUME', 'استئناف التبادل'),
+  settlement('SETTLEMENT', 'تسوية'),
+  escalate('ESCALATE', 'تصعيد'),
+  closeUnfulfilled('CLOSE_UNFULFILLED', 'إغلاق دون إتمام');
+
+  final String code;
+  final String label;
+
+  const DisputeOutcome(this.code, this.label);
+
+  static DisputeOutcome? fromWire(String? value) {
+    for (final outcome in DisputeOutcome.values) {
+      if (outcome.code == value) return outcome;
+    }
+    return null;
+  }
+}
+
+class DisputeNotice {
+  final String? partyId;
+  final String? transport;
+  final DateTime? notifiedAt;
+  final DateTime? deadlineAt;
+
+  const DisputeNotice({
+    this.partyId,
+    this.transport,
+    this.notifiedAt,
+    this.deadlineAt,
+  });
+
+  static DisputeNotice? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    return DisputeNotice(
+      partyId: raw['partyId'] as String?,
+      transport: raw['transport'] as String?,
+      notifiedAt: _parseDate(raw['notifiedAt']),
+      deadlineAt: _parseDate(raw['deadlineAt']),
+    );
+  }
+}
+
+class DisputeDecision {
+  final String id;
+  final int version;
+  final String reason;
+  final DisputeOutcome? outcome;
+  final DateTime? decidedAt;
+  final List<DisputeNotice> notices;
+
+  const DisputeDecision({
+    required this.id,
+    required this.version,
+    required this.reason,
+    required this.outcome,
+    this.decidedAt,
+    this.notices = const [],
+  });
+
+  DisputeNotice? noticeFor(String userId) {
+    for (final notice in notices) {
+      if (notice.partyId == userId) return notice;
+    }
+    return null;
+  }
+
+  static DisputeDecision? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    final version = raw['version'];
+    if (id is! String || id.isEmpty || version is! num) return null;
+    final rawNotices = raw['notices'];
+    return DisputeDecision(
+      id: id,
+      version: version.toInt(),
+      reason: raw['reason'] as String? ?? '',
+      outcome: DisputeOutcome.fromWire(raw['outcome'] as String?),
+      decidedAt: _parseDate(raw['decidedAt']),
+      notices: rawNotices is List
+          ? rawNotices
+              .map(DisputeNotice.fromJson)
+              .whereType<DisputeNotice>()
+              .toList(growable: false)
+          : const [],
+    );
+  }
+}
+
+class DisputeSubmission {
+  final String id;
+  final String authorId;
+  final String source;
+  final String visibility;
+  final String? redactedSummary;
+  final String? statementReference;
+  final DateTime? submittedAt;
+
+  const DisputeSubmission({
+    required this.id,
+    required this.authorId,
+    required this.source,
+    required this.visibility,
+    this.redactedSummary,
+    this.statementReference,
+    this.submittedAt,
+  });
+
+  bool isMine(String userId) => authorId == userId;
+
+  static DisputeSubmission? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    return DisputeSubmission(
+      id: id,
+      authorId: raw['authorId'] as String? ?? '',
+      source: raw['source'] as String? ?? 'SELF',
+      visibility: raw['visibility'] as String? ?? 'SHARED',
+      redactedSummary: raw['redactedSummary'] as String?,
+      statementReference: raw['statementReference'] as String?,
+      submittedAt: _parseDate(raw['submittedAt'] ?? raw['recordedAt']),
+    );
+  }
+}
+
+class DisputeEvidence {
+  final String id;
+  final String variant;
+  final String visibility;
+  final DateTime? submittedAt;
+  final String? storedObjectId;
+
+  const DisputeEvidence({
+    required this.id,
+    required this.variant,
+    required this.visibility,
+    this.submittedAt,
+    this.storedObjectId,
+  });
+
+  static DisputeEvidence? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    final stored = raw['storedObject'];
+    return DisputeEvidence(
+      id: id,
+      variant: raw['variant'] as String? ?? 'ORIGINAL',
+      visibility: raw['visibility'] as String? ?? 'SHARED',
+      submittedAt: _parseDate(raw['submittedAt']),
+      storedObjectId:
+          stored is Map<String, dynamic> ? stored['id'] as String? : null,
+    );
+  }
+}
+
+class DisputeCase {
+  final String id;
+  final String? swapId;
+  final DisputePhase? phase;
+  final bool held;
+  final int version;
+  final DateTime? openedAt;
+  final DateTime? finalClosedAt;
+  final DisputeOutcome? finalOutcome;
+  final List<DisputeSubmission> submissions;
+  final List<DisputeDecision> decisions;
+  final List<DisputeEvidence> evidence;
+
+  const DisputeCase({
+    required this.id,
+    this.swapId,
+    this.phase,
+    this.held = false,
+    this.version = 1,
+    this.openedAt,
+    this.finalClosedAt,
+    this.finalOutcome,
+    this.submissions = const [],
+    this.decisions = const [],
+    this.evidence = const [],
+  });
+
+  bool get isClosed => phase == DisputePhase.closed;
+
+  DisputeDecision? get latestDecision =>
+      decisions.isEmpty ? null : decisions.first;
+
+  /// A party may appeal once the latest decision has a notice addressed to
+  /// them and the recorded deadline has not passed. The server re-checks this.
+  DisputeNotice? appealNoticeFor(String userId) {
+    if (isClosed) return null;
+    final decision = latestDecision;
+    if (decision == null) return null;
+    final notice = decision.noticeFor(userId);
+    if (notice == null || notice.deadlineAt == null) return null;
+    if (DateTime.now().isAfter(notice.deadlineAt!)) return null;
+    return notice;
+  }
+
+  static DisputeCase? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    List<T> parseList<T>(Object? value, T? Function(Object?) parser) {
+      if (value is! List) return const [];
+      return value
+          .map(parser)
+          .whereType<T>()
+          .toList(growable: false);
+    }
+
+    final version = raw['version'];
+    return DisputeCase(
+      id: id,
+      swapId: raw['swapId'] as String?,
+      phase: DisputePhase.fromWire(raw['phase'] as String?),
+      held: raw['held'] == true,
+      version: version is num ? version.toInt() : 1,
+      openedAt: _parseDate(raw['openedAt']),
+      finalClosedAt: _parseDate(raw['finalClosedAt']),
+      finalOutcome: DisputeOutcome.fromWire(raw['finalOutcome'] as String?),
+      submissions: parseList(raw['submissions'], DisputeSubmission.fromJson),
+      decisions: parseList(raw['decisions'], DisputeDecision.fromJson),
+      evidence: parseList(raw['evidence'], DisputeEvidence.fromJson),
+    );
+  }
+}
+
+DateTime? _parseDate(Object? raw) {
+  if (raw == null) return null;
+  if (raw is String) return DateTime.tryParse(raw);
+  return null;
 }

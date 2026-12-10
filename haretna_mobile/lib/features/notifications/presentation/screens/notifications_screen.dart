@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/display.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/notification_item.dart';
 import '../controllers/notifications_controller.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
-  IconData _getNotificationIcon(String type) {
+  IconData _iconFor(String type) {
     switch (type.toUpperCase()) {
       case 'SWAP_REQUEST':
+      case 'SWAP_APPLICATION_CREATED':
         return Icons.handshake_outlined;
       case 'SWAP_ACCEPTED':
         return Icons.check_circle_outline;
@@ -18,15 +22,17 @@ class NotificationsScreen extends ConsumerWidget {
       case 'SWAP_CANCELLED':
         return Icons.cancel_outlined;
       case 'SWAP_COMPLETED':
-        return Icons.task_alt;
-      case 'POST_INTERACTION':
-        return Icons.chat_bubble_outline;
+        return Icons.task_alt_rounded;
+      case 'DISPUTE':
+      case 'CASE':
+      case 'DECISION':
+        return Icons.gavel_outlined;
       default:
         return Icons.notifications_outlined;
     }
   }
 
-  Color _getIconColor(String type) {
+  Color _colorFor(String type) {
     switch (type.toUpperCase()) {
       case 'SWAP_ACCEPTED':
       case 'SWAP_COMPLETED':
@@ -34,10 +40,38 @@ class NotificationsScreen extends ConsumerWidget {
       case 'SWAP_REJECTED':
       case 'SWAP_CANCELLED':
         return AppColors.error;
-      case 'SWAP_REQUEST':
-        return AppColors.accent;
+      case 'DISPUTE':
+      case 'CASE':
+      case 'DECISION':
+        return AppColors.urgent;
       default:
         return AppColors.primary;
+    }
+  }
+
+  Future<void> _open(
+    BuildContext context,
+    WidgetRef ref,
+    NotificationItem item,
+  ) async {
+    final controller = ref.read(notificationsControllerProvider.notifier);
+    if (!item.isRead) {
+      await controller.markAsRead(item.id);
+    }
+    if (!context.mounted) return;
+    final route = item.mobileRoute;
+    if (route == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هذا الإشعار لا يملك وجهة متاحة داخل تطبيق الهاتف.'),
+        ),
+      );
+      return;
+    }
+    if (route == '/swaps' || route == '/profile') {
+      context.go(route);
+    } else {
+      context.push(route);
     }
   }
 
@@ -45,6 +79,7 @@ class NotificationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(notificationsControllerProvider);
     final controller = ref.read(notificationsControllerProvider.notifier);
+    final auth = ref.watch(authControllerProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -74,33 +109,30 @@ class NotificationsScreen extends ConsumerWidget {
         actions: [
           if (state.unreadCount > 0)
             TextButton(
-              onPressed:
-                  state.isActionLoading ? null : () => controller.markAllAsRead(),
-              child: const Text(
-                'قراءة الكل',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              onPressed: state.isActionLoading
+                  ? null
+                  : () => controller.markAllAsRead(),
+              child: const Text('قراءة الكل'),
             ),
           if (state.notifications.isNotEmpty)
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: Colors.white),
               onSelected: (value) {
                 if (value == 'clear_all') {
                   _confirmClearAll(context, controller);
                 }
               },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
+              itemBuilder: (context) => const [
+                PopupMenuItem(
                   value: 'clear_all',
                   child: Row(
                     children: [
-                      Icon(Icons.delete_sweep_outlined,
-                          color: AppColors.error, size: 20),
+                      Icon(
+                        Icons.delete_sweep_outlined,
+                        color: AppColors.error,
+                        size: 20,
+                      ),
                       SizedBox(width: 8),
-                      Text('مسح جميع الإشعارات'),
+                      Text('مسح الإشعارات القابلة للحذف'),
                     ],
                   ),
                 ),
@@ -108,256 +140,246 @@ class NotificationsScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : state.errorMessage != null && state.notifications.isEmpty
-              ? _buildErrorView(state.errorMessage!, controller)
-              : state.notifications.isEmpty
-                  ? _buildEmptyView(controller)
-                  : RefreshIndicator(
-                      onRefresh: () => controller.loadNotifications(),
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: state.notifications.length,
-                        separatorBuilder: (context, index) =>
-                            const Divider(height: 1, indent: 70),
-                        itemBuilder: (context, index) {
-                          final item = state.notifications[index];
-                          return _buildNotificationTile(
-                              context, item, controller);
-                        },
-                      ),
-                    ),
-    );
-  }
-
-  Widget _buildNotificationTile(
-    BuildContext context,
-    NotificationItem item,
-    NotificationsController controller,
-  ) {
-    final iconColor = _getIconColor(item.type);
-    final icon = _getNotificationIcon(item.type);
-
-    return Dismissible(
-      key: Key(item.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: AppColors.error,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      onDismissed: (_) {
-        controller.deleteNotification(item.id);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حذف الإشعار'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      },
-      child: Material(
-        color: item.isRead ? Colors.transparent : AppColors.primarySurface,
-        child: InkWell(
-          onTap: () {
-            if (!item.isRead) {
-              controller.markAsRead(item.id);
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, color: iconColor, size: 22),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: item.isRead
-                                    ? FontWeight.w600
-                                    : FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (!item.isRead)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.message,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: item.isRead
-                              ? AppColors.textSecondary
-                              : AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _formatDate(item.createdAt),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+      body: Column(
+        children: [
+          if (auth.isOffline)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.urgentHeroBg,
+              child: const Text(
+                'وضع غير متصل: لا يمكن تحميل الإشعارات أو تعديلها.',
+                style: TextStyle(fontSize: 12),
+              ),
             ),
+          if (state.errorMessage != null)
+            _Banner(
+              color: AppColors.errorContainer,
+              icon: Icons.error_outline,
+              text: state.errorMessage!,
+            ),
+          if (state.noticeMessage != null)
+            _Banner(
+              color: AppColors.primarySurface,
+              icon: Icons.info_outline,
+              text: state.noticeMessage!,
+            ),
+          Expanded(
+            child: state.isLoading && state.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    color: AppColors.primary,
+                    onRefresh: controller.refresh,
+                    child: state.isEmpty
+                        ? const _EmptyView()                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            itemCount: state.notifications.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1, indent: 70),
+                            itemBuilder: (context, index) {
+                              final item = state.notifications[index];
+                              final color = _colorFor(item.type);
+                              return ListTile(
+                                key: ValueKey(item.id),
+                                tileColor: item.isRead
+                                    ? null
+                                    : AppColors.primarySurface.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                onTap: () => _open(context, ref, item),
+                                leading: CircleAvatar(
+                                  backgroundColor: color.withValues(alpha: 0.1),
+                                  child: Icon(
+                                    _iconFor(item.type),
+                                    color: color,
+                                    size: 21,
+                                  ),
+                                ),
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item.title.isEmpty
+                                            ? 'إشعار'
+                                            : item.title,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: item.isRead
+                                              ? FontWeight.w600
+                                              : FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!item.isRead)
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: const BoxDecoration(
+                                          color: AppColors.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (item.message.trim().isNotEmpty)
+                                      Text(
+                                        item.message,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      relativeTime(item.createdAt),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                trailing: PopupMenuButton<String>(
+                                  enabled: !state.isActionLoading,
+                                  onSelected: (value) {
+                                    if (value == 'delete') {
+                                      controller.deleteNotification(item.id);
+                                    }
+                                  },
+                                  itemBuilder: (context) => const [
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.delete_outline,
+                                            size: 19,
+                                            color: AppColors.error,
+                                          ),
+                                          SizedBox(width: 8),
+                                          Text('حذف'),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
           ),
-        ),
+        ],
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final difference = now.difference(date);
-
-    if (difference.inMinutes < 1) {
-      return 'الآن';
-    } else if (difference.inHours < 1) {
-      return 'منذ ${difference.inMinutes} دقيقة';
-    } else if (difference.inDays < 1) {
-      return 'منذ ${difference.inHours} ساعة';
-    } else if (difference.inDays < 7) {
-      return 'منذ ${difference.inDays} يوم';
-    } else {
-      return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-    }
   }
 
   void _confirmClearAll(
-      BuildContext context, NotificationsController controller) {
-    showDialog(
+    BuildContext context,
+    NotificationsController controller,
+  ) {
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('مسح جميع الإشعارات'),
-        content: const Text('هل أنت متأكد من رغبتك في مسح كل الإشعارات؟'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('مسح الإشعارات'),
+        content: const Text(
+          'سيُطلب من الخادم حذف الإشعارات القابلة للحذف. الإشعارات التي توثّق إشعاراً مسلّماً تبقى محفوظة كما ينص العقد.',
+          style: TextStyle(height: 1.5),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('إلغاء'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () {
-              Navigator.pop(ctx);
+              Navigator.of(dialogContext).pop();
               controller.clearAll();
             },
-            child: const Text('مسح الكل'),
+            child: const Text('متابعة'),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildEmptyView(NotificationsController controller) {
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.notifications_none_rounded,
-                    size: 64,
-                    color: AppColors.textMuted.withValues(alpha: 0.5),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'لا توجد إشعارات جديدة',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'ستصلك تنبيهات عند حدوث أي نشاط في حارتك',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textMuted,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
+class _Banner extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String text;
+
+  const _Banner({
+    required this.color,
+    required this.icon,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: AppColors.textSecondary),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 12, height: 1.4),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildErrorView(
-      String message, NotificationsController controller) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.error_outline,
-              size: 48,
-              color: AppColors.error,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              message,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => controller.loadNotifications(),
-              child: const Text('إعادة المحاولة'),
-            ),
-          ],
+class _EmptyView extends StatelessWidget {
+  const _EmptyView();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: const [
+        SizedBox(height: 120),
+        Icon(
+          Icons.notifications_none_rounded,
+          size: 60,
+          color: AppColors.textMuted,
         ),
-      ),
+        SizedBox(height: 14),
+        Text(
+          'لا توجد إشعارات',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        SizedBox(height: 6),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 40),
+          child: Text(
+            'تُنشأ الإشعارات فقط من أحداث حقيقية على الخادم. لا يوجد توليد إشعارات محلي.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

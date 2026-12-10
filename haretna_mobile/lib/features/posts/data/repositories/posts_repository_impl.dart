@@ -1,108 +1,137 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/errors/exceptions.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/network/api_failure.dart';
+import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/repositories/posts_repository.dart';
 import '../datasources/posts_remote_data_source.dart';
 
 final postsRepositoryProvider = Provider<PostsRepository>((ref) {
-  final remoteDataSource = ref.watch(postsRemoteDataSourceProvider);
-  return PostsRepositoryImpl(remoteDataSource);
+  return PostsRepositoryImpl(ref.watch(postsRemoteDataSourceProvider));
 });
 
 class PostsRepositoryImpl implements PostsRepository {
-  final PostsRemoteDataSource _remoteDataSource;
+  final PostsRemoteDataSource _remote;
 
-  PostsRepositoryImpl(this._remoteDataSource);
+  PostsRepositoryImpl(this._remote);
 
   @override
   Future<List<Post>> getPosts({
-    int? page,
-    int? limit,
-    String? type,
+    required int offset,
+    int limit = 20,
     String? category,
     String? search,
-    String? neighborhood,
+    String? originNeighborhoodId,
   }) async {
     try {
-      return await _remoteDataSource.getPosts(
-        page: page,
+      return await _remote.fetchPosts(
+        offset: offset,
         limit: limit,
-        type: type,
         category: category,
         search: search,
-        neighborhood: neighborhood,
+        originNeighborhoodId: originNeighborhoodId,
       );
-    } on NetworkException catch (e) {
-      throw NetworkFailure(e.message);
-    } on UnauthorizedException catch (e) {
-      throw AuthFailure(e.message);
-    } on ServerException catch (e) {
-      throw ServerFailure(e.message, statusCode: e.statusCode);
-    } catch (e) {
-      throw ServerFailure(e.toString());
+    } on DioException catch (error) {
+      throw mapDioException(error);
     }
   }
 
   @override
-  Future<Post> getPostById(String id) async {
-    try {
-      return await _remoteDataSource.getPostById(id);
-    } on NetworkException catch (e) {
-      throw NetworkFailure(e.message);
-    } on ServerException catch (e) {
-      throw ServerFailure(e.message, statusCode: e.statusCode);
-    } catch (e) {
-      throw ServerFailure(e.toString());
-    }
-  }
-
-  @override
-  Future<Post> createPost({
-    required String title,
-    String? description,
-    required String category,
-    required String type,
-    bool urgent = false,
-    String? location,
-    String? image,
-    bool isAnonymous = false,
-    List<String>? tags,
+  Future<Post> getPost(
+    String id, {
+    String? originNeighborhoodId,
   }) async {
     try {
-      final data = {
-        'title': title,
-        if (description != null) 'description': description,
-        'category': category,
-        'type': type,
-        'urgent': urgent,
-        if (location != null) 'location': location,
-        if (image != null) 'image': image,
-        'isAnonymous': isAnonymous,
-        if (tags != null) 'tags': tags,
-      };
-
-      return await _remoteDataSource.createPost(data);
-    } on NetworkException catch (e) {
-      throw NetworkFailure(e.message);
-    } on ServerException catch (e) {
-      throw ServerFailure(e.message, statusCode: e.statusCode);
-    } catch (e) {
-      throw ServerFailure(e.toString());
+      return await _remote.fetchPost(
+        id,
+        originNeighborhoodId: originNeighborhoodId,
+      );
+    } on DioException catch (error) {
+      throw mapDioException(error);
     }
   }
 
   @override
-  Future<void> deletePost(String id) async {
+  Future<Post> createRequest({
+    required bool isAnonymous,
+    required bool urgent,
+    required String? neighborhoodId,
+    String? title,
+    String? description,
+    String? category,
+    NeedCategory? anonymousCategory,
+    NeedKind? anonymousNeed,
+    int? anonymousQuantity,
+  }) async {
+    final Map<String, dynamic> payload;
+    if (isAnonymous) {
+      if (anonymousCategory == null ||
+          anonymousNeed == null ||
+          anonymousQuantity == null ||
+          anonymousQuantity < 1 ||
+          anonymousQuantity > 100) {
+        throw const ServerFailure(
+          'أكمل التصنيف ونوع الحاجة والكمية بين 1 و100.',
+        );
+      }
+      // Strict structured anonymous payload. No free text, photo, tag,
+      // location string or caller coordinate is ever sent.
+      payload = {
+        'type': 'REQUEST',
+        'isAnonymous': true,
+        'anonymousCategoryCode': anonymousCategory.code,
+        'anonymousNeedCode': anonymousNeed.code,
+        'anonymousQuantity': anonymousQuantity,
+        'urgent': urgent,
+        if (neighborhoodId != null && neighborhoodId.isNotEmpty)
+          'neighborhoodId': neighborhoodId,
+      };
+    } else {
+      final cleanTitle = title?.trim() ?? '';
+      final cleanCategory = category?.trim() ?? '';
+      if (cleanTitle.isEmpty || cleanCategory.isEmpty) {
+        throw const ServerFailure('أدخل عنوان الطلب والفئة.');
+      }
+      payload = {
+        'type': 'REQUEST',
+        'isAnonymous': false,
+        'title': cleanTitle,
+        'category': cleanCategory,
+        'urgent': urgent,
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        if (neighborhoodId != null && neighborhoodId.isNotEmpty)
+          'neighborhoodId': neighborhoodId,
+      };
+    }
+
     try {
-      await _remoteDataSource.deletePost(id);
-    } on NetworkException catch (e) {
-      throw NetworkFailure(e.message);
-    } on ServerException catch (e) {
-      throw ServerFailure(e.message, statusCode: e.statusCode);
-    } catch (e) {
-      throw ServerFailure(e.toString());
+      return await _remote.createPost(payload);
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    }
+  }
+
+  @override
+  Future<void> reopenPost({
+    required String postId,
+    required String cancelledSwapId,
+  }) async {
+    try {
+      await _remote.reopenPost(postId, cancelledSwapId);
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    }
+  }
+
+  @override
+  Future<List<Neighborhood>> getNeighborhoods() async {
+    try {
+      return await _remote.fetchNeighborhoods();
+    } on DioException catch (error) {
+      throw mapDioException(error);
     }
   }
 }

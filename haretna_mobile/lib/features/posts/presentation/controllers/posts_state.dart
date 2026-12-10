@@ -1,83 +1,72 @@
 import '../../domain/entities/post.dart';
 
-enum PostsStatus {
-  initial,
-  loading,
-  loaded,
-  error,
-}
+enum PostsStatus { initial, loading, loaded, error }
+
+const Object _unset = Object();
 
 class PostsState {
   final PostsStatus status;
   final List<Post> posts;
-  final String selectedCategory; // 'ALL' or specific category
-  final String selectedType;     // 'ALL', 'OFFER', 'REQUEST'
+  final String? selectedCategory;
+  final String? selectedNeighborhoodId;
+  final DistanceBand? selectedBand;
   final String searchQuery;
-  final String? neighborhood;
   final String? errorMessage;
   final bool isRefreshing;
-  final int page;
-  final bool hasReachedMax;
+  final bool isLoadingMore;
+  final bool hasMore;
 
   const PostsState({
     this.status = PostsStatus.initial,
     this.posts = const [],
-    this.selectedCategory = 'ALL',
-    this.selectedType = 'ALL',
+    this.selectedCategory,
+    this.selectedNeighborhoodId,
+    this.selectedBand,
     this.searchQuery = '',
-    this.neighborhood,
     this.errorMessage,
     this.isRefreshing = false,
-    this.page = 1,
-    this.hasReachedMax = false,
+    this.isLoadingMore = false,
+    this.hasMore = true,
   });
 
   bool get isLoading => status == PostsStatus.loading && !isRefreshing;
 
-  List<Post> get filteredPosts {
-    return posts.where((p) {
-      if (selectedType != 'ALL' && p.type.toUpperCase() != selectedType.toUpperCase()) {
-        return false;
-      }
-      if (selectedCategory != 'ALL' && p.category != selectedCategory) {
-        return false;
-      }
-      if (searchQuery.isNotEmpty) {
-        final query = searchQuery.toLowerCase();
-        final matchesTitle = p.title.toLowerCase().contains(query);
-        final matchesDesc = p.description.toLowerCase().contains(query);
-        final matchesLoc = p.location.toLowerCase().contains(query);
-        if (!matchesTitle && !matchesDesc && !matchesLoc) {
-          return false;
-        }
-      }
-      return true;
-    }).toList();
+  List<Post> get visiblePosts {
+    if (selectedBand == null) return posts;
+    return posts.where((post) => post.distanceBand == selectedBand).toList();
   }
 
   PostsState copyWith({
     PostsStatus? status,
     List<Post>? posts,
-    String? selectedCategory,
-    String? selectedType,
+    Object? selectedCategory = _unset,
+    Object? selectedNeighborhoodId = _unset,
+    Object? selectedBand = _unset,
     String? searchQuery,
-    String? neighborhood,
-    String? errorMessage,
+    Object? errorMessage = _unset,
     bool? isRefreshing,
-    int? page,
-    bool? hasReachedMax,
+    bool? isLoadingMore,
+    bool? hasMore,
   }) {
     return PostsState(
       status: status ?? this.status,
       posts: posts ?? this.posts,
-      selectedCategory: selectedCategory ?? this.selectedCategory,
-      selectedType: selectedType ?? this.selectedType,
+      selectedCategory: identical(selectedCategory, _unset)
+          ? this.selectedCategory
+          : selectedCategory as String?,
+      selectedNeighborhoodId: identical(selectedNeighborhoodId, _unset)
+          ? this.selectedNeighborhoodId
+          : selectedNeighborhoodId as String?,
+      selectedBand: identical(selectedBand, _unset)
+          ? this.selectedBand
+          : selectedBand as DistanceBand?,
       searchQuery: searchQuery ?? this.searchQuery,
-      neighborhood: neighborhood ?? this.neighborhood,
-      errorMessage: errorMessage,
+      errorMessage: identical(errorMessage, _unset)
+          ? this.errorMessage
+          : errorMessage as String?,
       isRefreshing: isRefreshing ?? this.isRefreshing,
-      page: page ?? this.page,
-      hasReachedMax: hasReachedMax ?? this.hasReachedMax,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      hasMore: hasMore ?? this.hasMore,
     );
   }
 }

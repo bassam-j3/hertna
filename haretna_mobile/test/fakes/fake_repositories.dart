@@ -1,253 +1,636 @@
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:haretna_mobile/core/session/auth_session_manager.dart';
+import 'package:haretna_mobile/core/storage/secure_storage_service.dart';
+import 'package:haretna_mobile/features/auth/domain/entities/auth_session.dart';
 import 'package:haretna_mobile/features/auth/domain/entities/user.dart';
 import 'package:haretna_mobile/features/auth/domain/repositories/auth_repository.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_state.dart';
+import 'package:haretna_mobile/features/posts/domain/entities/neighborhood.dart';
 import 'package:haretna_mobile/features/posts/domain/entities/post.dart';
 import 'package:haretna_mobile/features/posts/domain/repositories/posts_repository.dart';
-import 'package:haretna_mobile/features/profile/domain/entities/user_profile.dart';
-import 'package:haretna_mobile/features/profile/domain/repositories/profile_repository.dart';
 import 'package:haretna_mobile/features/swaps/domain/entities/swap.dart';
 import 'package:haretna_mobile/features/swaps/domain/repositories/swaps_repository.dart';
 
-// ── Sample data matching the Stitch design content ──────────────────────
+class MemorySecureKeyValueStore implements SecureKeyValueStore {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
 
 const sampleUser = User(
   id: 'u1',
   name: 'أبو محمد',
   phone: '0999999999',
-  city: 'دمشق',
-  neighborhood: 'المهاجرين',
+  city: 'مدينة الاختبار',
+  neighborhood: 'حي الاختبار',
+  neighborhoodId: 'n1',
   role: 'user',
+  phoneVerified: true,
+  ratingAverage: 4.6,
+  ratingCount: 8,
+  completedHelpCount: 5,
 );
 
-/// Auth controller pre-seeded with an authenticated session, for widget
-/// tests that render screens depending on the current user.
+const sampleNeighborhood = Neighborhood(
+  id: 'n1',
+  city: 'مدينة الاختبار',
+  name: 'حي الاختبار',
+  slug: 'test-neighborhood',
+);
+
+const samplePost = Post(
+  id: 'p1',
+  title: 'طلب مساعدة في نقل كراسي',
+  description: 'نحتاج مساعدة خفيفة لنقل كراسي.',
+  category: 'TOOLS',
+  urgent: false,
+  location: 'قريب',
+  isAnonymous: false,
+  createdAt: null,
+  user: PostAuthor(id: 'u2', name: 'جار'),
+  neighborhood: PublicNeighborhood(
+    id: 'n1',
+    city: 'مدينة الاختبار',
+    name: 'حي الاختبار',
+    slug: 'test-neighborhood',
+  ),
+  distanceBand: DistanceBand.sameNeighborhood,
+);
+
+const anonymousPost = Post(
+  id: 'p2',
+  title: 'طلب مجهول',
+  description: '',
+  category: 'FOOD',
+  urgent: true,
+  location: '',
+  isAnonymous: true,
+  anonymousCategory: NeedCategory.food,
+  anonymousNeed: NeedKind.item,
+  anonymousQuantity: 3,
+  distanceBand: DistanceBand.nearby,
+);
+
+const sampleSwap = SwapSnapshot(
+  id: 's1',
+  title: 'تبادل تجريبي',
+  status: SwapStatus.accepted,
+  version: 2,
+  myRole: SwapRole.requester,
+  terms: SwapTerms(
+    version: 1,
+    assistanceKind: AssistanceKind.service,
+    returnRequired: false,
+    conditions: 'شروط تجريبية',
+  ),
+  proposedTerms: null,
+  confirmationState: SwapConfirmationState(),
+  caseHold: false,
+  allowedActions: {
+    SwapAction.handover,
+    SwapAction.cancel,
+    SwapAction.disclose,
+    SwapAction.grantConsent,
+    SwapAction.revokeConsent,
+    SwapAction.readCounterpartDisclosures,
+  },
+  termsHistory: [],
+);
+
+const completedSwap = SwapSnapshot(
+  id: 's2',
+  title: 'تبادل مكتمل',
+  status: SwapStatus.completed,
+  version: 4,
+  myRole: SwapRole.helper,
+  terms: SwapTerms(
+    version: 2,
+    assistanceKind: AssistanceKind.loan,
+    returnRequired: true,
+    conditions: 'إرجاع سليم',
+  ),
+  proposedTerms: null,
+  confirmationState: SwapConfirmationState(
+    handover: ['requester', 'helper'],
+    fulfillment: ['requester', 'helper'],
+  ),
+  caseHold: false,
+  allowedActions: {},
+  termsHistory: [],
+);
+
+const sampleDispute = DisputeCase(
+  id: 'd1',
+  swapId: 's1',
+  phase: DisputePhase.underReview,
+  held: true,
+  version: 1,
+  submissions: [
+    DisputeSubmission(
+      id: 'sub1',
+      authorId: 'u1',
+      source: 'SELF',
+      visibility: 'SHARED',
+      redactedSummary: 'ملخص الإفادة',
+    ),
+  ],
+  decisions: [
+    DisputeDecision(
+      id: 'dec1',
+      version: 1,
+      reason: 'قرار مبدئي',
+      outcome: DisputeOutcome.resume,
+      notices: [
+        DisputeNotice(
+          partyId: 'u1',
+          transport: 'IN_APP',
+          deadlineAt: null,
+        ),
+      ],
+    ),
+  ],
+  evidence: [],
+);
+
+AuthState authenticatedState({User user = sampleUser}) {
+  return AuthState(status: AuthStatus.authenticated, user: user);
+}
+
+AuthState unauthenticatedState({String? error}) {
+  return AuthState(
+    status: AuthStatus.unauthenticated,
+    errorMessage: error,
+  );
+}
+
+/// Concrete controller subclass used only by widget tests. The controller's
+/// state setter is protected, so seeding from a provider override needs this
+/// narrow test-only seam.
 class FakeAuthController extends AuthController {
-  FakeAuthController({User? user})
-      : super(FakeAuthRepository(currentUser: user ?? sampleUser)) {
-    state = AuthState(status: AuthStatus.authenticated, user: user ?? sampleUser);
+  FakeAuthController(
+    Ref ref,
+    AuthState initial, {
+    FakeAuthRepository? repository,
+    bool skipSessionCheck = false,
+  })  : _skipSessionCheck = skipSessionCheck,
+        super(
+          ref,
+          repository ?? FakeAuthRepository(),
+          AuthSessionManager(
+            SecureStorageService.withStore(MemorySecureKeyValueStore()),
+            (_) async => null,
+          ),
+        ) {
+    state = initial;
+  }
+
+  final bool _skipSessionCheck;
+
+  @override
+  Future<void> checkSession() async {
+    if (_skipSessionCheck) return;
+    return super.checkSession();
   }
 }
 
 class FakeAuthRepository implements AuthRepository {
-  final User? currentUser;
+  FakeAuthRepository({
+    this.currentUser = sampleUser,
+    this.loginError,
+    this.cachedUser,
+  });
 
-  FakeAuthRepository({this.currentUser});
+  User currentUser;
+  final Object? loginError;
+  User? cachedUser;
+  int clearCount = 0;
+  int logoutCount = 0;
+
+  AuthSession _session(User user) => AuthSession(
+        accessToken: 'access',
+        refreshToken: 'refresh',
+        sessionId: 'session',
+        user: user,
+      );
+
+  Never _fail() => throw loginError!;
 
   @override
-  Future<User> login({
+  Future<AuthSession> login({
     required String phone,
     required String password,
   }) async {
-    return currentUser ?? sampleUser;
+    if (loginError != null) _fail();
+    return _session(currentUser);
   }
 
   @override
-  Future<User> register({
-    required String name,
-    required String phone,
+  Future<AuthSession> activate({
+    required String setupToken,
     required String password,
-    required String city,
-    required String neighborhood,
-    String? userType,
+    String? name,
+    String? phone,
   }) async {
-    return User(
-      id: 'u1',
-      name: name,
-      phone: phone,
-      city: city,
-      neighborhood: neighborhood,
-    );
+    if (loginError != null) _fail();
+    return _session(currentUser);
   }
 
   @override
-  Future<User?> getCurrentUser() async => currentUser;
-
-  @override
-  Future<void> logout() async {}
-}
-
-class FakePostsRepository implements PostsRepository {
-  final List<Post> posts;
-
-  FakePostsRepository({List<Post>? posts})
-      : posts = posts ?? _defaultPosts();
-
-  static List<Post> _defaultPosts() {
-    return [
-      Post(
-        id: 'p1',
-        title: 'مثقب كهربائي (شنيور)',
-        description: 'متوفر للإعارة لمدة يومين. بحالة ممتازة مع مجموعة ريش كاملة.',
-        category: 'أدوات',
-        type: 'OFFER',
-        location: 'يبعد 1.2 كم',
-        image: 'https://example.com/drill.png',
-        createdAt: DateTime(2026, 10, 20),
-        userId: 'u1',
-        user: const PostUser(id: 'u1', name: 'أبو محمد', trustPoints: 49),
-      ),
-      Post(
-        id: 'p2',
-        title: 'ملابس شتوية أطفال',
-        description: 'ثلاث جاكيتات شتوية لعمر 5-7 سنوات بحالة جيدة جداً.',
-        category: 'ملابس',
-        type: 'OFFER',
-        location: 'تبعد 0.8 كم',
-        createdAt: DateTime(2026, 10, 19),
-        userId: 'u2',
-        user: const PostUser(id: 'u2', name: 'أم سعيد', trustPoints: 32),
-      ),
-      Post(
-        id: 'p3',
-        title: 'مساعدة في نقل أثاث',
-        description: 'نحتاج لشابين للمساعدة في نقل بعض الأثاث الخفيف لجارنا المسن.',
-        category: 'تطوع',
-        type: 'REQUEST',
-        urgent: true,
-        location: 'يبعد 2.5 كم',
-        createdAt: DateTime(2026, 10, 18),
-        userId: 'u3',
-        user: const PostUser(id: 'u3', name: 'سامر', trustPoints: 12),
-      ),
-    ];
-  }
-
-  @override
-  Future<List<Post>> getPosts({
-    int? page,
-    int? limit,
-    String? type,
-    String? category,
-    String? search,
-    String? neighborhood,
+  Future<void> requestRecovery({
+    required String phone,
+    required String mode,
+    String? newPhone,
   }) async {
-    return posts;
+    if (loginError != null) _fail();
   }
 
   @override
-  Future<Post> getPostById(String id) async => posts.first;
-
-  @override
-  Future<Post> createPost({
-    required String title,
-    String? description,
-    required String category,
-    required String type,
-    bool urgent = false,
-    String? location,
-    String? image,
-    bool isAnonymous = false,
-    List<String>? tags,
+  Future<void> completeSetup({
+    required String setupToken,
+    required String password,
   }) async {
-    return Post(
-      id: 'new',
-      title: title,
-      description: description ?? '',
-      category: category,
-      type: type,
-      urgent: urgent,
-      location: location ?? '',
-      image: image,
-      createdAt: DateTime(2026, 10, 21),
-      userId: 'u1',
-    );
+    if (loginError != null) _fail();
   }
 
   @override
-  Future<void> deletePost(String id) async {}
-}
-
-class FakeSwapsRepository implements SwapsRepository {
-  final List<SwapItemEntity> requests;
-  final List<SwapItemEntity> offers;
-
-  FakeSwapsRepository({List<SwapItemEntity>? requests, List<SwapItemEntity>? offers})
-      : requests = requests ?? const [],
-        offers = offers ?? _defaultOffers();
-
-  static List<SwapItemEntity> _defaultOffers() {
-    return [
-      SwapItemEntity(
-        id: 's1',
-        title: 'مثقاب كهربائي (دريل)',
-        status: 'in_use',
-        startDate: DateTime(2026, 10, 18),
-        dueDate: DateTime(2026, 10, 24),
-        otherParty: const SwapParty(id: 'b1', name: 'رامي خ.'),
-        isLender: true,
-      ),
-      const SwapItemEntity(
-        id: 's2',
-        title: 'كراسي رحلات (عدد ٤)',
-        status: 'pending',
-        otherParty: SwapParty(id: 'b2', name: 'عائلة محمد'),
-        isLender: true,
-      ),
-      const SwapItemEntity(
-        id: 's3',
-        title: 'سلم خشبي (٣ متر)',
-        status: 'completed',
-        otherParty: SwapParty(id: 'b3', name: 'جابر م.'),
-        isLender: true,
-      ),
-    ];
+  Future<void> completePhoneChange({
+    required String setupToken,
+    required String password,
+  }) async {
+    if (loginError != null) _fail();
   }
 
   @override
-  Future<({List<SwapItemEntity> requests, List<SwapItemEntity> offers})>
-      getMySwaps() async {
-    return (requests: requests, offers: offers);
+  Future<User> getCurrentUser() async => currentUser;
+
+  @override
+  Future<User?> readCachedUser() async => cachedUser;
+
+  @override
+  Future<List<SessionInfo>> getSessions() async => const [
+        SessionInfo(
+          id: 'session',
+          transport: 'MOBILE',
+          clientClass: 'mobile',
+          active: true,
+          current: true,
+        ),
+      ];
+
+  @override
+  Future<void> logout() async {
+    logoutCount++;
   }
 
   @override
-  Future<void> updateSwapStatus({
-    required String id,
-    required String status,
-  }) async {}
-
-  @override
-  Future<void> createSwap({
-    required String postId,
-    required String title,
-    required DateTime startDate,
-    required DateTime dueDate,
-  }) async {}
-}
-
-class FakeProfileRepository implements ProfileRepository {
-  final UserProfile profile;
-
-  FakeProfileRepository({UserProfile? profile})
-      : profile = profile ?? _defaultProfile();
-
-  static UserProfile _defaultProfile() {
-    return const UserProfile(
-      id: 'u1',
-      name: 'أحمد السوري',
-      phone: '0999999999',
-      city: 'دمشق',
-      neighborhood: 'حي الميدان',
-      role: 'user',
-      trustPoints: 24,
-      postsCount: 15,
-      receivedRatingsCount: 49,
-    );
+  Future<int> logoutAll() async {
+    logoutCount++;
+    return 1;
   }
 
   @override
-  Future<UserProfile> getProfile() async => profile;
+  Future<void> clearLocalSession() async {
+    clearCount++;
+  }
 
   @override
-  Future<UserProfile> updateProfile({
+  Future<User> updateProfile({
     String? name,
     String? city,
     String? neighborhood,
-    String? phone,
+    String? bio,
   }) async {
-    return profile;
+    currentUser = currentUser.copyWith(
+      name: name,
+      city: city,
+      neighborhood: neighborhood,
+      bio: bio,
+    );
+    return currentUser;
   }
 
   @override
-  Future<String> uploadAvatar(String filePath) async => 'avatar-url';
+  Future<User> uploadAvatar(String filePath) async => currentUser;
+}
+
+class FakePostsRepository implements PostsRepository {
+  FakePostsRepository({
+    List<Post>? posts,
+    List<Neighborhood>? neighborhoods,
+  })  : posts = posts ?? const [samplePost, anonymousPost],
+        neighborhoods = neighborhoods ?? const [sampleNeighborhood];
+
+  final List<Post> posts;
+  final List<Neighborhood> neighborhoods;
+  bool? lastIsAnonymous;
+  String? lastTitle;
+  String? lastDescription;
+  String? lastCategory;
+  NeedCategory? lastAnonymousCategory;
+  NeedKind? lastAnonymousNeed;
+  int? lastAnonymousQuantity;
+  String? lastNeighborhoodId;
+  int createCount = 0;
+
+  @override
+  Future<List<Post>> getPosts({
+    required int offset,
+    int limit = 20,
+    String? category,
+    String? search,
+    String? originNeighborhoodId,
+  }) async {
+    final query = search?.trim().toLowerCase() ?? '';
+    return posts
+        .where(
+          (post) =>
+              query.isEmpty ||
+              post.title.toLowerCase().contains(query) ||
+              post.description.toLowerCase().contains(query),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Post> getPost(
+    String id, {
+    String? originNeighborhoodId,
+  }) async {
+    return posts.firstWhere((post) => post.id == id);
+  }
+
+  @override
+  Future<Post> createRequest({
+    required bool isAnonymous,
+    required bool urgent,
+    required String? neighborhoodId,
+    String? title,
+    String? description,
+    String? category,
+    NeedCategory? anonymousCategory,
+    NeedKind? anonymousNeed,
+    int? anonymousQuantity,
+  }) async {
+    createCount++;
+    lastIsAnonymous = isAnonymous;
+    lastTitle = title;
+    lastDescription = description;
+    lastCategory = category;
+    lastAnonymousCategory = anonymousCategory;
+    lastAnonymousNeed = anonymousNeed;
+    lastAnonymousQuantity = anonymousQuantity;
+    lastNeighborhoodId = neighborhoodId;
+    return Post(
+      id: 'created',
+      title: isAnonymous ? '' : (title ?? ''),
+      description: isAnonymous ? '' : (description ?? ''),
+      category: isAnonymous ? '' : (category ?? ''),
+      urgent: urgent,
+      location: '',
+      isAnonymous: isAnonymous,
+      anonymousCategory: anonymousCategory,
+      anonymousNeed: anonymousNeed,
+      anonymousQuantity: anonymousQuantity,
+      neighborhood: null,
+      distanceBand: DistanceBand.unknown,
+    );
+  }
+
+  @override
+  Future<void> reopenPost({
+    required String postId,
+    required String cancelledSwapId,
+  }) async {}
+
+  @override
+  Future<List<Neighborhood>> getNeighborhoods() async => neighborhoods;
+}
+
+class FakeSwapsRepository implements SwapsRepository {
+  FakeSwapsRepository({
+    this.swap = sampleSwap,
+    this.completed = completedSwap,
+    this.dispute = sampleDispute,
+    this.mappedPostIdValue = 'p1',
+  });
+
+  SwapSnapshot swap;
+  SwapSnapshot completed;
+  DisputeCase dispute;
+  String? mappedPostIdValue;
+  int openDisputeCount = 0;
+  int rateCount = 0;
+  int statusMutationCount = 0;
+  int disclosureCount = 0;
+
+  SwapSnapshot _byId(String id) {
+    if (id == completed.id) return completed;
+    return swap;
+  }
+
+  @override
+  Future<MySwaps> getMySwaps() async => MySwaps(
+        asRequester: [swap],
+        asHelper: const [],
+      );
+
+  @override
+  Future<SwapSnapshot> getSwap(String id) async => _byId(id);
+
+  @override
+  Future<SwapSnapshot> createApplication({
+    required String postId,
+    DateTime? startDate,
+    DateTime? dueDate,
+    String? idempotencyKey,
+  }) async {
+    return swap;
+  }
+
+  @override
+  Future<String?> mappedPostId(String swapId) async => mappedPostIdValue;
+
+  @override
+  Future<SwapSnapshot> accept({
+    required String swapId,
+    required int termsVersion,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+    return swap;
+  }
+
+  @override
+  Future<void> proposeTerms({
+    required String swapId,
+    required int expectedVersion,
+    required AssistanceKind assistanceKind,
+    required bool returnRequired,
+    DateTime? plannedStartAt,
+    DateTime? dueAt,
+    required String conditions,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> acknowledgeTerms({
+    required String swapId,
+    required int version,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> handover({
+    required String swapId,
+    required int termsVersion,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> fulfillment({
+    required String swapId,
+    required int termsVersion,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> withdraw({
+    required String swapId,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> decline({
+    required String swapId,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> cancel({
+    required String swapId,
+    required int expectedVersion,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<void> reopen({
+    required String swapId,
+    required String postId,
+  }) async {
+    statusMutationCount++;
+  }
+
+  @override
+  Future<DisclosureSnapshotResult> publishDisclosure({
+    required String swapId,
+    required DisclosureScope scope,
+    String? meetingPoint,
+  }) async {
+    disclosureCount++;
+    return const DisclosureSnapshotResult(snapshotId: 'snap1', version: 1);
+  }
+
+  @override
+  Future<void> grantConsent({
+    required String swapId,
+    required DisclosureScope scope,
+    required String snapshotId,
+  }) async {
+    disclosureCount++;
+  }
+
+  @override
+  Future<void> revokeConsent({
+    required String swapId,
+    required DisclosureScope scope,
+  }) async {
+    disclosureCount++;
+  }
+
+  @override
+  Future<CounterpartDisclosures> getCounterpartDisclosures(String swapId) async {
+    return const CounterpartDisclosures(
+      identity: DisclosureIdentity(name: 'جار'),
+      phone: '0900000000',
+      meetingPoint: 'مدخل البناء',
+    );
+  }
+
+  @override
+  Future<void> rate({
+    required String swapId,
+    required int rating,
+    String? comment,
+  }) async {
+    rateCount++;
+  }
+
+  @override
+  Future<DisputeCase> openDispute(String swapId) async {
+    openDisputeCount++;
+    return dispute;
+  }
+
+  @override
+  Future<DisputeCase> getDispute(String caseId) async => dispute;
+
+  @override
+  Future<void> addSubmission({
+    required String caseId,
+    required String redactedSummary,
+  }) async {}
+
+  @override
+  Future<String> uploadEvidence({
+    required String filePath,
+    required String fileName,
+  }) async {
+    return 'stored-object';
+  }
+
+  @override
+  Future<void> addEvidence({
+    required String caseId,
+    required String storedObjectId,
+  }) async {}
+
+  @override
+  Future<({Uint8List bytes, String? mediaType})> readEvidence({
+    required String caseId,
+    required String evidenceId,
+  }) async {
+    return (bytes: Uint8List.fromList(const [1, 2, 3]), mediaType: 'image/png');
+  }
+
+  @override
+  Future<void> appeal({
+    required String caseId,
+    required String reason,
+  }) async {}
 }

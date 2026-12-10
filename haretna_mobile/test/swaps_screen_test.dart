@@ -1,119 +1,160 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
-
-import 'package:haretna_mobile/core/theme/app_theme.dart';
-import 'package:haretna_mobile/features/auth/presentation/controllers/auth_controller.dart';
-import 'package:haretna_mobile/features/swaps/domain/entities/swap.dart';
-import 'package:haretna_mobile/features/swaps/presentation/controllers/swaps_controller.dart';
 import 'package:haretna_mobile/features/swaps/presentation/screens/my_swaps_screen.dart';
+import 'package:haretna_mobile/features/swaps/presentation/screens/swap_detail_screen.dart';
 
 import 'fakes/fake_repositories.dart';
+import 'helpers.dart';
 
-/// Verifies the exchanges dashboard matches the Stitch "Exchanges Dashboard
-/// v2" design.
 void main() {
-  GoogleFonts.config.allowRuntimeFetching = false;
+  setUpAll(configureTestFonts);
 
-  Widget buildSwaps({FakeSwapsRepository? repo}) {
-    return ProviderScope(
-      overrides: [
-        authControllerProvider.overrideWith((ref) => FakeAuthController()),
-        swapsControllerProvider.overrideWith(
-          (ref) => SwapsController(
-            repository: repo ?? FakeSwapsRepository(),
-          ),
-        ),
-      ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        locale: const Locale('ar'),
-        home: const MySwapsScreen(),
+  testWidgets('my swaps separates requester and helper roles honestly',
+      (tester) async {
+    useTallSurface(tester);
+    final swaps = FakeSwapsRepository();
+    await tester.pumpWidget(
+      testApp(
+        child: const MySwapsScreen(),
+        overrides: [
+          authOverride(),
+          swapsOverride(swaps),
+        ],
       ),
     );
-  }
-
-  testWidgets('renders user header, metrics and Stitch tabs', (tester) async {
-    tester.view.physicalSize = const Size(800, 2200);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(buildSwaps());
     await tester.pumpAndSettle();
 
-    // Header card
-    expect(find.text('أبو محمد'), findsOneWidget);
-    expect(find.text('أغراض تمت إعارتها'), findsOneWidget);
-    expect(find.text('مرات المساعدة'), findsOneWidget);
-    expect(find.text('نقاط الثقة'), findsOneWidget);
+    expect(find.text('التبادلات'), findsOneWidget);
+    expect(find.text('طلباتي'), findsOneWidget);
+    expect(find.text('ما أساعد به'), findsOneWidget);
+    expect(find.text(sampleSwap.displayTitle), findsOneWidget);
+    expect(find.text('مقبول — بانتظار التسليم'), findsOneWidget);
 
-    // Tabs
-    expect(find.text('المعارات النشطة'), findsOneWidget);
-    expect(find.text('الطلبات المستلمة'), findsOneWidget);
-    expect(find.text('الطلبات المرسلة'), findsOneWidget);
-    expect(find.text('سجل التقييمات'), findsOneWidget);
+    await tester.tap(find.text('ما أساعد به'));
+    await tester.pumpAndSettle();
 
-    // Active-loan card (in_use → visible in first tab)
-    expect(find.text('مثقاب كهربائي (دريل)'), findsOneWidget);
-    expect(find.text('المستعير: رامي خ.'), findsOneWidget);
-    expect(find.text('قيد الإعارة'), findsOneWidget);
-    expect(find.text('تذكير بالإرجاع'), findsOneWidget);
+    expect(find.textContaining('لم تتقدم لمساعدة أي طلب بعد'), findsOneWidget);
   });
 
-  testWidgets('switching tabs shows pending received requests', (tester) async {
-    tester.view.physicalSize = const Size(800, 2200);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(buildSwaps());
-    await tester.pumpAndSettle();
-
-    // Pending card is not in the first tab
-    expect(find.text('كراسي رحلات (عدد ٤)'), findsNothing);
-
-    await tester.tap(find.text('الطلبات المستلمة'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('كراسي رحلات (عدد ٤)'), findsOneWidget);
-    expect(find.text('المستعير: عائلة محمد'), findsOneWidget);
-    expect(find.text('قبول الطلب'), findsOneWidget);
-    expect(find.text('رفض'), findsOneWidget);
-  });
-
-  testWidgets('rating-history tab shows completed swaps', (tester) async {
-    tester.view.physicalSize = const Size(800, 2200);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    final repo = FakeSwapsRepository(
-      offers: const [
-        SwapItemEntity(
-          id: 's3',
-          title: 'سلم خشبي (٣ متر)',
-          status: 'completed',
-          otherParty: SwapParty(id: 'b3', name: 'جابر م.'),
-          isLender: true,
-        ),
-      ],
-    );
-
-    await tester.pumpWidget(buildSwaps(repo: repo));
-    await tester.pumpAndSettle();
-
-    // The tabs row overflows horizontally — scroll it to reveal the last tab
-    await tester.drag(
-      find.byType(SingleChildScrollView).first,
-      const Offset(-250, 0),
+  testWidgets('detail drives actions and disclosure scopes from the server',
+      (tester) async {
+    useTallSurface(tester);
+    final swaps = FakeSwapsRepository();
+    await tester.pumpWidget(
+      testApp(
+        child: const SwapDetailScreen(swapId: 's1'),
+        overrides: [
+          authOverride(),
+          swapsOverride(swaps),
+          swapDetailOverride(swaps),
+        ],
+      ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('سجل التقييمات'));
+    expect(find.text('مقبول — بانتظار التسليم'), findsOneWidget);
+    expect(find.text('دورك: صاحب الطلب • الطرف الآخر: المساعد'), findsOneWidget);
+
+    // Only actions the server included are rendered.
+    expect(find.text('تأكيد التسليم'), findsOneWidget);
+    expect(find.text('إلغاء التبادل قبل التسليم'), findsOneWidget);
+    expect(find.text('قبول الشروط المقترحة'), findsNothing);
+    expect(find.text('تأكيد الإنجاز'), findsNothing);
+
+    for (final label in const ['الاسم والصورة', 'رقم الهاتف', 'نقطة اللقاء']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('مشاركة نقطة لقاء'), findsOneWidget);
+    expect(find.textContaining('لا تُحفظ بيانات الطرف الآخر'), findsOneWidget);
+    expect(
+      find.textContaining('المحادثة داخل التطبيق قادمة لاحقاً'),
+      findsOneWidget,
+    );
+    expect(find.text('فتح نزاع'), findsOneWidget);
+  });
+
+  testWidgets('return reminder never mutates the exchange', (tester) async {
+    useTallSurface(tester);
+    final swaps = FakeSwapsRepository();
+    await tester.pumpWidget(
+      testApp(
+        child: const SwapDetailScreen(swapId: 's1'),
+        overrides: [
+          authOverride(),
+          swapsOverride(swaps),
+          swapDetailOverride(swaps),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('سلم خشبي (٣ متر)'), findsOneWidget);
-    expect(find.text('مكتمل'), findsOneWidget);
-    expect(find.text('إرسال شكر'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('return_reminder')));
+    await tester.pumpAndSettle();
+    expect(find.text('تذكير ودّي'), findsOneWidget);
+    expect(find.textContaining('لا يغيّر حالة التبادل'), findsOneWidget);
+
+    await tester.tap(find.text('حسناً'));
+    await tester.pumpAndSettle();
+    expect(swaps.statusMutationCount, 0);
+  });
+
+  testWidgets('counterpart disclosures are transient and shown only on request',
+      (tester) async {
+    useTallSurface(tester);
+    final swaps = FakeSwapsRepository();
+    await tester.pumpWidget(
+      testApp(
+        child: const SwapDetailScreen(swapId: 's1'),
+        overrides: [
+          authOverride(),
+          swapsOverride(swaps),
+          swapDetailOverride(swaps),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0900000000'), findsNothing);
+    await tester.ensureVisible(find.text('عرض ما شاركه الطرف الآخر'));
+    await tester.tap(find.text('عرض ما شاركه الطرف الآخر'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0900000000'), findsOneWidget);
+    expect(find.text('مدخل البناء'), findsOneWidget);
+    expect(find.textContaining('معروضة مؤقتاً فقط'), findsOneWidget);
+  });
+
+  testWidgets('rating is offered only on verified COMPLETED exchanges',
+      (tester) async {
+    useTallSurface(tester);
+    final swaps = FakeSwapsRepository();
+    await tester.pumpWidget(
+      testApp(
+        child: const SwapDetailScreen(swapId: 's2'),
+        overrides: [
+          authOverride(),
+          swapsOverride(swaps),
+          swapDetailOverride(swaps),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('مكتمل بتحقق ثنائي'), findsOneWidget);
+    expect(find.text('تقييم الطرف الآخر'), findsOneWidget);
+    expect(find.text('تأكيد الإنجاز'), findsNothing);
+    expect(find.text('تأكيد التسليم'), findsNothing);
+
+    await tester.ensureVisible(find.text('تقييم الطرف الآخر'));
+    await tester.tap(find.text('تقييم الطرف الآخر'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('إرسال التقييم'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.star_outline).last);
+    await tester.pump();
+    await tester.tap(find.text('إرسال التقييم'));
+    await tester.pumpAndSettle();
+
+    expect(swaps.rateCount, 1);
   });
 }

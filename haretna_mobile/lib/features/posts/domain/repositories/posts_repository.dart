@@ -1,28 +1,36 @@
+import '../entities/neighborhood.dart';
 import '../entities/post.dart';
 
 abstract class PostsRepository {
   Future<List<Post>> getPosts({
-    int? page,
-    int? limit,
-    String? type,
+    required int offset,
+    int limit = 20,
     String? category,
     String? search,
-    String? neighborhood,
+    String? originNeighborhoodId,
   });
 
-  Future<Post> getPostById(String id);
+  Future<Post> getPost(
+    String id, {
+    String? originNeighborhoodId,
+  });
 
-  Future<Post> createPost({
-    required String title,
+  Future<Post> createRequest({
+    required bool isAnonymous,
+    required bool urgent,
+    required String? neighborhoodId,
+    String? title,
     String? description,
-    required String category,
-    required String type,
-    bool urgent = false,
-    String? location,
-    String? image,
-    bool isAnonymous = false,
-    List<String>? tags,
+    String? category,
+    NeedCategory? anonymousCategory,
+    NeedKind? anonymousNeed,
+    int? anonymousQuantity,
   });
 
-  Future<void> deletePost(String id);
+  Future<void> reopenPost({
+    required String postId,
+    required String cancelledSwapId,
+  });
+
+  Future<List<Neighborhood>> getNeighborhoods();
 }

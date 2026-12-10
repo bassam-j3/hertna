@@ -1,402 +1,343 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../posts/domain/entities/neighborhood.dart';
+import '../../../posts/domain/entities/post.dart';
+import '../../../posts/presentation/controllers/posts_controller.dart';
+import '../../../posts/presentation/controllers/posts_state.dart';
+import '../../../posts/presentation/widgets/post_card.dart';
 
-/// Neighborhood map matching the Stitch "Neighborhood Map View" design:
-/// map background, floating search overlay, colored item pins, horizontal
-/// category chips and a selected-item preview card.
+/// Coarse, honest neighborhood browser.
+///
+/// There is no map tile, no GPS permission, no live location and no
+/// fabricated pin. Geography is limited to a canonical neighborhood and the
+/// four coarse bands returned by the server.
 class MapScreen extends ConsumerWidget {
   const MapScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(postsControllerProvider);
+    final auth = ref.watch(authControllerProvider);
+    final neighborhoods = ref.watch(neighborhoodsProvider).valueOrNull ?? const [];
+    final userNeighborhoodId = auth.user?.neighborhoodId;
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface.withValues(alpha: 0.95),
-            border: Border(
-              bottom: BorderSide(
-                color: AppColors.border.withValues(alpha: 0.5),
-              ),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
+      appBar: AppBar(
+        title: const Text('استكشاف الأحياء'),
+        actions: [
+          IconButton(
+            tooltip: 'الإشعارات',
+            onPressed: () => context.push('/notifications'),
+            icon: const Icon(Icons.notifications_none_rounded),
           ),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_rounded,
-                        color: AppColors.primary,
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => ref.read(postsControllerProvider.notifier).refresh(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: [
+            if (auth.isOffline)
+              const _Notice(
+                icon: Icons.wifi_off_rounded,
+                text:
+                    'وضع غير متصل: تُعرض الطلبات المحمّلة مسبقاً فقط، ولا يُستخدم أي موقع حي.',
+              ),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.location_city_outlined, color: AppColors.primary),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'الحي المرجعي',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'اختر حياً مفعّلاً لعرض الطلبات بالنسبة إليه. لا يطلب التطبيق GPS ولا يعرض موقعك أو موقع الطرف الآخر.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: AppColors.textSecondary,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'دمشق - حي الروضة',
-                        style: GoogleFonts.cairo(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
+                    ),
+                    const SizedBox(height: 12),
+                    KeyedSubtree(
+                      key: ValueKey(
+                        'map_neighborhood_${state.selectedNeighborhoodId ?? 'none'}',
+                      ),
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('map_neighborhood'),
+                        initialValue: _dropdownValue(state, neighborhoods),
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'الحي',
+                          prefixIcon: Icon(Icons.place_outlined),
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('بدون حي مرجعي (غير محدد)'),
+                          ),
+                          for (final neighborhood in neighborhoods)
+                            DropdownMenuItem(
+                              value: neighborhood.id,
+                              child: Text(
+                                neighborhood.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) => ref
+                            .read(postsControllerProvider.notifier)
+                            .setNeighborhood(
+                              value == null || value.isEmpty ? null : value,
+                            ),
+                      ),
+                    ),
+                    if (userNeighborhoodId != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: TextButton.icon(
+                          onPressed: () => ref
+                              .read(postsControllerProvider.notifier)
+                              .setNeighborhood(userNeighborhoodId),
+                          icon: const Icon(Icons.home_outlined, size: 18),
+                          label: const Text('استخدام حي حسابي'),
                         ),
                       ),
-                    ],
-                  ),
-                  IconButton(
-                    onPressed: () {},
-                    icon: const Icon(
-                      Icons.notifications_none_rounded,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'نطاق المسافة',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _BandChip(
+                  label: 'كل النطاقات',
+                  selected: state.selectedBand == null,
+                  onTap: () => ref
+                      .read(postsControllerProvider.notifier)
+                      .setBand(null),
+                ),
+                for (final band in DistanceBand.values)
+                  _BandChip(
+                    label: band.label,
+                    selected: state.selectedBand == band,
+                    onTap: () => ref
+                        .read(postsControllerProvider.notifier)
+                        .setBand(band),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _ResultsHeader(state: state),
+            const SizedBox(height: 4),
+            if (state.isLoading && state.posts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (state.status == PostsStatus.error && state.posts.isEmpty)
+              _ErrorView(
+                message: state.errorMessage ?? 'تعذر تحميل الطلبات.',
+                onRetry: () =>
+                    ref.read(postsControllerProvider.notifier).refresh(),
+              )
+            else if (state.visiblePosts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 36, horizontal: 12),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.travel_explore_outlined,
+                      size: 48,
+                      color: AppColors.textMuted,
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'لا توجد طلبات ضمن هذا النطاق والحي.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'جرّب نطاقاً أوسع أو حياً آخر. المسافة تقديرية ضمن أربع فئات فقط.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final post in state.visiblePosts)
+                PostCard(
+                  post: post,
+                  onTap: () => context.push('/posts/${post.id}'),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _dropdownValue(
+    PostsState state,
+    List<Neighborhood> neighborhoods,
+  ) {
+    final selected = state.selectedNeighborhoodId;
+    if (selected == null) return '';
+    if (neighborhoods.any((row) => row.id == selected)) return selected;
+    return '';
+  }
+}
+
+class _ResultsHeader extends StatelessWidget {
+  final PostsState state;
+
+  const _ResultsHeader({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final count = state.visiblePosts.length;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '$count طلب${count == 1 ? '' : 'ات'} في هذا العرض',
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
             ),
           ),
         ),
-      ),
-      body: Stack(
-        children: [
-          // Background Map
-          Container(
-            width: double.infinity,
-            height: double.infinity,
-            color: const Color(0xFFE5EADF),
-            child: Image.network(
-              'https://lh3.googleusercontent.com/aida-public/AB6AXuCX3Y4fA2qV7N59-EaGyNrWpMGkDW5VWBw0PUjnr5_-G573DJYYBus0qMB-FC_G49TJHhARBM_8RN3vajF83z_JCfIS7tledPJ2GTzcC93PNGkilbDUrI05jf_m0weGU5tS0wXd2UfuwjCttKPbrRJ8_nxocMUlPnrSs0aEOGws4AIr7NXexv0ROdrSWcSPZEBIv-vTsRfQ4Zpwx1S-JkC_TCS8fLuxe1l-lM6iG9KvBSa4h3aCkVFC',
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => const Center(
-                child: Text('Map View Placeholder'),
-              ),
-            ),
-          ),
-
-          // Search & Filter Overlay
-          Positioned(
-            top: 84,
-            left: 16,
-            right: 16,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.surface.withValues(alpha: 0.9),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 24,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceLow,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.search, color: AppColors.textSecondary),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'ابحث عن أدوات، طعام، مساعدة...',
-                              style: TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: AppColors.surfaceHighest,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.list_rounded, color: AppColors.primary),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Map Pins
-          Positioned(
-            top: MediaQuery.of(context).size.height * 0.5,
-            left: MediaQuery.of(context).size.width * 0.5,
-            child: _buildUserLocationPin(),
-          ),
-          Positioned(
-            top: MediaQuery.of(context).size.height * 0.3,
-            right: MediaQuery.of(context).size.width * 0.2,
-            child: _buildItemPin(Icons.handyman_rounded, AppColors.primaryDeep),
-          ),
-          Positioned(
-            top: MediaQuery.of(context).size.height * 0.45,
-            right: MediaQuery.of(context).size.width * 0.6,
-            child: _buildItemPin(Icons.water_drop_rounded, AppColors.urgent),
-          ),
-          Positioned(
-            bottom: MediaQuery.of(context).size.height * 0.4,
-            right: MediaQuery.of(context).size.width * 0.35,
-            child: _buildItemPin(Icons.restaurant_rounded, AppColors.primaryDeep),
-          ),
-
-          // Categories Bottom Area
-          Positioned(
-            bottom: 100, // Above bottom nav
-            left: 0,
-            right: 0,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      _buildCategoryChip('كل الأدوات', dotColor: AppColors.primaryDeep),
-                      const SizedBox(width: 12),
-                      _buildCategoryChip(
-                        'عدد وصيانة',
-                        icon: Icons.handyman_rounded,
-                        isSelected: true,
-                      ),
-                      const SizedBox(width: 12),
-                      _buildCategoryChip(
-                        'طعام',
-                        icon: Icons.restaurant_rounded,
-                      ),
-                      const SizedBox(width: 12),
-                      _buildCategoryChip(
-                        'طلبات عاجلة',
-                        dotColor: AppColors.urgent,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // Selected Item Card Preview
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.12),
-                          blurRadius: 24,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceHigh,
-                            borderRadius: BorderRadius.circular(12),
-                            image: DecorationImage(
-                              image: const NetworkImage(
-                                  'https://lh3.googleusercontent.com/aida-public/AB6AXuDK4o6XD7etR3kUfBEMfEWLCUxmsFsTjOekIIyCsGnFwLqZ8JaswvmZSlw1w2D5m5BT8t4juAJgbzsr427fnmp8I83ZzorPgnAiTvLjPn0miEWNW4-dCPOKZMiYfXi46Ke0y-gN4kd2HE0feOASxtXJ3w7dbx8VpGaUmbbsrXYlIi_TQYVLE1CCS46TLad3Tqsd67BNQaDGYPp3Id1IuikY4EXoLDkOc6A2djjsD6bTiZGNNdv4qXXQ'),
-                              fit: BoxFit.cover,
-                              onError: (_, __) {},
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Text(
-                                      'إعارة',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.onPrimaryContainer,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.near_me_rounded,
-                                        size: 14,
-                                        color: AppColors.textMuted,
-                                      ),
-                                      SizedBox(width: 2),
-                                      Text(
-                                        '200 م',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.textMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'سلم ألمنيوم 5 درجات',
-                                style: GoogleFonts.cairo(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'متوفر للإعارة لمدة يومين، التواصل للحجز.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        TextButton(
+          onPressed: () => context.push('/home'),
+          child: const Text('كل الطلبات'),
+        ),
+      ],
     );
   }
+}
 
-  Widget _buildUserLocationPin() {
-    return Container(
-      width: 16,
-      height: 16,
-      decoration: BoxDecoration(
-        color: const Color(0xFF007AFF),
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: const [
-          BoxShadow(color: Colors.black38, blurRadius: 4),
-        ],
+class _BandChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _BandChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: (_) => onTap(),
+      labelStyle: TextStyle(
+        fontSize: 11.5,
+        color: selected ? AppColors.onPrimaryContainer : AppColors.textSecondary,
       ),
+      selectedColor: AppColors.primaryContainer,
+      backgroundColor: AppColors.surfaceLowest,
+      side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
     );
   }
+}
 
-  Widget _buildItemPin(IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: AppColors.surface, width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 8,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Icon(icon, color: Colors.white, size: 20),
-    );
-  }
+class _Notice extends StatelessWidget {
+  final IconData icon;
+  final String text;
 
-  Widget _buildCategoryChip(
-    String label, {
-    IconData? icon,
-    Color? dotColor,
-    bool isSelected = false,
-  }) {
+  const _Notice({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isSelected ? AppColors.primaryDeep : AppColors.surface,
-        borderRadius: BorderRadius.circular(999),
-        border: isSelected ? null : Border.all(color: AppColors.border),
-        boxShadow: [
-          if (isSelected)
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.12),
-              blurRadius: 4,
-            ),
-        ],
+        color: AppColors.urgentHeroBg,
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (dotColor != null) ...[
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-          ],
-          if (icon != null) ...[
-            Icon(
-              icon,
-              size: 18,
-              color: isSelected ? Colors.white : AppColors.textPrimary,
-            ),
-            const SizedBox(width: 8),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: isSelected ? Colors.white : AppColors.textPrimary,
+          Icon(icon, size: 18, color: AppColors.secondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: AppColors.secondary,
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ErrorView({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        children: [
+          const Icon(Icons.wifi_off_rounded, size: 44, color: AppColors.textMuted),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, height: 1.6),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
         ],
       ),
     );

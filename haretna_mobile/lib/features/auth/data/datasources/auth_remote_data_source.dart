@@ -2,106 +2,205 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
-import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/api_client.dart';
-import '../models/login_request.dart';
-import '../models/register_request.dart';
+import '../../domain/entities/auth_session.dart';
 import '../models/user_model.dart';
 
 final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
-  final dio = ref.watch(apiClientProvider);
-  return AuthRemoteDataSourceImpl(dio);
+  return AuthRemoteDataSource(ref.watch(apiClientProvider));
 });
 
-abstract class AuthRemoteDataSource {
-  Future<({String token, UserModel user})> login(LoginRequest request);
-  Future<({String token, UserModel user})> register(RegisterRequest request);
-  Future<UserModel> getProfile();
-}
-
-class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
+/// Wire-level auth calls. Transport failures intentionally bubble up as
+/// [DioException] so the repository can distinguish a rejected session from a
+/// temporary network failure.
+class AuthRemoteDataSource {
   final Dio _dio;
 
-  AuthRemoteDataSourceImpl(this._dio);
+  AuthRemoteDataSource(this._dio);
 
-  @override
-  Future<({String token, UserModel user})> login(LoginRequest request) async {
-    try {
-      final response = await _dio.post(
-        ApiEndpoints.login,
-        data: request.toJson(),
+  Future<({AuthSession session, UserModel owner})> login({
+    required String phone,
+    required String password,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.login,
+      data: {'phone': phone.trim(), 'password': password},
+    );
+    return _parseSession(response.data);
+  }
+
+  Future<({AuthSession session, UserModel owner})> activate({
+    required String setupToken,
+    required String password,
+    String? name,
+    String? phone,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.register,
+      data: {
+        'setupToken': setupToken.trim(),
+        'password': password,
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      },
+    );
+    return _parseSession(response.data);
+  }
+
+  Future<void> requestRecovery({
+    required String phone,
+    required String mode,
+    String? newPhone,
+  }) async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.recoveryRequest,
+      data: {
+        'phone': phone.trim(),
+        'mode': mode,
+        if (newPhone != null && newPhone.trim().isNotEmpty)
+          'newPhone': newPhone.trim(),
+      },
+    );
+  }
+
+  Future<void> completeSetup({
+    required String setupToken,
+    required String password,
+  }) async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.credentialsSetup,
+      data: {'setupToken': setupToken.trim(), 'password': password},
+    );
+  }
+
+  Future<void> completePhoneChange({
+    required String setupToken,
+    required String password,
+  }) async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.phoneChangeComplete,
+      data: {'setupToken': setupToken.trim(), 'password': password},
+    );
+  }
+
+  Future<UserModel> getMe() async {
+    final response = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    final data = response.data;
+    if (data == null) {
+      throw DioException(
+        requestOptions: response.requestOptions,
+        response: response,
+        message: 'EMPTY_PROFILE',
       );
-
-      final data = response.data as Map<String, dynamic>;
-      final token = data['token'] as String;
-      final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
-
-      return (token: token, user: user);
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'حدث خطأ غير متوقع: $e');
     }
+    return UserModel.fromJson(data);
   }
 
-  @override
-  Future<({String token, UserModel user})> register(RegisterRequest request) async {
-    try {
-      final response = await _dio.post(
-        ApiEndpoints.register,
-        data: request.toJson(),
+  Future<List<SessionInfo>> getSessions() async {
+    final response = await _dio.get<List<dynamic>>(ApiEndpoints.sessions);
+    final data = response.data ?? const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (row) => SessionInfo(
+            id: row['id'] is String ? row['id'] as String : '',
+            transport: row['transport'] is String
+                ? row['transport'] as String
+                : '',
+            clientClass: row['clientClass'] is String
+                ? row['clientClass'] as String
+                : '',
+            authenticatedAt: _date(row['authenticatedAt']),
+            absoluteExpiresAt: _date(row['absoluteExpiresAt']),
+            lastSeenAt: _date(row['lastSeenAt']),
+            revokedAt: _date(row['revokedAt']),
+            revocationReason: row['revocationReason'] is String
+                ? row['revocationReason'] as String
+                : null,
+            active: row['active'] == true,
+            current: row['current'] == true,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> logout() async {
+    await _dio.post<Map<String, dynamic>>(ApiEndpoints.logout);
+  }
+
+  Future<int> logoutAll() async {
+    final response =
+        await _dio.post<Map<String, dynamic>>(ApiEndpoints.logoutAll);
+    final value = response.data?['revokedFamilies'];
+    return value is num ? value.toInt() : 0;
+  }
+
+  Future<UserModel> updateProfile(Map<String, dynamic> data) async {
+    final response =
+        await _dio.patch<Map<String, dynamic>>(ApiEndpoints.updateProfile, data: data);
+    final body = response.data;
+    if (body == null) {
+      throw DioException(
+        requestOptions: response.requestOptions,
+        response: response,
+        message: 'EMPTY_PROFILE',
       );
-
-      final data = response.data as Map<String, dynamic>;
-      final token = data['token'] as String;
-      final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
-
-      return (token: token, user: user);
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'حدث خطأ أثناء إنشاء الحساب: $e');
     }
+    return UserModel.fromJson(body);
   }
 
-  @override
-  Future<UserModel> getProfile() async {
-    try {
-      final response = await _dio.get(ApiEndpoints.profile);
-      final data = response.data as Map<String, dynamic>;
-      return UserModel.fromJson(data);
-    } on DioException catch (e) {
-      _handleDioError(e);
-    } catch (e) {
-      throw ServerException(message: 'تعذر جلب بيانات الحساب: $e');
+  Future<UserModel> uploadAvatar(String filePath) async {
+    final fileName = filePath.split(RegExp(r'[/\\]')).last;
+    final formData = FormData.fromMap({
+      'avatar': await MultipartFile.fromFile(filePath, filename: fileName),
+    });
+    final response = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.updateAvatar,
+      data: formData,
+      options: Options(contentType: 'multipart/form-data'),
+    );
+    final body = response.data;
+    final user = body?['user'];
+    if (user is Map<String, dynamic>) {
+      return UserModel.fromJson(user);
     }
+    throw DioException(
+      requestOptions: response.requestOptions,
+      response: response,
+      message: 'EMPTY_PROFILE',
+    );
   }
 
-  Never _handleDioError(DioException e) {
-    if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.receiveTimeout ||
-        e.type == DioExceptionType.connectionError) {
-      throw const NetworkException();
+  ({AuthSession session, UserModel owner}) _parseSession(
+    Map<String, dynamic>? data,
+  ) {
+    if (data == null) {
+      throw StateError('AUTH_SESSION_UNAVAILABLE');
     }
-
-    final statusCode = e.response?.statusCode;
-    final responseData = e.response?.data;
-
-    String errorMessage = 'حدث خطأ في الاتصال بالخادم ($statusCode)';
-
-    if (responseData is Map<String, dynamic>) {
-      final message = responseData['message'];
-      if (message is String) {
-        errorMessage = message;
-      } else if (message is List && message.isNotEmpty) {
-        errorMessage = message.join(', ');
-      }
+    final accessToken = data['token'];
+    final refreshToken = data['refreshToken'];
+    final sessionId = data['sessionId'];
+    final user = data['user'];
+    if (accessToken is! String ||
+        refreshToken is! String ||
+        sessionId is! String ||
+        user is! Map<String, dynamic>) {
+      throw StateError('AUTH_SESSION_UNAVAILABLE');
     }
+    final owner = UserModel.fromJson(user);
+    return (
+      session: AuthSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        sessionId: sessionId,
+        user: owner,
+      ),
+      owner: owner,
+    );
+  }
 
-    if (statusCode == 401) {
-      throw UnauthorizedException(message: errorMessage);
-    }
-
-    throw ServerException(message: errorMessage, statusCode: statusCode);
+  static DateTime? _date(dynamic value) {
+    if (value is String) return DateTime.tryParse(value);
+    return null;
   }
 }

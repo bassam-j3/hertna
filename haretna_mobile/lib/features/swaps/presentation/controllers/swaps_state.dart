@@ -1,34 +1,40 @@
 import '../../domain/entities/swap.dart';
 
+enum SwapsStatus { initial, loading, loaded, error }
+
 class SwapsState {
-  final bool isLoading;
-  final bool isUpdating;
+  final SwapsStatus status;
+  final List<SwapSnapshot> asRequester;
+  final List<SwapSnapshot> asHelper;
+  final bool isRefreshing;
   final String? errorMessage;
-  final List<SwapItemEntity> requests;
-  final List<SwapItemEntity> offers;
 
   const SwapsState({
-    this.isLoading = false,
-    this.isUpdating = false,
+    this.status = SwapsStatus.initial,
+    this.asRequester = const [],
+    this.asHelper = const [],
+    this.isRefreshing = false,
     this.errorMessage,
-    this.requests = const [],
-    this.offers = const [],
   });
 
+  bool get isLoading => status == SwapsStatus.loading && !isRefreshing;
+
+  bool get isEmpty => asRequester.isEmpty && asHelper.isEmpty;
+
   SwapsState copyWith({
-    bool? isLoading,
-    bool? isUpdating,
+    SwapsStatus? status,
+    List<SwapSnapshot>? asRequester,
+    List<SwapSnapshot>? asHelper,
+    bool? isRefreshing,
     String? errorMessage,
-    List<SwapItemEntity>? requests,
-    List<SwapItemEntity>? offers,
     bool clearError = false,
   }) {
     return SwapsState(
-      isLoading: isLoading ?? this.isLoading,
-      isUpdating: isUpdating ?? this.isUpdating,
+      status: status ?? this.status,
+      asRequester: asRequester ?? this.asRequester,
+      asHelper: asHelper ?? this.asHelper,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      requests: requests ?? this.requests,
-      offers: offers ?? this.offers,
     );
   }
 }

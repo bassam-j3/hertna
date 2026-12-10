@@ -4,54 +4,56 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/auth/presentation/controllers/auth_state.dart';
+import '../../features/auth/presentation/screens/activation_screen.dart';
+import '../../features/auth/presentation/screens/credentials_setup_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
-import '../../features/auth/presentation/screens/register_screen.dart';
+import '../../features/auth/presentation/screens/recovery_screen.dart';
+import '../../features/auth/presentation/screens/sessions_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/home/presentation/screens/main_shell_screen.dart';
 import '../../features/map/presentation/screens/map_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
+import '../../features/posts/presentation/screens/post_detail_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/swaps/presentation/screens/dispute_screen.dart';
 import '../../features/swaps/presentation/screens/my_swaps_screen.dart';
+import '../../features/swaps/presentation/screens/swap_detail_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  // Use a Listenable that notifies whenever authControllerProvider changes
   final authNotifier =
       ValueNotifier<AuthState>(ref.watch(authControllerProvider));
   ref.listen<AuthState>(authControllerProvider, (_, next) {
     authNotifier.value = next;
   });
 
+  bool isPublic(String location) {
+    return location == '/login' ||
+        location == '/activate' ||
+        location == '/recover' ||
+        location.startsWith('/recovery-setup');
+  }
+
   return GoRouter(
     initialLocation: '/splash',
     refreshListenable: authNotifier,
     redirect: (BuildContext context, GoRouterState state) {
       final authState = authNotifier.value;
-      final isAuth = authState.isAuthenticated;
-      final isInitializing = authState.status == AuthStatus.initial ||
-          (authState.status == AuthStatus.loading &&
-              state.matchedLocation == '/splash');
+      final location = state.matchedLocation;
+      final isSplash = location == '/splash';
 
-      final isGoingToSplash = state.matchedLocation == '/splash';
-      final isGoingToLogin = state.matchedLocation == '/login';
-      final isGoingToRegister = state.matchedLocation == '/register';
-
-      // Still verifying session on startup
-      if (isInitializing) {
-        return isGoingToSplash ? null : '/splash';
+      if (authState.status == AuthStatus.initializing) {
+        return isSplash ? null : '/splash';
       }
 
-      // If user is NOT authenticated
-      if (!isAuth) {
-        // Allow public pages (Login, Register)
-        if (isGoingToLogin || isGoingToRegister) {
+      if (!authState.isAuthenticated) {
+        if (isPublic(location) || isSplash) {
           return null;
         }
         return '/login';
       }
 
-      // If user IS authenticated and trying to access auth/splash pages, send to /home
-      if (isGoingToLogin || isGoingToRegister || isGoingToSplash) {
+      if (isSplash || isPublic(location)) {
         return '/home';
       }
 
@@ -67,12 +69,42 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const LoginScreen(),
       ),
       GoRoute(
-        path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        path: '/activate',
+        builder: (context, state) => const ActivationScreen(),
+      ),
+      GoRoute(
+        path: '/recover',
+        builder: (context, state) => const RecoveryScreen(),
+      ),
+      GoRoute(
+        path: '/recovery-setup',
+        builder: (context, state) {
+          final mode = state.uri.queryParameters['mode'];
+          return CredentialsSetupScreen(phoneChange: mode == 'phone-change');
+        },
       ),
       GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/sessions',
+        builder: (context, state) => const SessionsScreen(),
+      ),
+      GoRoute(
+        path: '/posts/:id',
+        builder: (context, state) =>
+            PostDetailScreen(postId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/exchanges/:id',
+        builder: (context, state) =>
+            SwapDetailScreen(swapId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/disputes/:id',
+        builder: (context, state) =>
+            DisputeScreen(caseId: state.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

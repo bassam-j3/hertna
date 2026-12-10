@@ -1,0 +1,1276 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/display.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../domain/entities/swap.dart';
+import '../controllers/swap_detail_controller.dart';
+import '../widgets/rating_sheet.dart';
+import '../widgets/terms_proposal_sheet.dart';
+
+class SwapDetailScreen extends ConsumerWidget {
+  final String swapId;
+
+  const SwapDetailScreen({super.key, required this.swapId});
+
+  Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String confirmLabel = 'تأكيد',
+    bool destructive = false,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message, style: const TextStyle(height: 1.5)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: AppColors.error)
+                : null,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Future<void> _proposeTerms(
+    BuildContext context,
+    WidgetRef ref,
+    SwapSnapshot swap,
+  ) async {
+    final result = await TermsProposalSheet.show(
+      context,
+      previous: swap.proposedTerms ?? swap.terms,
+    );
+    if (result == null || !context.mounted) return;
+    await ref
+        .read(swapDetailControllerProvider(swapId).notifier)
+        .proposeTerms(
+          assistanceKind: result.assistanceKind,
+          plannedStartAt: result.plannedStartAt,
+          dueAt: result.dueAt,
+          conditions: result.conditions,
+        );
+  }
+
+  Future<void> _shareScope(
+    BuildContext context,
+    WidgetRef ref,
+    DisclosureScope scope,
+  ) async {
+    final controller =
+        ref.read(swapDetailControllerProvider(swapId).notifier);
+    if (scope == DisclosureScope.meetingPoint) {
+      final text = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          final controller = TextEditingController();
+          return AlertDialog(
+            title: const Text('نقطة اللقاء'),
+            content: TextField(
+              controller: controller,
+              maxLength: 300,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                hintText: 'مثال: مدخل البناء الرئيسي قرب البقالة',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = controller.text.trim();
+                  if (value.isEmpty) return;
+                  Navigator.of(dialogContext).pop(value);
+                },
+                child: const Text('مشاركة'),
+              ),
+            ],
+          );
+        },
+      );
+      if (text == null || !context.mounted) return;
+      final confirmed = await _confirm(
+        context,
+        title: 'مشاركة نقطة اللقاء',
+        message:
+            'سيتم إنشاء لقطة من نقطة اللقاء المكتوبة ومنح الطرف الآخر فقط إذناً بعرضها. لا يوجد تتبع موقع مباشر، ويمكنك سحب الإذن لاحقاً.',
+        confirmLabel: 'مشاركة اللقطة',
+      );
+      if (!confirmed || !context.mounted) return;
+      await controller.shareDisclosure(scope, meetingPoint: text);
+      return;
+    }
+
+    final confirmed = await _confirm(
+      context,
+      title: 'مشاركة ${scope.label}',
+      message:
+          'سيتم إنشاء لقطة حالية من ${scope.label} ومنح الطرف الآخر فقط إذناً بعرضها. لا يتم تضمين أي بيانات أخرى من ملفك.',
+      confirmLabel: 'مشاركة',
+    );
+    if (!confirmed || !context.mounted) return;
+    await controller.shareDisclosure(scope);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = swapDetailControllerProvider(swapId);
+    final state = ref.watch(provider);
+    final auth = ref.watch(authControllerProvider);
+    final swap = state.swap;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(swap?.displayTitle ?? 'تفاصيل التبادل'),
+        actions: [
+          IconButton(
+            tooltip: 'تحديث',
+            onPressed: state.isBusy
+                ? null
+                : () => ref.read(provider.notifier).load(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: state.isLoading && swap == null
+          ? const Center(child: CircularProgressIndicator())
+          : swap == null
+              ? _LoadError(
+                  message: state.errorMessage ?? 'تعذر تحميل التبادل.',
+                  onRetry: () => ref.read(provider.notifier).load(),
+                )
+              : RefreshIndicator(
+                  color: AppColors.primary,
+                  onRefresh: () => ref.read(provider.notifier).load(),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    children: [
+                      if (auth.isOffline)
+                        const _Banner(
+                          color: AppColors.urgentHeroBg,
+                          icon: Icons.wifi_off_rounded,
+                          text:
+                              'وضع غير متصل: لا يمكن تنفيذ أوامر التبادل ولا تُعرض بيانات اتصال محفوظة.',
+                        ),
+                      if (state.errorMessage != null)
+                        _Banner(
+                          color: AppColors.errorContainer,
+                          icon: Icons.error_outline,
+                          text: state.errorMessage!,
+                          textColor: AppColors.onErrorContainer,
+                        ),
+                      if (state.noticeMessage != null)
+                        _Banner(
+                          color: AppColors.primarySurface,
+                          icon: Icons.check_circle_outline,
+                          text: state.noticeMessage!,
+                        ),
+                      _StatusCard(swap: swap),
+                      if (swap.caseHold) ...[
+                        const SizedBox(height: 10),
+                        const _Banner(
+                          color: AppColors.errorContainer,
+                          icon: Icons.pause_circle_outline,
+                          text:
+                              'التبادل موقوف بسبب نزاع مفتوح. لا يمكن الإلغاء أو الإكمال العادي حتى يقرر فريق المراجعة.',
+                          textColor: AppColors.onErrorContainer,
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      _Section(
+                        title: 'الشروط',
+                        child: _TermsSection(
+                          swap: swap,
+                          busy: state.isBusy,
+                          onAcknowledge: () async {
+                            final confirmed = await _confirm(
+                              context,
+                              title: 'إقرار تعديل الشروط',
+                              message:
+                                  'سيُسجَّل إقرارك على النسخة ${swap.proposedTerms?.version ?? ''} من الشروط. تصبح النسخة المعدّلة نافذة بعد إقرار الطرفين.',
+                              confirmLabel: 'أقرّ التعديل',
+                            );
+                            if (!confirmed || !context.mounted) return;
+                            await ref
+                                .read(provider.notifier)
+                                .acknowledgeLatestTerms();
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _Section(
+                        title: 'التسليم والإنجاز',
+                        child: _ConfirmationSection(swap: swap),
+                      ),
+                      const SizedBox(height: 12),
+                      _Section(
+                        title: 'الإجراءات المتاحة',
+                        child: _ActionsSection(
+                          swap: swap,
+                          busy: state.isBusy,
+                          reopenAvailable: state.reopenPostId != null,
+                          onAction: (action) => _handleAction(
+                            context,
+                            ref,
+                            swap,
+                            action,
+                          ),
+                        ),
+                      ),
+                      if (swap.hasAnyDisclosureAction) ...[
+                        const SizedBox(height: 12),
+                        _Section(
+                          title: 'مشاركة مستقلة وإذونات',
+                          child: _DisclosureSection(
+                            swap: swap,
+                            state: state,
+                            onShare: (scope) =>
+                                _shareScope(context, ref, scope),
+                            onRevoke: (scope) async {
+                              final confirmed = await _confirm(
+                                context,
+                                title: 'سحب إذن ${scope.label}',
+                                message:
+                                    'سيرى الطرف الآخر بيانات ${scope.label} فقط إذا منحت إذناً جديداً. اللقطات السابقة تبقى جزءاً من سجل التبادل.',
+                                confirmLabel: 'سحب الإذن',
+                                destructive: true,
+                              );
+                              if (!confirmed || !context.mounted) return;
+                              await ref
+                                  .read(provider.notifier)
+                                  .revokeDisclosure(scope);
+                            },
+                            onReadCounterpart: () => ref
+                                .read(provider.notifier)
+                                .loadCounterpartDisclosures(),
+                            onHideCounterpart: () => ref
+                                .read(provider.notifier)
+                                .hideCounterpartDisclosures(),
+                          ),
+                        ),
+                      ],
+                      if (swap.status == SwapStatus.completed) ...[
+                        const SizedBox(height: 12),
+                        _Section(
+                          title: 'التقييم',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'يمكنك تقييم الطرف الآخر مرة واحدة على هذا التبادل المكتمل. يتحقق الخادم من الاكتمال الثنائي قبل قبول التقييم.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              FilledButton.icon(
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () async {
+                                        final result =
+                                            await RatingSheet.show(context);
+                                        if (result == null ||
+                                            !context.mounted) {
+                                          return;
+                                        }
+                                        await ref
+                                            .read(provider.notifier)
+                                            .submitRating(
+                                              rating: result.rating,
+                                              comment: result.comment,
+                                            );
+                                      },
+                                icon: const Icon(Icons.star_outline_rounded),
+                                label: const Text('تقييم الطرف الآخر'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (swap.status != SwapStatus.pending) ...[
+                        const SizedBox(height: 12),
+                        _Section(
+                          title: 'النزاعات',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'فتح النزاع يجمّد التبادل ويحفظ سجله. يقدّم كل طرف إفادته وأدلته بشكل منفصل، ويُبلغ بالقرار ضمن مدة سبعة أيام مع حق استئناف واحد.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: state.isBusy
+                                    ? null
+                                    : () async {
+                                        final confirmed = await _confirm(
+                                          context,
+                                          title: 'فتح نزاع',
+                                          message:
+                                              'سيتم تجميد هذا التبادل وفتح حالة مراجعة. لا يمكن التراجع عن فتح النزاع من التطبيق.',
+                                          confirmLabel: 'فتح النزاع',
+                                          destructive: true,
+                                        );
+                                        if (!confirmed ||
+                                            !context.mounted) {
+                                          return;
+                                        }
+                                        final dispute = await ref
+                                            .read(provider.notifier)
+                                            .openDispute();
+                                        if (dispute != null &&
+                                            context.mounted) {
+                                          context
+                                              .push('/disputes/${dispute.id}');
+                                        }
+                                      },
+                                icon: const Icon(Icons.gavel_outlined),
+                                label: const Text('فتح نزاع'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      const _Section(
+                        title: 'المحادثة',
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.forum_outlined, color: AppColors.textMuted),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'المحادثة داخل التطبيق قادمة لاحقاً. لا توجد محادثة محاكاة أو رسائل وهمية. استخدم رقم الهاتف بعد منح إذن مستقل عند الحاجة للتنسيق.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+    );
+  }
+
+  Future<void> _handleAction(
+    BuildContext context,
+    WidgetRef ref,
+    SwapSnapshot swap,
+    SwapAction action,
+  ) async {
+    final provider = swapDetailControllerProvider(swapId);
+    final controller = ref.read(provider.notifier);
+    switch (action) {
+      case SwapAction.proposeTerms:
+        await _proposeTerms(context, ref, swap);
+        return;
+      case SwapAction.accept:
+        final confirmed = await _confirm(
+          context,
+          title: 'قبول الشروط',
+          message:
+              'سيتم قبول النسخة ${swap.proposedTerms?.version ?? ''} من الشروط، وإغلاق الطلبات الأخرى على هذا الطلب، وإنشاء التزام الإرجاع إن كانت إعارة.',
+          confirmLabel: 'قبول ملزم',
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.acceptTerms();
+        return;
+      case SwapAction.decline:
+        final confirmed = await _confirm(
+          context,
+          title: 'رفض الطلب',
+          message: 'سيُغلق هذا الطلب كملغى. لا يمكن إعادة فتحه إلا كطلب جديد.',
+          confirmLabel: 'رفض',
+          destructive: true,
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.decline();
+        return;
+      case SwapAction.acknowledgeTerms:
+        final confirmed = await _confirm(
+          context,
+          title: 'إقرار التعديل',
+          message:
+              'سيُسجَّل إقرارك على النسخة ${swap.proposedTerms?.version ?? ''} من الشروط.',
+          confirmLabel: 'إقرار',
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.acknowledgeLatestTerms();
+        return;
+      case SwapAction.withdraw:
+        final confirmed = await _confirm(
+          context,
+          title: 'سحب الطلب',
+          message: 'سيُسحب طلبك من هذه الحاجة قبل قبوله.',
+          confirmLabel: 'سحب',
+          destructive: true,
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.withdraw();
+        return;
+      case SwapAction.handover:
+        final confirmed = await _confirm(
+          context,
+          title: 'تأكيد التسليم',
+          message:
+              'هذا إقرار واقعي بأن التسليم تم فعلاً. أول إقرار يمنع الإلغاء العادي، ويبدأ التبادل بعد تأكيد الطرف الآخر. لا يمكن حذف الإقرار.',
+          confirmLabel: 'أؤكد التسليم',
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.confirmHandover();
+        return;
+      case SwapAction.fulfillment:
+        final confirmed = await _confirm(
+          context,
+          title: 'تأكيد الإنجاز',
+          message:
+              'هذا إقرار واقعي بأن الالتزام تم. يكتمل التبادل فقط بعد تأكيد الطرف الآخر، ثم يصبح التقييم الموثّق متاحاً.',
+          confirmLabel: 'أؤكد الإنجاز',
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.confirmFulfillment();
+        return;
+      case SwapAction.cancel:
+        final confirmed = await _confirm(
+          context,
+          title: 'إلغاء التبادل',
+          message:
+              'يمكن الإلغاء فقط قبل أي إقرار تسليم. بعد الإلغاء لا يعود التبادل قابلاً للاستئناف.',
+          confirmLabel: 'إلغاء التبادل',
+          destructive: true,
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.cancel();
+        return;
+      case SwapAction.reopen:
+        if (ref.read(provider).reopenPostId == null) return;
+        final confirmed = await _confirm(
+          context,
+          title: 'إعادة فتح الطلب',
+          message:
+              'سيُفتح طلبك الأصلي من جديد كطلب مستقل. لا يُستأنف التبادل الملغى ولا تُعاد الإذونات السابقة.',
+          confirmLabel: 'إعادة الفتح',
+        );
+        if (!confirmed || !context.mounted) return;
+        await controller.reopenRequest();
+        return;
+      case SwapAction.disclose:
+      case SwapAction.grantConsent:
+      case SwapAction.revokeConsent:
+      case SwapAction.readCounterpartDisclosures:
+        // Handled only by the independent disclosure section.
+        return;
+    }
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  final SwapSnapshot swap;
+
+  const _StatusCard({required this.swap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    swap.status.label,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Text(
+                  'النسخة ${swap.version}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'دورك: ${swap.myRole.label} • الطرف الآخر: ${swap.counterpartRole?.label ?? ''}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'أُنشئ ${formatDateTime(swap.createdAt)}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TermsSection extends StatelessWidget {
+  final SwapSnapshot swap;
+  final bool busy;
+  final VoidCallback onAcknowledge;
+
+  const _TermsSection({
+    required this.swap,
+    required this.busy,
+    required this.onAcknowledge,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (swap.terms == null)
+          const Text(
+            'لم تُقبل شروط بعد. يقترح المساعد الشروط أولاً، ثم يقبلها صاحب الطلب.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          )
+        else
+          _TermsTile(
+            title: 'الشروط النافذة',
+            terms: swap.terms!,
+          ),
+        if (swap.hasPendingProposal) ...[
+          const SizedBox(height: 10),
+          _TermsTile(
+            title: 'تعديل مقترح بانتظار الإقرار',
+            terms: swap.proposedTerms!,
+            highlight: true,
+          ),
+          const SizedBox(height: 8),
+          if (swap.can(SwapAction.acknowledgeTerms))
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: busy ? null : onAcknowledge,
+                child: const Text('إقرار تعديل الشروط'),
+              ),
+            ),
+        ],
+        if (swap.termsHistory.length > 1) ...[
+          const SizedBox(height: 8),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            title: Text(
+              'سجل الشروط (${swap.termsHistory.length} نسخة)',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            children: swap.termsHistory
+                .map(
+                  (terms) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _TermsTile(
+                      title: 'النسخة ${terms.version}',
+                      terms: terms,
+                      compact: true,
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TermsTile extends StatelessWidget {
+  final String title;
+  final SwapTerms terms;
+  final bool highlight;
+  final bool compact;
+
+  const _TermsTile({
+    required this.title,
+    required this.terms,
+    this.highlight = false,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final acknowledged = terms.acknowledgedBy
+        .map((alias) => alias == 'requester' ? 'صاحب الطلب' : 'المساعد')
+        .join('، ');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: highlight ? AppColors.urgentHeroBg : AppColors.surfaceLow,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (terms.proposerAlias != null)
+                Text(
+                  terms.proposerAlias == 'helper' ? 'من المساعد' : 'من صاحب الطلب',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${terms.assistanceKind?.label ?? 'نوع غير معروف'}'
+            '${terms.returnRequired ? ' • يتطلب إرجاعاً' : ' • دون إرجاع'}',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          if (terms.plannedStartAt != null)
+            Text(
+              'البدء: ${formatDate(terms.plannedStartAt)}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          if (terms.dueAt != null)
+            Text(
+              'الإرجاع: ${formatDate(terms.dueAt)}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          if (!compact && terms.conditions.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              terms.conditions,
+              style: const TextStyle(fontSize: 12.5, height: 1.5),
+            ),
+          ],
+          if (acknowledged.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'أقرّ بها: $acknowledged',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ConfirmationSection extends StatelessWidget {
+  final SwapSnapshot swap;
+
+  const _ConfirmationSection({required this.swap});
+
+  Widget _row(String label, bool done) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            done ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: done ? AppColors.success : AppColors.textMuted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+          Text(
+            done ? 'مؤكد' : 'بانتظار',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: done ? AppColors.success : AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final confirmations = swap.confirmationState;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _row(
+          'تسليم — صاحب الطلب',
+          confirmations.handoverBy('requester'),
+        ),
+        _row('تسليم — المساعد', confirmations.handoverBy('helper')),
+        const Divider(height: 20),
+        _row(
+          'إنجاز — صاحب الطلب',
+          confirmations.fulfillmentBy('requester'),
+        ),
+        _row('إنجاز — المساعد', confirmations.fulfillmentBy('helper')),
+        const SizedBox(height: 8),
+        const Text(
+          'التسليم يكتمل بعد إقرار الطرفين، ثم يبدأ التبادل. لا يصبح التبادل مكتملاً إلا بإقرار إنجاز ثنائي.',
+          style: TextStyle(
+            fontSize: 11.5,
+            height: 1.5,
+            color: AppColors.textMuted,
+          ),
+        ),
+        if (swap.status.isLive) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('return_reminder'),
+            onPressed: () {
+              final due = swap.terms?.dueAt;
+              showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('تذكير ودّي'),
+                  content: Text(
+                    due == null
+                        ? 'لا يوجد موعد إرجاع محدد في الشروط النافذة. هذا التذكير للعرض فقط ولا يغيّر حالة التبادل ولا يرسل إشعاراً.'
+                        : 'موعد الإرجاع المسجل: ${formatDate(due)}. هذا التذكير للعرض فقط ولا يغيّر حالة التبادل ولا يرسل إشعاراً.',
+                    style: const TextStyle(height: 1.6),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('حسناً'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            icon: const Icon(Icons.notifications_active_outlined, size: 18),
+            label: const Text('تذكير ودّي غير معدّل للحالة'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ActionsSection extends StatelessWidget {
+  final SwapSnapshot swap;
+  final bool busy;
+  final bool reopenAvailable;
+  final void Function(SwapAction action) onAction;
+
+  const _ActionsSection({
+    required this.swap,
+    required this.busy,
+    required this.reopenAvailable,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = <Widget>[];
+
+    void addPrimary(String label, SwapAction action, {IconData? icon}) {
+      actions.add(
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: busy ? null : () => onAction(action),
+            icon: Icon(icon ?? Icons.arrow_forward_rounded, size: 18),
+            label: Text(label),
+          ),
+        ),
+      );
+    }
+
+    void addSecondary(
+      String label,
+      SwapAction action, {
+      bool destructive = false,
+      IconData? icon,
+    }) {
+      actions.add(
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            style: destructive
+                ? OutlinedButton.styleFrom(foregroundColor: AppColors.error)
+                : null,
+            onPressed: busy ? null : () => onAction(action),
+            icon: Icon(icon ?? Icons.remove_circle_outline, size: 18),
+            label: Text(label),
+          ),
+        ),
+      );
+    }
+
+    if (swap.can(SwapAction.proposeTerms)) {
+      addPrimary(
+        swap.terms == null ? 'تقديم شروط التبادل' : 'تقديم تعديل على الشروط',
+        SwapAction.proposeTerms,
+        icon: Icons.description_outlined,
+      );
+    }
+    if (swap.can(SwapAction.accept) && swap.proposedTerms != null) {
+      addPrimary(
+        'قبول الشروط المقترحة',
+        SwapAction.accept,
+        icon: Icons.check_rounded,
+      );
+    }
+    if (swap.can(SwapAction.acknowledgeTerms)) {
+      addPrimary(
+        'إقرار النسخة المعدّلة',
+        SwapAction.acknowledgeTerms,
+        icon: Icons.done_all_rounded,
+      );
+    }
+    if (swap.can(SwapAction.handover)) {
+      addPrimary(
+        'تأكيد التسليم',
+        SwapAction.handover,
+        icon: Icons.handshake_outlined,
+      );
+    }
+    if (swap.can(SwapAction.fulfillment)) {
+      addPrimary(
+        'تأكيد الإنجاز',
+        SwapAction.fulfillment,
+        icon: Icons.task_alt_rounded,
+      );
+    }
+    if (swap.can(SwapAction.reopen)) {
+      if (reopenAvailable) {
+        addPrimary(
+          'إعادة فتح الطلب الأصلي',
+          SwapAction.reopen,
+          icon: Icons.lock_open_rounded,
+        );
+      } else {
+        actions.add(
+          const Text(
+            'يمكن إعادة فتح الطلب من قائمة طلباتك، لكن ربط هذا التبادل بالطلب غير متاح على هذا الجهاز.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        );
+      }
+    }
+    if (swap.can(SwapAction.decline)) {
+      addSecondary(
+        'رفض الطلب',
+        SwapAction.decline,
+        destructive: true,
+        icon: Icons.close_rounded,
+      );
+    }
+    if (swap.can(SwapAction.withdraw)) {
+      addSecondary(
+        'سحب طلبي',
+        SwapAction.withdraw,
+        destructive: true,
+        icon: Icons.undo_rounded,
+      );
+    }
+    if (swap.can(SwapAction.cancel)) {
+      addSecondary(
+        'إلغاء التبادل قبل التسليم',
+        SwapAction.cancel,
+        destructive: true,
+        icon: Icons.cancel_outlined,
+      );
+    }
+
+    if (actions.isEmpty) {
+      return Text(
+        swap.status.isTerminal
+            ? 'لا توجد إجراءات على تبادل منتهٍ.'
+            : 'لا توجد إجراءات متاحة لك في الحالة الحالية. أعد التحميل بعد تحديث الطرف الآخر.',
+        style: const TextStyle(
+          fontSize: 12.5,
+          height: 1.5,
+          color: AppColors.textSecondary,
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (var i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          actions[i],
+        ],
+      ],
+    );
+  }
+}
+
+class _DisclosureSection extends StatelessWidget {
+  final SwapSnapshot swap;
+  final SwapDetailState state;
+  final void Function(DisclosureScope scope) onShare;
+  final void Function(DisclosureScope scope) onRevoke;
+  final VoidCallback onReadCounterpart;
+  final VoidCallback onHideCounterpart;
+
+  const _DisclosureSection({
+    required this.swap,
+    required this.state,
+    required this.onShare,
+    required this.onRevoke,
+    required this.onReadCounterpart,
+    required this.onHideCounterpart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final disclosures = state.counterpartDisclosures;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'كل نطاق يُشارك بإذن منفصل. المشاركة تنشئ لقطة حالية؛ تغيير بياناتك يلغي الأذونات السابقة. لا تُحفظ بيانات الطرف الآخر على هذا الجهاز.',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.5,
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final scope in DisclosureScope.values) ...[
+          Container(
+            padding: const EdgeInsets.all(10),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLow,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  scope.label,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (swap.can(SwapAction.disclose) ||
+                        swap.can(SwapAction.grantConsent))
+                      OutlinedButton(
+                        onPressed: state.isBusy ? null : () => onShare(scope),
+                        child: Text(
+                          scope == DisclosureScope.meetingPoint
+                              ? 'مشاركة نقطة لقاء'
+                              : 'مشاركة لقطة',
+                        ),
+                      ),
+                    if (swap.can(SwapAction.revokeConsent))
+                      TextButton(
+                        onPressed: state.isBusy ? null : () => onRevoke(scope),
+                        style:
+                            TextButton.styleFrom(foregroundColor: AppColors.error),
+                        child: const Text('سحب الإذن'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (swap.can(SwapAction.readCounterpartDisclosures)) ...[
+          const SizedBox(height: 2),
+          if (disclosures == null)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed:
+                    state.disclosuresLoading ? null : onReadCounterpart,
+                icon: state.disclosuresLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('عرض ما شاركه الطرف الآخر'),
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primarySurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'شاركه الطرف الآخر الآن',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: onHideCounterpart,
+                        child: const Text('إخفاء'),
+                      ),
+                    ],
+                  ),
+                  if (!disclosures.hasAny)
+                    const Text(
+                      'لا توجد أذونات فعالة حالياً.',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  if (disclosures.identity?.name != null)
+                    _DisclosureRow(
+                      icon: Icons.person_outline,
+                      label: 'الاسم',
+                      value: disclosures.identity!.name!,
+                    ),
+                  if (disclosures.identity?.avatar != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          resolveMediaUrl(disclosures.identity!.avatar) ?? '',
+                          height: 90,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Text(
+                            'تعذر عرض الصورة.',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (disclosures.phone != null)
+                    _DisclosureRow(
+                      icon: Icons.phone_outlined,
+                      label: 'الهاتف',
+                      value: disclosures.phone!,
+                      onCopy: () {
+                        Clipboard.setData(
+                          ClipboardData(text: disclosures.phone!),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('تم نسخ الرقم.')),
+                        );
+                      },
+                    ),
+                  if (disclosures.meetingPoint != null)
+                    _DisclosureRow(
+                      icon: Icons.place_outlined,
+                      label: 'نقطة اللقاء',
+                      value: disclosures.meetingPoint!,
+                    ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'هذه البيانات معروضة مؤقتاً فقط ولا تُخزَّن محلياً.',
+                    style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DisclosureRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback? onCopy;
+
+  const _DisclosureRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppColors.textSecondary),
+          const SizedBox(width: 6),
+          Text('$label: ', style: const TextStyle(fontSize: 12.5)),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (onCopy != null)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy_rounded, size: 16),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  final String title;
+  final Widget child;
+
+  const _Section({required this.title, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String text;
+  final Color? textColor;
+
+  const _Banner({
+    required this.color,
+    required this.icon,
+    required this.text,
+    this.textColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: textColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12.5, height: 1.5, color: textColor),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _LoadError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: AppColors.error, size: 42),
+            const SizedBox(height: 10),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      ),
+    );
+  }
+}
