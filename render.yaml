@@ -1,16 +1,42 @@
+# Haretna pilot API (Render blueprint).
+#
+# autoDeploy is disabled: a push does not deploy. Rollout requires explicit
+# operator authorization. The demo seed is never part of build/start. Public
+# media and private evidence live on one persistent disk but in separate roots;
+# only application-authorized code reads the private root.
 services:
   - type: web
     name: haretna-api
-    env: node
-    buildCommand: "cd backend && npm install && npx prisma generate && npm run build"
+    runtime: node
+    buildCommand: "cd backend && npm ci && npx prisma generate && npm run build"
     startCommand: "cd backend && npx prisma migrate deploy && npm run start:prod"
+    healthCheckPath: /api/storage/health
+    autoDeploy: false
     envVars:
       - key: NODE_ENV
         value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: haretna-db
           property: connectionString
+      - key: STORAGE_PUBLIC_ROOT
+        value: /var/lib/haretna/uploads/public
+      - key: STORAGE_PRIVATE_ROOT
+        value: /var/lib/haretna/uploads/private
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+    disk:
+      name: haretna-uploads
+      mountPath: /var/lib/haretna/uploads
+      sizeGB: 10
 
 databases:
   - name: haretna-db

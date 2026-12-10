@@ -21,7 +21,8 @@
     "test:owned-guards": "node --test test/owned-db/*.test.cjs",
     "test:pilot:diagnose": "node test/run-owned.cjs diagnose",
     "test:pilot:smoke": "node test/run-owned.cjs smoke",
-    "test:pilot:browser": "node test/run-owned.cjs browser"
+    "test:pilot:browser": "node test/run-owned.cjs browser",
+    "pilot:bootstrap-super-admin": "ts-node scripts/pilot-bootstrap-super-admin.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

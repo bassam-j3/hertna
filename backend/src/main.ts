@@ -14,6 +14,15 @@ async function bootstrap() {
     throw new Error('CORS_ORIGINS must be set in production');
   }
 
+  // Production cookies must be Secure. Refuse to boot rather than silently
+  // issuing a session cookie over plaintext HTTP.
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.COOKIE_SECURE !== 'true'
+  ) {
+    throw new Error('COOKIE_SECURE must be true in production');
+  }
+
   app.enableCors({
     origin: (origin, callback) => {
       // Allow requests with no origin (like mobile apps or curl requests)

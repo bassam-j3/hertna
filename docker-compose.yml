@@ -1,32 +1,56 @@
-version: '3.8'
-
+# Haretna pilot deployment (single host).
+#
+# Every credential is supplied by the operator environment; this file contains
+# no usable secret and refuses to start when a required value is missing.
+# Startup never runs the demo seed. Apply migrations, then start the API.
 services:
   db:
     image: postgres:15-alpine
     restart: always
     environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: rootpassword
-      POSTGRES_DB: haretna_db
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     restart: always
+    init: true
     ports:
-      - "3000:3000"
+      # Loopback only: public traffic enters through the web edge.
+      - "127.0.0.1:3000:3000"
     environment:
-      - DATABASE_URL=postgresql://root:rootpassword@db:5432/haretna_db?schema=public
-      - JWT_SECRET=haretna_super_secret_key_2026
-      - NODE_ENV=production
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
+      COOKIE_SECURE: "true"
+      STORAGE_PUBLIC_ROOT: /var/lib/haretna/uploads/public
+      STORAGE_PRIVATE_ROOT: /var/lib/haretna/uploads/private
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+    volumes:
+      - backend_uploads:/var/lib/haretna/uploads
     depends_on:
-      - db
-    command: sh -c "npx prisma migrate deploy && npx ts-node seed.ts && npm run start:prod"
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/storage/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    # No demo seed. Seeding is an explicit isolated development/test action.
+    command: sh -c "npx prisma migrate deploy && npm run start:prod"
 
   frontend:
     build:
@@ -40,3 +64,4 @@ services:
 
 volumes:
   pgdata:
+  backend_uploads:

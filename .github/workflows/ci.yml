@@ -1,132 +1,186 @@
-name: CI
+name: Pilot CI
 
+# Required pilot gate. Every job fails closed: a failed build, lint/analyze
+# error, skipped suite, leaked secret, or container-cleanup failure blocks the
+# workflow. No job prints tokens, passwords, database URLs, or private payloads.
 on:
   push:
-    branches: [main]
+    branches: [main, 'pilot/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'pilot/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
 
 jobs:
-  test:
+  release-config:
+    name: Release config and secret hygiene guard
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: root
-          POSTGRES_PASSWORD: rootpassword
-          POSTGRES_DB: haretna_db
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U root -d haretna_db"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: '24'
 
-      - name: Install backend dependencies
-        working-directory: ./backend
+      - name: Verify deployment descriptors and CI contract
+        run: node scripts/release/verify-release-config.mjs
+
+  backend:
+    name: Backend build, guards, unit, owned PostgreSQL E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install locked dependencies
         run: npm ci
 
       - name: Generate Prisma client
-        working-directory: ./backend
         run: npx prisma generate
         env:
-          DATABASE_URL: postgresql://root:rootpassword@localhost:5432/haretna_db?schema=public
+          DATABASE_URL: postgresql://pilot_ci:pilot_ci@127.0.0.1:5432/pilot_ci?schema=public
 
-      - name: Run Prisma migrations
-        working-directory: ./backend
-        run: npx prisma migrate deploy
+      - name: Validate Prisma schema
+        run: npx prisma validate
         env:
-          DATABASE_URL: postgresql://root:rootpassword@localhost:5432/haretna_db?schema=public
-
-      - name: Seed database
-        working-directory: ./backend
-        run: npx ts-node seed.ts
-        env:
-          DATABASE_URL: postgresql://root:rootpassword@localhost:5432/haretna_db?schema=public
+          DATABASE_URL: postgresql://pilot_ci:pilot_ci@127.0.0.1:5432/pilot_ci?schema=public
 
       - name: Build backend
-        working-directory: ./backend
         run: npm run build
-        env:
-          DATABASE_URL: postgresql://root:rootpassword@localhost:5432/haretna_db?schema=public
 
-      - name: Start backend and wait for ready
-        working-directory: ./backend
-        env:
-          DATABASE_URL: postgresql://root:rootpassword@localhost:5432/haretna_db?schema=public
-          JWT_SECRET: haretna_super_secret_key_2026
-          NODE_ENV: production
-          PORT: 3000
-          CORS_ORIGINS: http://localhost:5173
-        run: |
-          # Start backend in background with nohup to keep it running
-          nohup npm run start:prod > /tmp/backend.log 2>&1 &
-          BACKEND_PID=$!
-          echo "Backend PID: $BACKEND_PID"
-          
-          # Wait for backend to be ready (up to 120s)
-          for i in $(seq 1 60); do
-            if curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/posts | grep -q "401\|200"; then
-              echo "Backend ready after $((i * 2))s"
-              exit 0
-            fi
-            echo "Waiting... ($i/60)"
-            sleep 2
-          done
-          
-          echo "Backend not ready after 120s. Last log:"
-          tail -30 /tmp/backend.log
-          exit 1
+      - name: Typecheck test project
+        run: node node_modules/typescript/bin/tsc --noEmit -p test/tsconfig.json
 
-      - name: Typecheck frontend
-        working-directory: ./frontend
-        run: npx tsc --noEmit
+      - name: Owned database guard suite
+        run: npm run test:owned-guards
 
-      - name: Run smoke tests
-        run: |
-          # Test 1: Auth - login with phone
-          TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
-            -H "Content-Type: application/json" \
-            -d '{"phone":"0933000000","password":"password123"}' | jq -r '.token')
-          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-            echo "Login failed"
-            exit 1
-          fi
-          echo "Authentication smoke check succeeded"
-          
-          # Test 2: GET /posts requires auth
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/posts)
-          if [ "$STATUS" != "401" ]; then
-            echo "Expected 401 without auth, got $STATUS"
-            exit 1
-          fi
-          
-          # Test 3: GET /posts with auth returns data
-          POSTS=$(curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/posts)
-          echo "Posts count: $(echo $POSTS | jq 'length')"
-          
-          # Test 4: Create post with OFFER type returns REQUEST
-          RESULT=$(curl -s -X POST http://localhost:3000/api/posts \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"title":"CI test post","category":"أدوات","type":"OFFER","description":"test"}')
-          TYPE=$(echo $RESULT | jq -r '.type')
-          echo "Created post type: $TYPE"
-          if [ "$TYPE" != "REQUEST" ]; then
-            echo "Expected REQUEST, got $TYPE"
-            exit 1
-          fi
-          
-          echo "All smoke tests passed!"
+      - name: Unit tests
+        run: npm test -- --testPathIgnorePatterns "test/e2e" --runInBand
+
+      - name: Owned PostgreSQL full E2E
+        run: node test/run-owned.cjs e2e
+
+      - name: Upload non-secret failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-failure-evidence
+          path: |
+            backend/test/.artifacts/**/lifecycle.json
+            backend/test/.artifacts/**/backend-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  web:
+    name: Web typecheck, build, and real-backend browser harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
         env:
-          TARGET_URL: http://localhost:3000
+          DATABASE_URL: postgresql://pilot_ci:pilot_ci@127.0.0.1:5432/pilot_ci?schema=public
+
+      - name: Install web dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Web typecheck
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Web production build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Real-backend browser harness
+        working-directory: backend
+        run: node test/run-owned.cjs browser --web-worktree "$GITHUB_WORKSPACE"
+
+      - name: Upload non-secret browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-failure-evidence
+          path: |
+            backend/test/.artifacts/**/lifecycle.json
+            backend/test/.artifacts/**/browser/playwright/results.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mobile:
+    name: Flutter analyze, tests, and debug APK build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: haretna_mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+
+      - name: Flutter toolchain report
+        run: flutter --version
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Widget and unit tests
+        run: flutter test
+
+      - name: Debug APK build check
+        run: flutter build apk --debug

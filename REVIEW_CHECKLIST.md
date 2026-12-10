@@ -1,86 +1,91 @@
-# Haretna Review Checklist
+# Haretna Pilot Release Checklist
 
-**Workflow:** Web first → Mobile second. No mobile feature is considered done until the equivalent web endpoint is verified.
-**Backend:** Single source of truth — both clients consume the same `SwapStatus` enum and phone-first auth.
+**Status:** pilot admission is **CLOSED**. Every box starts unchecked.
+Checking a box requires an attached execution record for the exact release
+revision: command, workdir, toolchain/config (redacted), date, exit/result,
+test counts, artifact path, worker/reviewer identity, verdict, and remediation.
+Static review, a model verdict, or a successful build alone is not sign-off.
 
----
+Authoritative scope: `docs/PILOT_SPEC.md`, `docs/PILOT_DECISIONS.md` (A1-A40),
+`docs/PILOT_IMPLEMENTATION_PLAN.md` (W00-W12), `docs/PILOT_FIX_PLAN.md`.
+Operating procedures: `docs/PILOT_RUNBOOK.md`.
 
-## Phase 1: Web App (Backend + Frontend)
+## A. Automated candidate gates
 
-### Step 1: Backend — Auth & Phone-First (Q4)
-- [ ] 1.1 Register with phone only: `POST /api/auth/register` with `{phone, password, name, city, neighborhood}` → returns `token` + `user` (no email)
-- [ ] 1.2 Login with phone: `POST /api/auth/login` with `{phone, password}` → returns `token`
-- [ ] 1.3 JWT payload contains `phone`, not fake `phone@haretna.com` email
+### A1. Backend and database
 
-### Step 2: Backend — Demand-Driven Posts (Q2)
-- [ ] 2.1 All created posts are `type: REQUEST` (even if `type: OFFER` sent)
-- [ ] 2.2 Prisma default: `Post.type @default(REQUEST)`
+- [ ] `npm ci` from locked dependencies.
+- [ ] `npm run build` exits 0.
+- [ ] `npx tsc --noEmit -p test/tsconfig.json` exits 0.
+- [ ] `npm run test:owned-guards` passes every guard test.
+- [ ] Unit tests pass with no skipped test counted as passed.
+- [ ] `node test/run-owned.cjs e2e` passes the full owned PostgreSQL suite
+      (auth/session rotation, privacy projections, exchange concurrency and
+      lifecycle, consent, disputes/appeals, evidence authorization, initiatives,
+      notifications, ratings, request browse, web contracts).
+- [ ] Storage durability: primary/fallback write, authorized read, private
+      denial, traversal/type rejection, restart/replacement persistence.
+- [ ] Retention: 30-day attachment purge, 180-day redacted history, hold races,
+      retry visibility, purge receipt, restore purge-ledger behavior.
+- [ ] No test was weakened, deleted, or silently skipped to obtain a pass.
 
-### Step 3: Backend — Security (Q5, Q6)
-- [ ] 3.1 `GET /api/posts` requires auth → `401` without token
-- [ ] 3.2 `GET /api/posts/:id` requires auth → `401` without token
-- [ ] 3.3 Post response excludes `phone` and exact `lat`/`lng`
-- [ ] 3.4 CORS blocks unknown origins; allows `localhost:5173`
+### A2. Web
 
-### Step 4: Backend — Swap Lifecycle (Q3)
-- [ ] 4.1 Create swap → `status: PENDING`
-- [ ] 4.2 Legal transition `PENDING → ACCEPTED` → `200`
-- [ ] 4.3 Illegal `PENDING → COMPLETED` rejected → `400`
-- [ ] 4.4 Illegal `PENDING → ACTIVE` rejected → `400`
+- [ ] `npm run lint` (TypeScript `--noEmit`) exits 0.
+- [ ] `npm run build` exits 0.
+- [ ] Chromium installed from the pinned Playwright project.
+- [ ] `node test/run-owned.cjs browser --web-worktree <candidate>` passes the
+      real-backend browser harness, including cookie/CSRF/origin behavior.
+- [ ] Browser run reports `containerRemoved=true` and leaves no owned container.
 
-### Step 5: Frontend — Web Views
-- [ ] 5.1 Home feed shows requests only (no "offer" posts)
-- [ ] 5.2 Add post modal sends `type: REQUEST` for borrow/donation/urgent
-- [ ] 5.3 My Swaps loads real ratings from `/api/ratings` (no hardcoded `4.9`)
-- [ ] 5.4 Profile charts show empty "coming soon" state (no fake numbers)
-- [ ] 5.5 No hardcoded default user ('ياسين جمال' / '+963 944 123 456')
+### A3. Mobile
 
-### Step 6: Frontend — Admin Dashboard (Q7)
-- [ ] 6.1 `/admin` redirects to `/` unless `userType === 'committee'`
-- [ ] 6.2 User management: warn, block, activate, promote
-- [ ] 6.3 Ticket & initiative moderation: resolve tickets, approve/reject initiatives
+- [ ] `flutter pub get` exits 0 on the pinned SDK.
+- [ ] `flutter analyze` reports no issues.
+- [ ] `flutter test` passes all widget/unit tests.
+- [ ] `flutter build apk --debug` succeeds in required CI.
+- [ ] Real-backend two-account device flow is evidenced separately (Gate B).
 
-### ✅ Phase 1 Sign-Off
-_All Step 1–6 checkpoints passed. Web app is solid._
+### A4. Release configuration and CI
 
----
+- [ ] `node scripts/release/verify-release-config.mjs` passes.
+- [ ] Required CI (`.github/workflows/ci.yml`) has bounded timeouts, pinned
+      Node/Flutter, read-only permissions, and no secret/token printing.
+- [ ] CI uploads non-secret failure/lifecycle artifacts only.
+- [ ] No production demo seed in build/start/CI deploy paths.
+- [ ] No embedded database/JWT/provider credential in tracked configuration.
+- [ ] Durable upload volume/disk declared; private evidence root is separate and
+      never statically served.
+- [ ] `git diff --name-only -- backend/prisma` is empty for the candidate.
+- [ ] No leftover `haretna-w00-*` containers; shared `haretna-db-1` and
+      `haretna-frontend-1` untouched.
 
-## Phase 2: Mobile App
+## B. Operator / environment provisioning (must remain unchecked until signed)
 
-### Step 7: Mobile — Auth
-- [ ] 7.1 Login authenticates by phone
-- [ ] 7.2 Auth interceptor attaches `Authorization: Bearer <token>` to every API call
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** live staging HTTPS domain,
+      valid TLS, exact `CORS_ORIGINS`, Secure/HttpOnly/SameSite cookies proven
+      in a real browser.
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** live Supabase private
+      bucket, least-privilege service credentials, private read, provider
+      deletion limits, and purge proof.
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** human committee and Super
+      Admin staffing, conflict-free assignment, supervised delivery channel,
+      in-person lost-phone verification and independent attestation.
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** physical ARM Android device
+      two-account real-backend flow (login, request/match, consents, handover,
+      return, rating, dispute/appeal, logout, blocked user).
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** live backup retention,
+      restore drill on isolated target, mandatory purge-ledger replay before
+      traffic reopens, and bounded log retention with PII redaction.
+- [ ] **BLOCKED — OPERATOR PROVISIONING REQUIRED:** incident-response contacts,
+      resident notice procedure, and rollback authorization owner.
 
-### Step 8: Mobile — Posts & Map (primary client)
-- [ ] 8.1 Home feed loads posts from backend
-- [ ] 8.2 Map shows posts as markers at coordinates
-- [ ] 8.3 Map falls back to Damascus (33.5138, 36.2765) if geolocation denied
+## C. Release decision
 
-### Step 9: Mobile — Swaps (Q3 enum alignment)
-- [ ] 9.1 Swap statuses match backend enum: `PENDING`, `ACCEPTED`, `ACTIVE`, `COMPLETED`, `CANCELLED`
-- [ ] 9.2 Accept swap → `ACCEPTED`
-- [ ] 9.3 Complete swap → `COMPLETED`
-- [ ] 9.4 Cancel → `CANCELLED`
+- [ ] Every Gate A item has an attached execution record on the exact revision.
+- [ ] Every Gate B item is signed by the named operator with date and evidence.
+- [ ] No critical/major review finding or unresolved security failure remains.
+- [ ] Rollback/fix-forward plan reviewed; admission stays closed during rollback.
+- [ ] Explicit written release authorization received.
 
-### ✅ Phase 2 Sign-Off
-_All Step 7–9 checkpoints passed. Mobile is ready for production._
-
----
-
-## How to Run
-
-```bash
-# 1. Start backend
-cd backend && npm run start:dev
-
-# 2. Start web (in another terminal)
-cd frontend && npm run dev   → http://localhost:5173
-
-# 3. Start mobile (in another terminal)
-cd haretna_mobile && flutter run
-
-# 4. Push after every verified step
-git push origin main
-```
-
-**Rule:** Push to `https://github.com/bassam-j3/hertna.git` after every step is verified.
+**Until all three sections are complete, pilot admission remains CLOSED.**

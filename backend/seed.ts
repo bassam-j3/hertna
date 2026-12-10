@@ -10,6 +10,12 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
+  // The demo seed exists only for isolated development and test databases.
+  // It must never populate a production/pilot deployment.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('DEMO_SEED_REFUSED_IN_PRODUCTION');
+  }
+
   const hashedPassword = await bcrypt.hash('password123', 10);
 
   const user = await prisma.user.upsert({

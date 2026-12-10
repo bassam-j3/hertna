@@ -252,10 +252,17 @@ export class AuthController {
 }
 
 function cookieOptions(httpOnly: boolean, maxAge?: number) {
+  // Production bootstrap requires COOKIE_SECURE=true. Other environments
+  // default to plaintext cookies for local HTTP development and tests.
+  const configuredSecure = process.env.COOKIE_SECURE;
+  const secure =
+    configuredSecure === undefined
+      ? process.env.NODE_ENV === 'production'
+      : configuredSecure === 'true';
   return {
     httpOnly,
     sameSite: 'strict' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure,
     path: '/',
     ...(maxAge !== undefined ? { maxAge } : {}),
   };
