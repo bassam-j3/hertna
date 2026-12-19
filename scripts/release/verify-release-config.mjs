@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * W12 release-configuration guard.
+ * W12/W13 release-configuration guard.
  *
  * Static, dependency-free checks over the tracked deployment descriptors. It
  * fails closed on demo seeding in production, embedded credentials, missing
- * private-upload separation, missing persistence, secret printing in CI, or an
- * incomplete required-CI contract. It never prints values it considers secret.
+ * private-upload separation, missing persistence, secret printing in CI, an
+ * incomplete required-CI contract, or missing API security hardening (helmet,
+ * body limits, trusted proxy, and fail-closed throttling). It never prints
+ * values it considers secret.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -179,6 +181,66 @@ for (const phrase of [
   contains('docs/PILOT_RUNBOOK.md', runbook, phrase);
 }
 contains('backend/package.json', backendPackage, 'pilot:bootstrap-super-admin', 'exposes the controlled bootstrap script');
+
+// --- W13 cyber-shield hardening: helmet, body caps, trust proxy, throttling ---
+const backendMain = await read('backend/src/main.ts');
+const appModule = await read('backend/src/app.module.ts');
+const httpHardening = await read('backend/src/security/http-hardening.ts');
+const rateLimit = await read('backend/src/security/rate-limit.ts');
+const authController = await read('backend/src/auth/auth.controller.ts');
+const uploadController = await read('backend/src/upload/upload.controller.ts');
+const usersController = await read('backend/src/users/users.controller.ts');
+const disputesController = await read('backend/src/disputes/disputes.controller.ts');
+
+contains('backend/package.json', backendPackage, '"helmet"', 'declares the helmet dependency');
+contains('backend/package.json', backendPackage, '"@nestjs/throttler"', 'declares the throttler dependency');
+contains('backend/src/main.ts', backendMain, "from 'helmet'", 'imports helmet in the production bootstrap');
+contains('backend/src/main.ts', backendMain, 'helmet(buildHelmetOptions())', 'registers helmet middleware');
+contains('backend/src/main.ts', backendMain, 'bodyParser: false', 'disables implicit parsers for explicit body limits');
+contains('backend/src/main.ts', backendMain, 'applyRuntimeHardening(app)', 'applies body limits and trusted-proxy policy');
+
+contains('backend/src/security/http-hardening.ts', httpHardening, 'contentSecurityPolicy:', 'configures CSP');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'useDefaults: false', 'uses default-deny CSP without unsafe defaults');
+contains('backend/src/security/http-hardening.ts', httpHardening, "defaultSrc: [\"'none'\"]", 'sets CSP default-src none');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'frameAncestors:', 'sets CSP frame-ancestors');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'hidePoweredBy: true', 'hides X-Powered-By');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'noSniff: true', 'sets X-Content-Type-Options nosniff');
+contains('backend/src/security/http-hardening.ts', httpHardening, "frameguard: { action: 'deny' }", 'sets X-Frame-Options DENY');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'strictTransportSecurity:', 'sets HSTS in production');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'crossOriginResourcePolicy:', 'sets Cross-Origin-Resource-Policy');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'referrerPolicy:', 'sets Referrer-Policy');
+contains('backend/src/security/http-hardening.ts', httpHardening, "JSON_BODY_LIMIT = '1mb'", 'caps JSON bodies at 1mb');
+contains('backend/src/security/http-hardening.ts', httpHardening, "URLENCODED_BODY_LIMIT = '1mb'", 'caps urlencoded bodies at 1mb');
+contains('backend/src/security/http-hardening.ts', httpHardening, "app.set('trust proxy', 1)", 'trusts exactly one proxy hop');
+
+contains('backend/src/app.module.ts', appModule, 'ThrottlerModule.forRoot', 'registers the throttler module');
+contains('backend/src/app.module.ts', appModule, 'useClass: SecurityThrottlerGuard', 'registers the global throttler guard via APP_GUARD');
+contains('backend/src/security/rate-limit.ts', rateLimit, 'class SecurityThrottlerGuard extends ThrottlerGuard', 'defines the hardened throttler guard');
+contains('backend/src/security/rate-limit.ts', rateLimit, 'export function isThrottlingEnabled', 'centralizes the throttle enablement policy');
+contains('backend/src/security/rate-limit.ts', rateLimit, 'THROTTLE_ENABLED', 'supports THROTTLE_ENABLED in non-production');
+contains('backend/src/security/rate-limit.ts', rateLimit, "THROTTLE_AUTH_LIMIT", 'supports THROTTLE_AUTH_LIMIT');
+contains('backend/src/security/rate-limit.ts', rateLimit, "THROTTLE_GLOBAL_LIMIT", 'supports THROTTLE_GLOBAL_LIMIT');
+contains('backend/src/security/rate-limit.ts', rateLimit, "if (env.NODE_ENV === 'production') {\n    return true;", 'production always forces throttling ON');
+forbids('backend/src/security/rate-limit.ts', rateLimit, /THROTTLE_ENABLED[^\n]*false[^\n]*production/i, 'never lets THROTTLE_ENABLED disable production throttling');
+const prodGuardIndex = rateLimit.indexOf("if (env.NODE_ENV === 'production')");
+const envFlagIndex = rateLimit.indexOf("if (env.THROTTLE_ENABLED === 'true')");
+check(
+  'backend/src/security/rate-limit.ts',
+  'checks production before THROTTLE_ENABLED so production cannot disable limiting',
+  prodGuardIndex >= 0 && envFlagIndex > prodGuardIndex,
+);
+contains('backend/src/security/rate-limit.ts', rateLimit, 'const ip = req.ip;', 'keys throttling on trust-proxy-aware req.ip');
+forbids('backend/src/security/rate-limit.ts', rateLimit, /req\.ips\s*\[/, 'never trusts spoofable req.ips entries');
+
+contains('backend/src/auth/auth.controller.ts', authController, '@Throttle(', 'throttles sensitive auth routes');
+contains('backend/src/auth/auth.controller.ts', authController, 'THROTTLE_AUTH_LIMIT', 'uses the strict auth throttle bucket');
+contains('backend/src/auth/auth.controller.ts', authController, 'THROTTLE_REFRESH_LIMIT', 'uses the refresh throttle bucket');
+contains('backend/src/upload/upload.controller.ts', uploadController, '@Throttle(', 'throttles media uploads');
+contains('backend/src/upload/upload.controller.ts', uploadController, 'THROTTLE_UPLOAD_LIMIT', 'uses the upload throttle bucket');
+contains('backend/src/users/users.controller.ts', usersController, '@Throttle(', 'throttles avatar uploads');
+contains('backend/src/users/users.controller.ts', usersController, 'THROTTLE_UPLOAD_LIMIT', 'uses the upload throttle bucket for avatars');
+contains('backend/src/disputes/disputes.controller.ts', disputesController, '@Throttle(', 'throttles evidence uploads');
+contains('backend/src/disputes/disputes.controller.ts', disputesController, 'THROTTLE_UPLOAD_LIMIT', 'uses the upload throttle bucket for evidence');
 
 // --- final report (rule names only; never values) ---
 if (violations.length > 0) {

@@ -1,9 +1,15 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { CookiesMiddleware } from './auth/cookies.middleware';
 import { CsrfGuard } from './auth/csrf.guard';
+import {
+  SecurityThrottlerGuard,
+  THROTTLE_GLOBAL_LIMIT,
+  THROTTLE_TTL_MS,
+} from './security/rate-limit';
 
 import { AuthModule } from './auth/auth.module';
 import { PostsModule } from './posts/posts.module';
@@ -27,6 +33,15 @@ import { ClockModule } from './common/clock.module';
     ConfigModule.forRoot({
       isGlobal: true,
       ignoreEnvFile: process.env.NODE_ENV === 'test',
+    }),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          name: 'default',
+          ttl: THROTTLE_TTL_MS,
+          limit: THROTTLE_GLOBAL_LIMIT,
+        },
+      ],
     }),
     PrismaModule,
     AuthModule,
@@ -53,6 +68,12 @@ import { ClockModule } from './common/clock.module';
       // المصادقة نفسها — يمرَّ عبر فحص الأصل الحرفي ومطابقة الرمز.
       provide: APP_GUARD,
       useClass: CsrfGuard,
+    },
+    {
+      // W13: global brute-force/abuse limiter. The guard enforces fail-closed
+      // production behaviour and skips only the default test baseline.
+      provide: APP_GUARD,
+      useClass: SecurityThrottlerGuard,
     },
   ],
 })

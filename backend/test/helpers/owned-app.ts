@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Server } from 'node:http';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 import type { Clock } from '../../src/common/clock.service';
@@ -38,6 +39,8 @@ export async function createOwnedApp(
     await import('../../src/upload/storage/local-storage.service');
   const { SupabaseStorageService } =
     await import('../../src/upload/storage/supabase-storage.service');
+  const { applyHttpHardening } =
+    await import('../../src/security/http-hardening');
   Logger.overrideLogger(false);
   const storage = new TestStorage();
   let app: INestApplication<Server> | undefined;
@@ -69,9 +72,12 @@ export async function createOwnedApp(
       builder.overrideProvider(ClockService).useValue(options.clock);
     }
     const module = await builder.compile();
-    app = module.createNestApplication<INestApplication<Server>>({
+    const nestApp = module.createNestApplication<NestExpressApplication>({
       logger: false,
+      bodyParser: false,
     });
+    applyHttpHardening(nestApp);
+    app = nestApp;
     const appPrisma = app.get(PrismaService);
     prisma = appPrisma;
     app.useGlobalFilters(new AllExceptionsFilter());

@@ -1,10 +1,22 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { AllExceptionsFilter } from './http-exception.filter';
+import helmet from 'helmet';
+import {
+  applyRuntimeHardening,
+  buildHelmetOptions,
+} from './security/http-hardening';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+  });
+
+  // W13: API security headers + explicit 1mb body limits + trust proxy (prod).
+  app.use(helmet(buildHelmetOptions()));
+  applyRuntimeHardening(app);
 
   // Enable CORS dynamically for Vite development and any local network requests
   const defaultOrigins = process.env.NODE_ENV !== 'production' ? 'http://localhost:5173,http://localhost:5174' : '';

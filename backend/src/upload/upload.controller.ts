@@ -21,6 +21,11 @@ import { UploadService } from './upload.service';
 import { FileValidationPipe } from './pipes/file-validation.pipe';
 import type { StrictUploadedFile } from './interfaces/uploaded-file.interface';
 import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE_TTL_MS,
+  THROTTLE_UPLOAD_LIMIT,
+} from '../security/rate-limit';
 
 interface UploadRequest {
   user?: { id?: string; role?: string; userType?: string };
@@ -40,6 +45,9 @@ export class UploadController {
 
   @Post('uploads')
   @UseGuards(JwtAuthGuard)
+  @Throttle({
+    default: { limit: THROTTLE_UPLOAD_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   @UseInterceptors(FileInterceptor('file'))
   async upload(
     @Req() req: UploadRequest,

@@ -58,6 +58,22 @@ function defaultCode(status: number): string {
   }
 }
 
+function safeClientErrorStatus(exception: unknown): number | null {
+  if (!exception || typeof exception !== 'object') return null;
+  const record = exception as { status?: unknown; statusCode?: unknown };
+  for (const candidate of [record.status, record.statusCode]) {
+    if (
+      typeof candidate === 'number' &&
+      Number.isInteger(candidate) &&
+      candidate >= 400 &&
+      candidate < 500
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
@@ -67,7 +83,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : (safeClientErrorStatus(exception) ??
+          HttpStatus.INTERNAL_SERVER_ERROR);
 
     const result =
       exception instanceof HttpException ? exception.getResponse() : undefined;

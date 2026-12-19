@@ -18,6 +18,12 @@ import { CsrfGuard } from './csrf.guard';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import type { AuthenticatedRequest } from './auth-policy';
+import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE_AUTH_LIMIT,
+  THROTTLE_REFRESH_LIMIT,
+  THROTTLE_TTL_MS,
+} from '../security/rate-limit';
 
 @Controller('auth')
 export class AuthController {
@@ -29,6 +35,9 @@ export class AuthController {
 
   // التسجيل (تفعيل مرتبط بدعوة): لا تسجيل مفتوح.
   @Post('register')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   async register(
     @Req() request: ExpressRequest,
     @Body() body: Record<string, unknown>,
@@ -59,6 +68,9 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   async login(
     @Req() request: ExpressRequest,
     @Body() loginDto: LoginDto,
@@ -86,6 +98,9 @@ export class AuthController {
    * جسم الطلب للجوال. إعادة الاستخدام تُبطِل العائلة كاملة.
    */
   @Post('refresh')
+  @Throttle({
+    default: { limit: THROTTLE_REFRESH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   async refresh(
     @Req() request: ExpressRequest,
     @Body() body: { refreshToken?: unknown },
@@ -194,16 +209,25 @@ export class AuthController {
   }
 
   @Post('recovery/request')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   requestRecovery(@Body() body: Record<string, unknown>) {
     return this.credentials.requestRecovery(body);
   }
 
   @Post('credentials/setup')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   setupCredentials(@Body() body: Record<string, unknown>) {
     return this.credentials.consumeRecoverySetup(body);
   }
 
   @Post('phone-change/complete')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   completePhoneChange(@Body() body: Record<string, unknown>) {
     return this.credentials.phoneChangeComplete(body);
   }

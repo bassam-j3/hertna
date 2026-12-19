@@ -15,6 +15,11 @@ import { FileValidationPipe } from '../upload/pipes/file-validation.pipe';
 import type { StrictUploadedFile } from '../upload/interfaces/uploaded-file.interface';
 import { AVATAR_UPLOAD_OPTIONS } from '../upload/constants/upload.constants';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
+import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE_TTL_MS,
+  THROTTLE_UPLOAD_LIMIT,
+} from '../security/rate-limit';
 
 @Controller('users')
 export class UsersController {
@@ -32,6 +37,9 @@ export class UsersController {
 
   @Post('me/avatar')
   @UseGuards(JwtAuthGuard)
+  @Throttle({
+    default: { limit: THROTTLE_UPLOAD_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   @UseInterceptors(FileInterceptor('avatar'))
   async updateAvatar(
     @Request() req: AuthenticatedRequest,

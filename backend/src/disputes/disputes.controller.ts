@@ -16,6 +16,11 @@ import type { AuthenticatedRequest } from '../auth/auth-policy';
 import { DisputesService } from './disputes.service';
 import type { StrictUploadedFile } from '../upload/interfaces/uploaded-file.interface';
 import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE_TTL_MS,
+  THROTTLE_UPLOAD_LIMIT,
+} from '../security/rate-limit';
 
 @Controller('disputes')
 @UseGuards(JwtAuthGuard)
@@ -37,6 +42,9 @@ export class DisputesController {
   }
 
   @Post(':id/evidence')
+  @Throttle({
+    default: { limit: THROTTLE_UPLOAD_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
   @UseInterceptors(FileInterceptor('file'))
   addEvidence(
     @Param('id') id: string,
