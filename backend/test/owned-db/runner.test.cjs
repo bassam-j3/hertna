@@ -114,6 +114,37 @@ function runnerSeams({ failures = 1, evidenceFailureAt, failAt, runtimeMarker, p
   };
 }
 
+// Resolve the actual runner's npm CLI lookup against explicit platform,
+// process, and filesystem seams. No npm process or shell is spawned.
+function npmCliSeams({ platform, execPath, env = {}, files = [], directories = [], symlinks = {} }) {
+  const filename = path.resolve(__dirname, '../run-owned.cjs');
+  const realRequire = createRequire(filename);
+  const regularFiles = new Set(files);
+  const existingDirectories = new Set(directories);
+  const links = new Map(Object.entries(symlinks));
+  const sandbox = {
+    require(name) {
+      if (name === 'node:fs/promises') return {
+        async stat(candidate) {
+          if (!regularFiles.has(candidate) && !existingDirectories.has(candidate)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+          return { isFile: () => regularFiles.has(candidate) };
+        },
+        async realpath(candidate) {
+          if (!links.has(candidate)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+          return links.get(candidate);
+        },
+      };
+      if (name === 'node:path') return platform === 'win32' ? path.win32 : path.posix;
+      return realRequire(name);
+    },
+    module: { exports: {} },
+    __dirname: platform === 'win32' ? path.dirname(filename) : '/repo/backend/test',
+    process: { execPath, platform, env },
+  };
+  vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}\nmodule.exports = { npmCli };`, sandbox, { filename });
+  return sandbox.module.exports.npmCli;
+}
+
 test('runner refuses overrides that could bypass guarded Jest setup or use another database config', () => {
   for (const argument of ['--config', '--setupFiles', '--reporters', '--env', '--database-url']) {
     assert.throws(() => parseArgs(['e2e', argument, 'untrusted']), { code: 'W00_ARGUMENT_REFUSED' });
@@ -124,6 +155,63 @@ test('browser invocation requires an explicit absolute worktree and a safe evide
   assert.throws(() => parseArgs(['browser']), { code: 'W00_WEB_WORKTREE_REQUIRED' });
   assert.throws(() => parseArgs(['e2e', '--label', '../unsafe']), { code: 'W00_LABEL_REFUSED' });
   assert.equal(parseArgs(['e2e', '--label', 'w00-red', '--runInBand']).label, 'w00-red');
+});
+
+test('npmCli resolves the Windows Node-sibling npm-cli.js before npm_execpath', async () => {
+  const execPath = 'C:\\Program Files\\nodejs\\node.exe';
+  const expected = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
+  const envPath = 'C:\\custom\\npm-cli.js';
+  const npmCli = npmCliSeams({
+    platform: 'win32', execPath, env: { npm_execpath: envPath }, files: [expected, envPath],
+  });
+  assert.equal(await npmCli(), expected);
+});
+
+test('npmCli resolves the Linux actions/setup-node lib/node_modules npm-cli.js path', async () => {
+  const execPath = '/opt/hostedtoolcache/node/24.18.0/x64/bin/node';
+  const expected = '/opt/hostedtoolcache/node/24.18.0/x64/lib/node_modules/npm/bin/npm-cli.js';
+  const envPath = '/opt/custom/npm-cli.js';
+  const npmCli = npmCliSeams({
+    platform: 'linux', execPath, env: { npm_execpath: envPath }, files: [expected, envPath],
+  });
+  assert.equal(await npmCli(), expected);
+});
+
+test('npmCli resolves a Linux bin/npm symlink only to an existing .js file', async () => {
+  const expected = '/usr/share/nodejs/npm/bin/npm-cli.js';
+  const envPath = '/opt/custom/npm-cli.js';
+  const npmCli = npmCliSeams({
+    platform: 'linux', execPath: '/usr/bin/node', env: { npm_execpath: envPath },
+    files: [expected, envPath], symlinks: { '/usr/bin/npm': expected },
+  });
+  assert.equal(await npmCli(), expected);
+
+  const nonJs = npmCliSeams({
+    platform: 'linux', execPath: '/usr/bin/node',
+    files: ['/usr/share/nodejs/npm/bin/cli.cjs'],
+    symlinks: { '/usr/bin/npm': '/usr/share/nodejs/npm/bin/cli.cjs' },
+  });
+  await assert.rejects(nonJs(), { code: 'W00_NPM_CLI_UNAVAILABLE' });
+});
+
+test('npmCli accepts npm_execpath only as an absolute regular npm-cli.js file', async () => {
+  const envPath = '/opt/custom/npm-cli.js';
+  const accepted = npmCliSeams({
+    platform: 'linux', execPath: '/usr/bin/node',
+    env: { npm_execpath: envPath }, files: [envPath],
+  });
+  assert.equal(await accepted(), envPath);
+
+  const invalid = [
+    { env: { npm_execpath: 'relative/npm-cli.js' }, files: ['relative/npm-cli.js'] },
+    { env: { npm_execpath: '/opt/custom/not-npm.js' }, files: ['/opt/custom/not-npm.js'] },
+    { env: { npm_execpath: envPath }, directories: [envPath] },
+    { env: {} },
+  ];
+  for (const scenario of invalid) {
+    const npmCli = npmCliSeams({ platform: 'linux', execPath: '/usr/bin/node', ...scenario });
+    await assert.rejects(npmCli(), { code: 'W00_NPM_CLI_UNAVAILABLE' });
+  }
 });
 
 test('runner acquires an unused loopback port and never selects the existing default PostgreSQL port', async () => {

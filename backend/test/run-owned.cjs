@@ -229,13 +229,25 @@ async function startApi(env, onCleanup, runtime) {
 }
 
 async function npmCli() {
+  const nodeBin = path.dirname(process.execPath);
   const candidates = [
-    process.env.npm_execpath,
-    path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
+    path.join(nodeBin, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.resolve(nodeBin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
   ];
   for (const candidate of candidates) {
-    if (!candidate || path.basename(candidate) !== 'npm-cli.js') continue;
-    try { await fs.access(candidate); return candidate; } catch { /* try next explicit CLI path */ }
+    try { if ((await fs.stat(candidate)).isFile()) return candidate; } catch { /* try next explicit CLI path */ }
+  }
+  try {
+    const resolved = await fs.realpath(path.join(nodeBin, 'npm'));
+    if (resolved.endsWith('.js') && (await fs.stat(resolved)).isFile()) return resolved;
+  } catch { /* try validated npm_execpath */ }
+  const npmExecPath = process.env.npm_execpath;
+  if (
+    typeof npmExecPath === 'string'
+    && path.isAbsolute(npmExecPath)
+    && path.basename(npmExecPath) === 'npm-cli.js'
+  ) {
+    try { if ((await fs.stat(npmExecPath)).isFile()) return npmExecPath; } catch { /* no usable npm CLI */ }
   }
   throw new SafetyError('W00_NPM_CLI_UNAVAILABLE');
 }
@@ -401,4 +413,4 @@ if (require.main === module) {
   main().catch(() => { process.stderr.write('[W00 refused/failed] W00_RUN_FAILED\n'); process.exitCode = 1; });
 }
 
-module.exports = { parseArgs, unusedLoopbackPort };
+module.exports = { parseArgs, unusedLoopbackPort, npmCli };
