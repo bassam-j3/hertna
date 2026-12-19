@@ -30,7 +30,8 @@ const secrets = [
 
 async function read(rel) {
   try {
-    return await readFile(path.join(root, rel), 'utf8');
+    // Normalize CRLF so static checks behave identically on Windows and Linux.
+    return (await readFile(path.join(root, rel), 'utf8')).replace(/\r\n?/g, '\n');
   } catch {
     violations.push(`${rel}: file is missing`);
     return '';
