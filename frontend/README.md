@@ -1,20 +1,60 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# حارتنا — تطبيق الويب (haretna-web)
 
-# Run and deploy your AI Studio app
+واجهة الويب لتطبيق **حارتنا**، منصة تعاون بين الجيران: ينشر الجار **طلباً** (Request)،
+ويتقدّم جار آخر **للمساعدة**، ثم يتفقان على **الشروط** داخل **مبادلة** (Exchange)
+حتى التسليم والإتمام. الواجهة عربية أولاً (`lang="ar" dir="rtl"`) ومتجاوبة مع الجوال.
 
-This contains everything you need to run your app locally.
+المصطلحات المعتمدة في `../CONTEXT.md`، والسلوك المرجعي في `../docs/PILOT_SPEC.md`.
 
-View your app in AI Studio: https://ai.studio/apps/133fdcb6-8fca-46be-b848-efd1986502c1
+## التقنيات
 
-## Run Locally
+- React 19 + Vite 6 + TypeScript، وTailwind CSS 4.
+- خط **Cairo** لكل النصوص وأيقونات **Material Symbols** مضمّنان محلياً عبر npm
+  (`@fontsource-variable/cairo` و`material-symbols`)؛ لا يوجد أي طلب لخطوط خارجية.
+- المصادقة بجلسة كوكيز `HttpOnly` مع حماية CSRF (double-submit عبر `X-CSRF-Token`).
+  لا تُحفظ أي رموز في `localStorage` أو `sessionStorage`.
 
-**Prerequisites:**  Node.js
+## التشغيل محلياً
 
+المتطلبات: Node.js 22+ وخادم الـ API (`../backend`) يعمل محلياً.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+يتصل التطبيق بالمسار النسبي `/api` افتراضياً. لتوجيهه إلى خادم آخر أثناء التطوير:
+
+- `HARETNA_API_URL=http://127.0.0.1:3000/api npm run dev` — يمرّر Vite طلبات `/api`
+  إلى هذا الخادم (same-origin، فتعمل الكوكيز وCSRF كما في الإنتاج)؛ أو
+- `VITE_API_URL=<عنوان كامل>` لتجاوز العنوان الأساسي عند البناء.
+
+## الأوامر
+
+| الأمر | الوظيفة |
+| --- | --- |
+| `npm run dev` | خادم التطوير |
+| `npm run lint` | فحص الأنواع (`tsc --noEmit`) |
+| `npm run build` | بناء الإنتاج إلى `dist/` |
+| `npm run preview` | معاينة البناء |
+| `npm run test:e2e` | اختبارات Playwright (تحتاج الحزمة الخلفية؛ انظر أدناه) |
+
+## اختبارات المتصفح
+
+تعمل اختبارات Playwright (`tests/pilot/`) ضد خادم حقيقي وقاعدة بيانات مؤقتة يملكها
+المشغّل. شغّلها من جذر المستودع:
+
+```bash
+node backend/test/run-owned.cjs browser --web-worktree "<المسار المطلق لجذر المستودع>"
+```
+
+ينشئ المشغّل حاوية PostgreSQL مؤقتة (`haretna-w00-*`)، ويطبّق الترحيلات، ويشغّل الـ API
+مع مستخدمين تجريبيين مقبولين في التجربة (PILOT/ADMITTED)، ثم يمرّر بياناتهم إلى
+الاختبارات عبر `HARETNA_FIXTURES_JSON` ويزيل الحاوية في النهاية. غياب هذه البيانات
+يُفشل الاختبارات بدلاً من تخطيها. تُحفظ النتائج تحت `backend/test/.artifacts/`.
+
+## النشر
+
+في نشر الاختبار/المناقشة يخدم خادم NestJS ملفات `dist/` و`/api` من أصل واحد
+(انظر `../docs/adr/0002-single-origin-render-service.md`). يتوفر أيضاً `Dockerfile`
+مع `nginx.conf` يمرّر `/api` إلى خدمة الـ API.
