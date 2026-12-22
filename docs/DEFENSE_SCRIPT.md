@@ -32,8 +32,8 @@ QA/defense deployment with demo-seed data. Terminology comes from
 2. **B** opens the feed. Point at the **distance band** ("نفس الحي" / "قريب"): it is computed
    between neighborhood centroids, never from GPS.
 3. **B** applies and proposes terms: `LOAN` with a due date. Terms are versioned.
-4. **A** accepts that exact terms version. The request becomes `MATCHED` and leaves the public
-   feed; any other pending applicants are closed as `NOT_SELECTED` in the same transaction.
+4. **A** accepts that exact terms version. The request becomes `MATCHED` and leaves every Home
+   feed (A never saw their own request there; it lives under "طلباتي"); any other pending applicants are closed as `NOT_SELECTED` in the same transaction.
 5. Handover: **A** confirms, then **B** confirms, and the status becomes `ACTIVE`. Mention that one claim alone
    already blocks ordinary cancellation.
 6. Fulfillment (the return): both confirm, so `COMPLETED` and the request becomes `FULFILLED`.
@@ -55,7 +55,8 @@ QA/defense deployment with demo-seed data. Terminology comes from
 
 ## 7:00-9:30 — Dispute and appeal with two distinct reviewers (2.5 min)
 
-Use the seeded dispute.
+Use the seeded dispute between the two lifecycle-demo accounts "تجريبي — وليد" and "تجريبي — هالة"
+(the ordinary QA accounts start with no exchanges or disputes).
 
 1. Show the case: it is linked to the exchange, and the exchange is **held** (no ordinary completion). Evidence is
    private, served through the API with `no-store`.
