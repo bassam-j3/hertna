@@ -66,6 +66,7 @@ Never commit them.
 | `DEPLOYMENT_TIER` | yes | `staging` for the QA/defense service |
 | `WEB_DIST_DIR` | yes | `../frontend/dist` (relative to `backend/`): enables same-origin web serving |
 | `DATABASE_POOL_MAX` | no | runtime pool size, default `5` (keep small on the Neon free tier) |
+| `DATABASE_TX_MAX_WAIT_MS` / `DATABASE_TX_TIMEOUT_MS` | no | interactive transaction wait/timeout, defaults `15000` / `20000` ms so a cold-woken Neon compute (~3 s first connection) does not fail requests with `P2028` |
 | `RETENTION_ACTOR_ID` | recommended | ID of an admitted, uninvolved Super Admin acting as retention officer for the daily 30/180-day purges. Unset: due purges are only reported (`RETENTION_PENDING` log) and stay pending. |
 | `SCHEDULER_ENABLED` | no | jobs run automatically in production; `false` disables them |
 | `PORT` | provided by Render | do not override |

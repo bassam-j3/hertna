@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { databasePoolMax, transactionOptions } from './database-options';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit {
@@ -10,11 +11,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
     // work runs in transactions without session state, which PgBouncer's
     // transaction mode supports. Keep the client pool small on the free tier.
     const connectionString = process.env.DATABASE_URL;
-    const parsedMax = Number(process.env.DATABASE_POOL_MAX ?? 5);
-    const max = Number.isInteger(parsedMax) && parsedMax > 0 ? parsedMax : 5;
-    const pool = new Pool({ connectionString, max });
+    const pool = new Pool({ connectionString, max: databasePoolMax() });
     const adapter = new PrismaPg(pool);
-    super({ adapter });
+    // Neon cold wake can exceed Prisma's default maxWait (2s) / timeout (5s);
+    // overridable with DATABASE_TX_MAX_WAIT_MS / DATABASE_TX_TIMEOUT_MS.
+    super({ adapter, transactionOptions: transactionOptions() });
   }
 
   async onModuleInit() {
