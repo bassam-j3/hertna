@@ -261,9 +261,6 @@ class PostsController extends StateNotifier<PostsState> {
     String? title,
     String? description,
     String? category,
-    NeedCategory? anonymousCategory,
-    NeedKind? anonymousNeed,
-    int? anonymousQuantity,
     String? imageFilePath,
     String? imageFileName,
   }) async {
@@ -284,9 +281,6 @@ class PostsController extends StateNotifier<PostsState> {
         title: title,
         description: description,
         category: category,
-        anonymousCategory: anonymousCategory,
-        anonymousNeed: anonymousNeed,
-        anonymousQuantity: anonymousQuantity,
         image: image,
       );
       await loadFirstPage();

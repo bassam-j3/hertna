@@ -352,9 +352,6 @@ class FakePostsRepository implements PostsRepository {
   String? lastTitle;
   String? lastDescription;
   String? lastCategory;
-  NeedCategory? lastAnonymousCategory;
-  NeedKind? lastAnonymousNeed;
-  int? lastAnonymousQuantity;
   String? lastNeighborhoodId;
   int createCount = 0;
   String? lastImage;
@@ -407,9 +404,6 @@ class FakePostsRepository implements PostsRepository {
     String? title,
     String? description,
     String? category,
-    NeedCategory? anonymousCategory,
-    NeedKind? anonymousNeed,
-    int? anonymousQuantity,
     String? image,
   }) async {
     createCount++;
@@ -419,21 +413,15 @@ class FakePostsRepository implements PostsRepository {
     lastTitle = title;
     lastDescription = description;
     lastCategory = category;
-    lastAnonymousCategory = anonymousCategory;
-    lastAnonymousNeed = anonymousNeed;
-    lastAnonymousQuantity = anonymousQuantity;
     lastNeighborhoodId = neighborhoodId;
     return Post(
       id: 'created',
-      title: isAnonymous ? '' : (title ?? ''),
-      description: isAnonymous ? '' : (description ?? ''),
-      category: isAnonymous ? '' : (category ?? ''),
+      title: title ?? '',
+      description: description ?? '',
+      category: category ?? '',
       urgent: urgent,
       location: '',
       isAnonymous: isAnonymous,
-      anonymousCategory: anonymousCategory,
-      anonymousNeed: anonymousNeed,
-      anonymousQuantity: anonymousQuantity,
       neighborhood: null,
       distanceBand: DistanceBand.unknown,
     );

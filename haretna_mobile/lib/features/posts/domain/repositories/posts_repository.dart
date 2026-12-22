@@ -23,9 +23,6 @@ abstract class PostsRepository {
     String? title,
     String? description,
     String? category,
-    NeedCategory? anonymousCategory,
-    NeedKind? anonymousNeed,
-    int? anonymousQuantity,
     String? image,
   });
 

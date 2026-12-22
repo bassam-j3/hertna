@@ -183,24 +183,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Anonymous mode: structured template only, no photo picker.
+      // Anonymous mode: same form and text, no photo picker.
       await tester.ensureVisible(find.byKey(const Key('anonymous_switch')));
       await tester.tap(find.byKey(const Key('anonymous_switch')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('request_photo')), findsNothing);
-      expect(find.byKey(const Key('request_title')), findsNothing);
-      await tester.ensureVisible(find.byKey(const Key('quantity_increase')));
-      await tester.tap(find.byKey(const Key('quantity_increase')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('الكمية 2'), findsOneWidget);
-
+      expect(find.text('أحتاج سلماً'), findsOneWidget);
       await tester.tap(find.text('نشر الطلب'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(posts.createCount, 1);
       expect(posts.lastIsAnonymous, isTrue);
-      expect(posts.lastAnonymousQuantity, 2);
+      expect(posts.lastTitle, 'أحتاج سلماً');
+      expect(posts.lastCategory, 'أثاث');
       expect(posts.lastUrgent, isTrue);
       expect(posts.lastImage, isNull);
       expect(posts.uploadCount, 0);

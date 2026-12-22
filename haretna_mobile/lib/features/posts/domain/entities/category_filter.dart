@@ -50,8 +50,8 @@ enum CategoryFilter {
     return null;
   }
 
-  /// Canonical option for a post. Anonymous posts are classified by their
-  /// controlled category code only.
+  /// Canonical option for a post. Older structured anonymous posts are
+  /// classified by their controlled category code.
   static CategoryFilter? of(Post post) {
     if (post.isAnonymous) {
       return fromRaw(post.anonymousCategory?.code ?? post.category);

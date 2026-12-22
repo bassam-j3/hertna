@@ -181,11 +181,27 @@ class Post {
       availability == PostAvailability.fulfilled;
 
   String get categoryLabel {
-    if (isAnonymous) return anonymousCategory?.label ?? 'غير مصنف';
+    if (isAnonymous && anonymousCategory != null) {
+      return anonymousCategory!.label;
+    }
     final controlled = CategoryFilter.fromRaw(category);
     return controlled?.label ??
         (category.trim().isEmpty ? 'غير مصنف' : category);
   }
+
+  /// Older anonymous requests were built from controlled choices only; newer
+  /// ones carry their author's own title and description.
+  bool get isStructuredAnonymous => isAnonymous && anonymousCategory != null;
+
+  String get displayTitle {
+    if (isStructuredAnonymous) return structuredSummary;
+    if (isAnonymous && title.trim().isEmpty) return 'طلب مساعدة مجهول';
+    return title;
+  }
+
+  /// Text written by the requester; empty for older structured requests.
+  String get authoredDescription =>
+      isStructuredAnonymous ? '' : description.trim();
 
   String get structuredSummary {
     final parts = <String>[

@@ -63,53 +63,28 @@ class PostsRepositoryImpl implements PostsRepository {
     String? title,
     String? description,
     String? category,
-    NeedCategory? anonymousCategory,
-    NeedKind? anonymousNeed,
-    int? anonymousQuantity,
     String? image,
   }) async {
-    final Map<String, dynamic> payload;
-    if (isAnonymous) {
-      if (anonymousCategory == null ||
-          anonymousNeed == null ||
-          anonymousQuantity == null ||
-          anonymousQuantity < 1 ||
-          anonymousQuantity > 100) {
-        throw const ServerFailure(
-          'أكمل التصنيف ونوع الحاجة والكمية بين 1 و100.',
-        );
-      }
-      // Strict structured anonymous payload. No free text, photo, tag,
-      // location string or caller coordinate is ever sent.
-      payload = {
-        'type': 'REQUEST',
-        'isAnonymous': true,
-        'anonymousCategoryCode': anonymousCategory.code,
-        'anonymousNeedCode': anonymousNeed.code,
-        'anonymousQuantity': anonymousQuantity,
-        'urgent': urgent,
-        if (neighborhoodId != null && neighborhoodId.isNotEmpty)
-          'neighborhoodId': neighborhoodId,
-      };
-    } else {
-      final cleanTitle = title?.trim() ?? '';
-      final cleanCategory = category?.trim() ?? '';
-      if (cleanTitle.isEmpty || cleanCategory.isEmpty) {
-        throw const ServerFailure('أدخل عنوان الطلب والفئة.');
-      }
-      payload = {
-        'type': 'REQUEST',
-        'isAnonymous': false,
-        'title': cleanTitle,
-        'category': cleanCategory,
-        'urgent': urgent,
-        if (description != null && description.trim().isNotEmpty)
-          'description': description.trim(),
-        if (image != null && image.trim().isNotEmpty) 'image': image.trim(),
-        if (neighborhoodId != null && neighborhoodId.isNotEmpty)
-          'neighborhoodId': neighborhoodId,
-      };
+    final cleanTitle = title?.trim() ?? '';
+    final cleanCategory = category?.trim() ?? '';
+    if (cleanTitle.isEmpty || cleanCategory.isEmpty) {
+      throw const ServerFailure('أدخل عنوان الطلب والفئة.');
     }
+    // Named and anonymous requests share one payload. A photo can identify its
+    // owner, so it is never sent with an anonymous request.
+    final payload = <String, dynamic>{
+      'type': 'REQUEST',
+      'isAnonymous': isAnonymous,
+      'title': cleanTitle,
+      'category': cleanCategory,
+      'urgent': urgent,
+      if (description != null && description.trim().isNotEmpty)
+        'description': description.trim(),
+      if (!isAnonymous && image != null && image.trim().isNotEmpty)
+        'image': image.trim(),
+      if (neighborhoodId != null && neighborhoodId.isNotEmpty)
+        'neighborhoodId': neighborhoodId,
+    };
 
     try {
       return await _remote.createPost(payload);

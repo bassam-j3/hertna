@@ -12,7 +12,8 @@ import '../../domain/entities/post.dart';
 /// (or a hidden-identity avatar), neighborhood, coarse distance band and
 /// relative time. Urgent requests use the warm urgent card surface.
 ///
-/// Anonymous requests never render a name, avatar, photo or free text.
+/// Anonymous requests show their title and description but never a name,
+/// avatar or photo.
 class PostCard extends StatelessWidget {
   final Post post;
   final VoidCallback onTap;
@@ -36,11 +37,6 @@ class PostCard extends StatelessWidget {
     final photo = post.isAnonymous ? null : resolveMediaUrl(post.image);
     final ownerLabel =
         post.isAnonymous ? 'هوية صاحب الطلب مخفية' : (post.user?.name ?? 'جار');
-    final displayTitle = post.isAnonymous
-        ? (post.structuredSummary.isEmpty
-            ? 'طلب مساعدة مجهول'
-            : post.structuredSummary)
-        : post.title;
     final radius = BorderRadius.circular(16);
     final borderColor = post.urgent
         ? c.accent.withValues(alpha: context.isDarkMode ? 0.45 : 0.35)
@@ -108,7 +104,7 @@ class PostCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        displayTitle,
+                        post.displayTitle,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -118,11 +114,10 @@ class PostCard extends StatelessWidget {
                           color: c.textPrimary,
                         ),
                       ),
-                      if (!post.isAnonymous &&
-                          post.description.trim().isNotEmpty) ...[
+                      if (post.authoredDescription.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
-                          post.description,
+                          post.authoredDescription,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

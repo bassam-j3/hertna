@@ -185,11 +185,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SelectableText(
-                        post.isAnonymous
-                            ? 'الطلبات المجهولة تعرض فقط التصنيف ونوع الحاجة والكمية؛ لا يوجد وصف حر.'
-                            : (post.description.isEmpty
-                                ? 'لم يضف صاحب الطلب وصفاً.'
-                                : post.description),
+                        post.authoredDescription.isEmpty
+                            ? 'لم يضف صاحب الطلب وصفاً.'
+                            : post.authoredDescription,
                         style: TextStyle(
                           fontSize: 14,
                           height: 1.7,
@@ -201,7 +199,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                         const HaretnaNotice(
                           icon: Icons.shield_outlined,
                           text:
-                              'طلب مجهول: يعرض التطبيق التصنيف والكمية فقط. لا يُرسل أو يُعرض اسم أو هاتف أو صور أو إحداثيات.',
+                              'طلب مجهول: لا يُعرض اسم صاحب الطلب أو هاتفه أو صورته أو عنوانه.',
                         ),
                       ],
                     ],
@@ -319,11 +317,6 @@ class _HeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.haretna;
-    final displayTitle = post.isAnonymous
-        ? (post.structuredSummary.isEmpty
-            ? 'طلب مساعدة مجهول'
-            : post.structuredSummary)
-        : post.title;
     return HaretnaSectionCard(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -356,7 +349,7 @@ class _HeaderCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            displayTitle,
+            post.displayTitle,
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
@@ -364,13 +357,6 @@ class _HeaderCard extends StatelessWidget {
               color: c.textPrimary,
             ),
           ),
-          if (post.isAnonymous && post.structuredSummary.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'تصنيف منظم فقط — لا عنوان أو وصف حر.',
-              style: TextStyle(fontSize: 13, color: c.textSecondary),
-            ),
-          ],
           const SizedBox(height: 12),
           Wrap(
             spacing: 16,

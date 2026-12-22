@@ -6,6 +6,7 @@ import 'package:haretna_mobile/features/posts/data/models/post_model.dart';
 import 'package:haretna_mobile/features/posts/data/repositories/posts_repository_impl.dart';
 import 'package:haretna_mobile/features/posts/domain/entities/post.dart';
 import 'package:haretna_mobile/features/posts/presentation/screens/post_detail_screen.dart';
+import 'package:haretna_mobile/features/posts/presentation/widgets/post_card.dart';
 import 'package:haretna_mobile/features/swaps/data/repositories/swaps_repository_impl.dart';
 
 import 'fakes/fake_repositories.dart';
@@ -14,14 +15,16 @@ import 'helpers.dart';
 void main() {
   setUpAll(configureTestFonts);
 
-  Future<void> pumpDetail(WidgetTester tester, String postId) async {
+  Future<void> pumpDetail(WidgetTester tester, String postId,
+      {List<Post>? posts}) async {
     useTallSurface(tester);
     await tester.pumpWidget(
       testApp(
         child: PostDetailScreen(postId: postId),
         overrides: [
           authOverride(),
-          postsRepositoryProvider.overrideWithValue(FakePostsRepository()),
+          postsRepositoryProvider
+              .overrideWithValue(FakePostsRepository(posts: posts)),
           swapsRepositoryProvider.overrideWithValue(FakeSwapsRepository()),
         ],
       ),
@@ -242,5 +245,44 @@ void main() {
 
     expect(find.text('تقديم عرض مساعدة'), findsOneWidget);
     expect(find.byKey(const Key('anonymous_apply_blocked')), findsNothing);
+  });
+
+  final authoredAnonymous = PostModel.fromJson({
+    'id': 'p-free',
+    'title': 'حليب أطفال',
+    'description': 'لرضيع عمره ستة أشهر',
+    'category': 'طعام',
+    'urgent': false,
+    'location': '',
+    'isAnonymous': true,
+    'user': {'id': 'secret', 'name': 'اسم سري'},
+  });
+
+  testWidgets('anonymous card shows its own title and description, no author',
+      (tester) async {
+    final post = authoredAnonymous;
+    expect(post.user, isNull);
+    expect(post.categoryLabel, 'طعام');
+
+    await tester.pumpWidget(testApp(
+      overrides: [authOverride(state: authenticatedState())],
+      child: Scaffold(body: PostCard(post: post, onTap: () {})),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('حليب أطفال'), findsOneWidget);
+    expect(find.text('لرضيع عمره ستة أشهر'), findsOneWidget);
+    expect(find.text('مجهول'), findsOneWidget);
+    expect(find.textContaining('اسم سري'), findsNothing);
+  });
+
+  testWidgets('anonymous detail shows its own title and description, no author',
+      (tester) async {
+    final post = authoredAnonymous;
+    await pumpDetail(tester, post.id, posts: [post]);
+    expect(find.text('حليب أطفال'), findsWidgets);
+    expect(find.text('لرضيع عمره ستة أشهر'), findsOneWidget);
+    expect(find.text('مجهول'), findsOneWidget);
+    expect(find.textContaining('لا عنوان أو وصف حر'), findsNothing);
+    expect(find.textContaining('اسم سري'), findsNothing);
   });
 }

@@ -4,7 +4,6 @@ import 'package:haretna_mobile/core/errors/failures.dart';
 import 'package:haretna_mobile/features/posts/data/datasources/posts_remote_data_source.dart';
 import 'package:haretna_mobile/features/posts/data/models/post_model.dart';
 import 'package:haretna_mobile/features/posts/data/repositories/posts_repository_impl.dart';
-import 'package:haretna_mobile/features/posts/domain/entities/post.dart';
 
 class _CapturingDataSource extends PostsRemoteDataSource {
   _CapturingDataSource() : super(Dio());
@@ -30,7 +29,7 @@ class _CapturingDataSource extends PostsRemoteDataSource {
 }
 
 void main() {
-  test('anonymous creation sends no free text, media, tags or coordinates',
+  test('anonymous creation sends the same text but never media or location',
       () async {
     final remote = _CapturingDataSource();
     final repository = PostsRepositoryImpl(remote);
@@ -39,36 +38,21 @@ void main() {
       isAnonymous: true,
       urgent: true,
       neighborhoodId: 'n1',
-      anonymousCategory: NeedCategory.medical,
-      anonymousNeed: NeedKind.delivery,
-      anonymousQuantity: 7,
-      title: 'should be ignored',
-      description: 'should be ignored',
-      category: 'should be ignored',
+      title: '  حليب أطفال ',
+      description: ' لرضيع ',
+      category: 'طعام',
+      image: '/api/media/private',
     );
 
-    final payload = remote.lastPayload!;
-    expect(payload['type'], 'REQUEST');
-    expect(payload['isAnonymous'], isTrue);
-    expect(payload['anonymousCategoryCode'], 'MEDICAL');
-    expect(payload['anonymousNeedCode'], 'DELIVERY');
-    expect(payload['anonymousQuantity'], 7);
-    expect(payload['urgent'], isTrue);
-    expect(payload['neighborhoodId'], 'n1');
-    for (final forbidden in [
-      'title',
-      'description',
-      'category',
-      'image',
-      'tags',
-      'location',
-      'lat',
-      'lng',
-      'latitude',
-      'longitude',
-    ]) {
-      expect(payload.containsKey(forbidden), isFalse, reason: forbidden);
-    }
+    expect(remote.lastPayload, {
+      'type': 'REQUEST',
+      'isAnonymous': true,
+      'title': 'حليب أطفال',
+      'description': 'لرضيع',
+      'category': 'طعام',
+      'urgent': true,
+      'neighborhoodId': 'n1',
+    });
   });
 
   test('ordinary request is explicitly REQUEST and carries only allowed fields',
@@ -95,7 +79,7 @@ void main() {
     expect(payload.containsKey('image'), isFalse);
   });
 
-  test('malformed anonymous structure is rejected before any request',
+  test('an anonymous request without a title is rejected before any request',
       () async {
     final remote = _CapturingDataSource();
     final repository = PostsRepositoryImpl(remote);
@@ -105,9 +89,8 @@ void main() {
         isAnonymous: true,
         urgent: false,
         neighborhoodId: 'n1',
-        anonymousCategory: NeedCategory.food,
-        anonymousNeed: NeedKind.item,
-        anonymousQuantity: 0,
+        title: '  ',
+        category: 'طعام',
       ),
       throwsA(isA<Failure>()),
     );

@@ -570,12 +570,7 @@ class _PreviewCard extends StatelessWidget {
     final c = context.haretna;
     final post = cluster.posts[index];
     final total = cluster.posts.length;
-    // Anonymous requests show only their structured summary — never a name.
-    final title = post.isAnonymous
-        ? (post.structuredSummary.isEmpty
-            ? 'طلب مساعدة مجهول'
-            : post.structuredSummary)
-        : post.title;
+    final title = post.displayTitle;
     final tone = post.urgent ? c.brandGold : c.primary;
     return Material(
       key: const Key('map_preview_card'),

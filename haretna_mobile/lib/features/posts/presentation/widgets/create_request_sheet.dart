@@ -16,10 +16,9 @@ import '../controllers/posts_controller.dart';
 /// The structured REQUEST sheet opened by the shell's "إضافة" button
 /// (Stitch v2 "Add Request" bottom sheet).
 ///
-/// Every post is a REQUEST. Ordinary requests have a title, optional details,
-/// a category and an optional photo. Anonymous requests are built from the
-/// controlled template only (category, need kind, quantity): no free text,
-/// photo or tags ever leave the device for them.
+/// Every post is a REQUEST. Named and anonymous requests use the same form: a
+/// title, optional details, a category, a neighborhood and a priority. Only the
+/// photo is unavailable for anonymous requests, because it can identify them.
 class CreateRequestSheet extends ConsumerStatefulWidget {
   const CreateRequestSheet({super.key});
 
@@ -49,7 +48,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
-  final _quantityController = TextEditingController(text: '1');
   final _picker = ImagePicker();
 
   bool _anonymous = false;
@@ -57,8 +55,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
   bool _submitting = false;
   String? _error;
   String _categoryLabel = NeedCategory.tools.label;
-  NeedCategory _anonymousCategory = NeedCategory.food;
-  NeedKind _anonymousNeed = NeedKind.item;
   String? _neighborhoodId;
   XFile? _photo;
 
@@ -73,7 +69,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _quantityController.dispose();
     super.dispose();
   }
 
@@ -93,12 +88,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     }
   }
 
-  void _stepQuantity(int delta) {
-    final current = int.tryParse(_quantityController.text.trim()) ?? 1;
-    final next = (current + delta).clamp(1, 100);
-    setState(() => _quantityController.text = '$next');
-  }
-
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = ref.read(authControllerProvider);
@@ -108,11 +97,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     }
     if (_neighborhoodId == null || _neighborhoodId!.isEmpty) {
       setState(() => _error = 'اختر الحي من قائمة الأحياء المفعّلة.');
-      return;
-    }
-    final quantity = int.tryParse(_quantityController.text.trim());
-    if (_anonymous && (quantity == null || quantity < 1 || quantity > 100)) {
-      setState(() => _error = 'أدخل كمية صحيحة بين 1 و100.');
       return;
     }
 
@@ -126,12 +110,9 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
               isAnonymous: _anonymous,
               urgent: _urgent,
               neighborhoodId: _neighborhoodId,
-              title: _anonymous ? null : _titleController.text,
-              description: _anonymous ? null : _descriptionController.text,
-              category: _anonymous ? null : _categoryLabel,
-              anonymousCategory: _anonymous ? _anonymousCategory : null,
-              anonymousNeed: _anonymous ? _anonymousNeed : null,
-              anonymousQuantity: _anonymous ? quantity : null,
+              title: _titleController.text,
+              description: _descriptionController.text,
+              category: _categoryLabel,
               imageFilePath: photo?.path,
               imageFileName: photo?.name,
             );
@@ -229,10 +210,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                               }),
                     ),
                     const SizedBox(height: 20),
-                    if (!_anonymous)
-                      ..._ordinaryFields(context)
-                    else
-                      ..._anonymousFields(context),
+                    ..._contentFields(context),
                     const SizedBox(height: 20),
                     const _FieldLabel('الحي'),
                     neighborhoods.when(
@@ -352,7 +330,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     );
   }
 
-  List<Widget> _ordinaryFields(BuildContext context) {
+  List<Widget> _contentFields(BuildContext context) {
     final c = context.haretna;
     return [
       const _FieldLabel('عنوان الطلب'),
@@ -397,7 +375,13 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
       ),
       const SizedBox(height: 8),
       const _FieldLabel('صورة (اختياري)'),
-      if (_photo == null)
+      if (_anonymous)
+        const HaretnaNotice(
+          key: Key('anonymous_photo_note'),
+          icon: Icons.no_photography_outlined,
+          text: 'لا يمكن إرفاق صورة بطلب مجهول، لأن الصورة قد تكشف هويتك.',
+        )
+      else if (_photo == null)
         InkWell(
           key: const Key('request_photo'),
           onTap: _submitting ? null : _pickPhoto,
@@ -464,111 +448,6 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     ];
   }
 
-  List<Widget> _anonymousFields(BuildContext context) {
-    final c = context.haretna;
-    return [
-      const _FieldLabel('تصنيف الحاجة'),
-      Wrap(
-        key: const Key('anonymous_category'),
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final category in NeedCategory.values)
-            _CategoryChip(
-              label: category.label,
-              selected: _anonymousCategory == category,
-              onTap: _submitting
-                  ? null
-                  : () => setState(() => _anonymousCategory = category),
-            ),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const _FieldLabel('نوع الحاجة'),
-      Wrap(
-        key: const Key('anonymous_need'),
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final need in NeedKind.values)
-            _CategoryChip(
-              label: need.label,
-              selected: _anonymousNeed == need,
-              onTap: _submitting
-                  ? null
-                  : () => setState(() => _anonymousNeed = need),
-            ),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const _FieldLabel('الكمية (1–100)'),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _StepButton(
-            key: const Key('quantity_increase'),
-            icon: Icons.add_rounded,
-            tooltip: 'زيادة',
-            onPressed: _submitting ? null : () => _stepQuantity(1),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextFormField(
-              key: const Key('anonymous_quantity'),
-              controller: _quantityController,
-              enabled: !_submitting,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.center,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              onChanged: (_) => setState(() {}),
-              decoration: _inputDecoration(context),
-              validator: (value) {
-                final parsed = int.tryParse(value?.trim() ?? '');
-                if (parsed == null || parsed < 1 || parsed > 100) {
-                  return 'الكمية بين 1 و100';
-                }
-                return null;
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          _StepButton(
-            key: const Key('quantity_decrease'),
-            icon: Icons.remove_rounded,
-            tooltip: 'إنقاص',
-            onPressed: _submitting ? null : () => _stepQuantity(-1),
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: c.primarySurface,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.visibility_outlined, size: 18, color: c.primary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'المعاينة: ${_anonymousCategory.label} • ${_anonymousNeed.label} • الكمية ${_quantityController.text}',
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
-                  fontWeight: FontWeight.w600,
-                  color: c.textPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ];
-  }
-
   InputDecoration _inputDecoration(
     BuildContext context, {
     String? hint,
@@ -605,7 +484,7 @@ class _FieldLabel extends StatelessWidget {
   }
 }
 
-/// Request-identity toggle card (named vs. anonymous structured request).
+/// Request-identity toggle card (named vs. anonymous request).
 class _AnonymousToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -641,7 +520,7 @@ class _AnonymousToggle extends StatelessWidget {
           ),
         ),
         subtitle: Text(
-          'يُبنى العنوان والوصف من تصنيفات مضبوطة فقط، دون نص حر أو صورة أو وسوم.',
+          'يُخفي اسمك ورقم هاتفك وصورتك الشخصية عن الجيران. العنوان والوصف يظهران لهم، فلا تكتب فيهما ما يدل عليك.',
           style: TextStyle(fontSize: 12, height: 1.5, color: c.textSecondary),
         ),
       ),
@@ -743,40 +622,6 @@ class _OptionTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _StepButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  const _StepButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.haretna;
-    return SizedBox(
-      width: 52,
-      height: 52,
-      child: IconButton.outlined(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        style: IconButton.styleFrom(
-          foregroundColor: c.primary,
-          side: BorderSide(color: c.border),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-        icon: Icon(icon),
       ),
     );
   }
