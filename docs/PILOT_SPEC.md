@@ -107,7 +107,7 @@ No automatic promotion of a runner-up. Only requester-controlled reopening after
 
 ### Terms and confirmations
 
-Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and agreed conditions. Loan requires a return obligation and due date; donation/service forbid loan-return fields. This matching interface is not a post-creation kind selector. Do not infer assistance kind from category, urgency, or old required dates.
+Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and optional free-text conditions (empty when omitted, at most 4000 characters). Loan requires a return obligation and due date; donation/service forbid loan-return fields. This matching interface is not a post-creation kind selector. Do not infer assistance kind from category, urgency, or old required dates.
 
 Requester accepts an exact current proposal/version. Store accepted version immutably. Helper-proposed amendments require both participants' explicit agreement to that exact changed version before replacing the current accepted version. Existing terms remain in effect until both agree; historical handover/return evidence is never rewritten. Term amendments cannot retroactively invalidate an actual handover claim or create success. Reminders use the current agreed loan due date and cancel stale reminder work when an amendment takes effect.
 

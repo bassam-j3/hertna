@@ -355,12 +355,22 @@ export class SwapsService {
     if (plannedStartAt && dueAt && dueAt <= plannedStartAt) {
       throw new BadRequestException('SWAP_RESOURCE_UNAVAILABLE');
     }
-    const conditions =
-      typeof body?.conditions === 'string' ? body.conditions : '';
-    const trimmed = conditions.trim();
-    if (trimmed.length < 1 || trimmed.length > 4000) {
+    // The free-text terms description is optional: omitted, null or blank
+    // input is stored as ''. A present value keeps its existing storage and
+    // the 4000-character ceiling; any non-string value is refused.
+    const rawConditions = body?.conditions;
+    if (
+      rawConditions !== undefined &&
+      rawConditions !== null &&
+      typeof rawConditions !== 'string'
+    ) {
       throw new BadRequestException('SWAP_RESOURCE_UNAVAILABLE');
     }
+    const trimmed = (rawConditions ?? '').trim();
+    if (trimmed.length > 4000) {
+      throw new BadRequestException('SWAP_RESOURCE_UNAVAILABLE');
+    }
+    const conditions = trimmed.length === 0 ? '' : (rawConditions as string);
     return {
       assistanceKind: kind,
       returnRequired,
