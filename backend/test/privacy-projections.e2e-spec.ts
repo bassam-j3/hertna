@@ -453,17 +453,45 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
     });
   });
 
-  it('refuses anonymous swap linkage and suppresses anonymous-linked exchanges', async () => {
+  // A41 supersedes the W04 'no anonymous swap linkage' rule for exchanges:
+  // a helper may apply to a safe anonymous request, but every projection the
+  // helper or an unrelated user can reach stays free of author identifiers.
+  // The full lifecycle probe lives in anonymous-exchange.e2e-spec.ts.
+  it('lets a helper apply to a safe anonymous request without author linkage', async () => {
+    const author = fixtures.actors.helperTwo;
+    const authorValues = [
+      author.id,
+      author.name,
+      author.phone,
+      ...(author.avatar ? [author.avatar] : []),
+    ];
+    const authorKeys = ['userId', 'authorId', 'lenderId', 'borrowerId', 'user'];
     const foreign = await login('foreignUser');
-    const denied = await http()
+    const applied = await http()
       .post('/api/swaps')
       .auth(foreign, { type: 'bearer' })
-      .send({
-        postId: seeds.anonymousId,
-        startDate: '2026-11-02T10:00:00.000Z',
-        dueDate: '2026-11-09T10:00:00.000Z',
-      });
-    expectSafeError(denied, 404, 'SWAP_RESOURCE_UNAVAILABLE');
+      .send({ postId: seeds.anonymousId });
+    requireStatus(applied, 201);
+    const created = objectBody(applied.body);
+    requireCondition(
+      created.title === anonymousPostContent('FOOD', 'ITEM', 2).title,
+      'W04_PRIVACY_ANON_SWAP_TITLE',
+    );
+    requireCondition(
+      objectBody(created.counterpart).alias === 'requester',
+      'W04_PRIVACY_ANON_SWAP_ALIAS',
+    );
+    assertNoPrivateData(applied.body, {
+      privateValues: [...authorValues, ...fixtures.privateValues],
+      forbiddenKeys: [...authorKeys, 'postId'],
+    });
+
+    // Unsafe historic anonymous rows stay quarantined from applications.
+    const unsafe = await http()
+      .post('/api/swaps')
+      .auth(foreign, { type: 'bearer' })
+      .send({ postId: seeds.unsafeAnonymousId });
+    expectSafeError(unsafe, 404, 'SWAP_RESOURCE_UNAVAILABLE');
 
     const linkedCount = await owned.prisma.swapItem.count({
       where: {
@@ -474,7 +502,11 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
     });
     requireCondition(linkedCount === 2, 'W04_PRIVACY_SWAP_FIXTURE');
 
-    for (const alias of ['helperTwo', 'helperOne'] as ActorAlias[]) {
+    for (const alias of [
+      'helperTwo',
+      'helperOne',
+      'foreignUser',
+    ] as ActorAlias[]) {
       const response = await http()
         .get('/api/swaps/my-swaps')
         .auth(await login(alias), { type: 'bearer' });
@@ -484,8 +516,7 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
         const rows = listRows(body[group]);
         const ids = rows.map((row) => String(row.id));
         requireCondition(
-          !ids.includes(seeds.swapAnonymousId) &&
-            !ids.includes(seeds.swapUnsafeAnonymousId),
+          !ids.includes(seeds.swapUnsafeAnonymousId),
           'W04_PRIVACY_SWAP_LEAK',
         );
         for (const row of rows) {
@@ -493,10 +524,25 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
           requireCondition(!('authorId' in row), 'W04_PRIVACY_SWAP_AUTHOR');
         }
       }
+      // The author's own list naturally shows their own request; every other
+      // audience must not see any author identifier.
       assertNoPrivateData(response.body, {
-        privateValues: fixtures.privateValues,
+        privateValues:
+          alias === 'helperTwo'
+            ? fixtures.privateValues
+            : [...authorValues, ...fixtures.privateValues],
+        forbiddenKeys: authorKeys,
       });
     }
+
+    // An unrelated user learns nothing about the new exchange.
+    const unrelated = await http()
+      .get(`/api/swaps/${String(created.id)}`)
+      .auth(await login('requester'), { type: 'bearer' });
+    requireStatus(unrelated, 404);
+    assertNoPrivateData(unrelated.body, {
+      privateValues: [...authorValues, ...fixtures.privateValues],
+    });
   });
 
   it('keeps alerts and notifications recipient-scoped', async () => {

@@ -56,6 +56,30 @@ function omitFields(row: object, keys: string[]): Record<string, unknown> {
   return copy;
 }
 
+/**
+ * A41: a participant's view of a case on an anonymous request names both
+ * parties only by exchange alias. Every string equal to a participant's
+ * account ID, wherever it sits in the case graph (swap, opener, submission
+ * author/speaker, evidence submitter/creator, notice party), is replaced.
+ */
+function aliasParticipantIds(
+  value: unknown,
+  aliases: ReadonlyMap<string, string>,
+): unknown {
+  if (typeof value === 'string') return aliases.get(value) ?? value;
+  if (Array.isArray(value)) {
+    return value.map((item) => aliasParticipantIds(item, aliases));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    copy[key] = aliasParticipantIds(item, aliases);
+  }
+  return copy;
+}
+
 function asText(value: unknown, fallback = ''): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') {
@@ -313,11 +337,24 @@ export class DisputesService {
     });
 
     const safeCase = omitFields(c, []);
-    return {
+    const view = {
       ...safeCase,
       submissions,
       evidence,
     };
+    if (!isParticipant || !swap.postId) return view;
+    const post = await this.prisma.post.findUnique({
+      where: { id: swap.postId },
+      select: { isAnonymous: true },
+    });
+    if (!post?.isAnonymous) return view;
+    return aliasParticipantIds(
+      view,
+      new Map([
+        [swap.borrowerId, 'requester'],
+        [swap.lenderId, 'helper'],
+      ]),
+    ) as typeof view;
   }
 
   async addSubmission(

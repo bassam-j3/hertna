@@ -536,7 +536,18 @@ export class PostsService {
       }
     }
 
-    return this.persistOwnerUpdate(existing, data);
+    // A41: once any helper has applied, the anonymous request is tied to an
+    // exchange; publishing its author would disclose the requester to that
+    // helper without a consent grant. The parent lock serializes this check
+    // with a concurrent application.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM posts WHERE id = ${existing.id} FOR UPDATE`;
+      const linked = await tx.swapItem.count({
+        where: { postId: existing.id },
+      });
+      if (linked > 0) throw new ConflictException('POST_ANONYMOUS_UNAVAILABLE');
+      return this.persistOwnerUpdate(existing, data, tx);
+    });
   }
 
   private async updateOrdinary(existing: MutablePost, dto: UpdatePostDto) {
@@ -662,13 +673,14 @@ export class PostsService {
   private async persistOwnerUpdate(
     existing: MutablePost,
     data: Prisma.PostUpdateInput,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     try {
       const versioned: Prisma.PostUpdateInput =
         existing.recordContract === 'PILOT'
           ? { ...data, version: { increment: 1 } }
           : data;
-      const row = await this.prisma.post.update({
+      const row = await db.post.update({
         where: { id: existing.id, ...this.mutableGuard(existing) },
         data: versioned,
         select: POST_AUDIENCE_SELECT,

@@ -9,7 +9,6 @@ import { CreateSwapDto } from './dto/create-swap.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   Prisma,
-  PostType,
   SwapStatus,
   AssistanceKind,
   ConfirmationPhase,
@@ -23,12 +22,56 @@ import {
 import { OutboxService } from '../outbox/outbox.service';
 import { ConsentsService } from './consents.service';
 import { ClockService } from '../common/clock.service';
+import {
+  REQUEST_AUDIENCE_WHERE,
+  anonymousPostContent,
+  isSerializableAnonymousPost,
+  type AnonymousPostContentFields,
+} from '../common/projections/post.projections';
 
 const MAX_REASON_LENGTH = 200;
 
+// The structured anonymous fields let a participant-facing title be rendered
+// from the approved templates; persisted text is never echoed for an
+// anonymous request (A16/A31/A41).
+const PARTICIPANT_POST_CONTENT_SELECT = {
+  isAnonymous: true,
+  category: true,
+  anonymousCategoryCode: true,
+  anonymousNeedCode: true,
+  anonymousQuantity: true,
+  title: true,
+  description: true,
+  location: true,
+  image: true,
+  tags: true,
+} satisfies Prisma.PostSelect;
+
+/**
+ * Participant-facing request title. Ordinary requests show their title; an
+ * anonymous request shows only its generated structured title, and an unsafe
+ * historic anonymous row shows nothing.
+ */
+function participantRequestTitle(
+  post: AnonymousPostContentFields | null | undefined,
+): string | null {
+  if (!post) return null;
+  if (!post.isAnonymous) return post.title;
+  if (!isSerializableAnonymousPost(post)) return null;
+  return anonymousPostContent(
+    post.anonymousCategoryCode,
+    post.anonymousNeedCode,
+    post.anonymousQuantity,
+  ).title;
+}
+
 const PARTICIPANT_SNAPSHOT_INCLUDE = {
   post: {
-    select: { title: true, availability: true, matchedSwapId: true },
+    select: {
+      ...PARTICIPANT_POST_CONTENT_SELECT,
+      availability: true,
+      matchedSwapId: true,
+    },
   },
   currentAcceptedTerms: true,
   terms: {
@@ -249,7 +292,7 @@ export class SwapsService {
       // Only the requester owns the request; the helper's view stays
       // request-ID free (W10 reopen no longer needs a title lookup).
       ...(role === 'requester' ? { postId: swap.postId } : {}),
-      title: swap.post?.title ?? null,
+      title: participantRequestTitle(swap.post),
       status: swap.status,
       version: swap.version,
       myRole: role,
@@ -333,22 +376,28 @@ export class SwapsService {
       throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
     return this.prisma.$transaction(async (tx) => {
       await this.lockPost(tx, createSwapDto.postId!);
+      // A41: helpers may apply to ordinary and structurally safe anonymous
+      // requests. The exchange links the accounts server-side only; every
+      // participant projection stays alias-only, and an anonymous request is
+      // shown through its generated structured title.
       const post = await tx.post.findFirst({
         where: {
           id: createSwapDto.postId,
-          isAnonymous: false,
-          type: PostType.REQUEST,
+          ...REQUEST_AUDIENCE_WHERE,
         },
         select: {
+          ...PARTICIPANT_POST_CONTENT_SELECT,
           id: true,
           userId: true,
-          title: true,
           availability: true,
           recordContract: true,
           neighborhoodId: true,
         },
       });
       if (!post) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+      const requestTitle = participantRequestTitle(post);
+      if (requestTitle === null)
+        throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
       if (post.userId === currentUserId)
         throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
       if (post.availability && post.availability !== 'OPEN') {
@@ -367,7 +416,7 @@ export class SwapsService {
 
       const swap = await tx.swapItem.create({
         data: {
-          title: post.title,
+          title: requestTitle,
           startDate: createSwapDto.startDate
             ? new Date(createSwapDto.startDate)
             : null,
@@ -385,7 +434,7 @@ export class SwapsService {
           neighborhoodId: post.neighborhoodId,
           requestSnapshot:
             post.recordContract === 'PILOT'
-              ? { title: post.title }
+              ? { title: requestTitle }
               : Prisma.JsonNull,
           requesterAlias: 'requester',
           helperAlias: 'helper',
@@ -413,7 +462,7 @@ export class SwapsService {
     const asRequester = await this.prisma.swapItem.findMany({
       where: {
         ...swapRequesterWhere(userId),
-        post: { isAnonymous: false, type: PostType.REQUEST },
+        post: REQUEST_AUDIENCE_WHERE,
       },
       include,
       orderBy: { createdAt: 'desc' },
@@ -421,7 +470,7 @@ export class SwapsService {
     const asHelper = await this.prisma.swapItem.findMany({
       where: {
         ...swapHelperWhere(userId),
-        post: { isAnonymous: false, type: PostType.REQUEST },
+        post: REQUEST_AUDIENCE_WHERE,
       },
       include,
       orderBy: { createdAt: 'desc' },
