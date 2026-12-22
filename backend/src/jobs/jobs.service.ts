@@ -1,4 +1,5 @@
 import {
+  BeforeApplicationShutdown,
   Injectable,
   Logger,
   OnApplicationBootstrap,
@@ -23,6 +24,9 @@ export const JOB_INTERVALS_MS = {
 
 export type JobName = keyof typeof JOB_INTERVALS_MS;
 
+/** Upper bound of delivery passes per outbox job run (each ≤ 100 events). */
+const OUTBOX_MAX_PASSES = 10;
+
 /** A loggable code only: exception class and, for HTTP errors, status. */
 function failureCode(error: unknown): string {
   if (!(error instanceof Error)) return 'Error';
@@ -42,6 +46,18 @@ export function schedulerEnabled(
 }
 
 /**
+ * Immediate outbox delivery after a mutating request ("kick"). On wherever
+ * the scheduler is on; OUTBOX_KICK_ENABLED=true turns on only the kick (used
+ * by tests that must not start the timers), and =false turns it off.
+ */
+export function outboxKickEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (env.OUTBOX_KICK_ENABLED === 'false') return false;
+  return env.OUTBOX_KICK_ENABLED === 'true' || schedulerEnabled(env);
+}
+
+/**
  * In-process scheduled jobs (W14 stage 3). Each job runs once at boot and
  * then on its interval. An in-memory flag prevents a job from overlapping
  * itself; cross-instance overlap during a redeploy is already safe through
@@ -50,11 +66,19 @@ export function schedulerEnabled(
  */
 @Injectable()
 export class JobsService
-  implements OnApplicationBootstrap, OnApplicationShutdown
+  implements
+    OnApplicationBootstrap,
+    BeforeApplicationShutdown,
+    OnApplicationShutdown
 {
   private readonly logger = new Logger('W14Jobs');
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly running = new Set<JobName>();
+  /** Jobs kicked while running: exactly one follow-up run each. */
+  private readonly followUp = new Set<JobName>();
+  private readonly inFlight = new Set<Promise<unknown>>();
+  private readonly kickEnabled = outboxKickEnabled();
+  private closing = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -78,9 +102,32 @@ export class JobsService
     this.logger.log('SCHEDULER_STARTED');
   }
 
+  /** Lets an in-flight kicked run finish before Prisma disconnects. */
+  async beforeApplicationShutdown(): Promise<void> {
+    this.closing = true;
+    this.followUp.clear();
+    await Promise.allSettled([...this.inFlight]);
+  }
+
   onApplicationShutdown(): void {
+    this.closing = true;
     for (const timer of this.timers) clearInterval(timer);
     this.timers.length = 0;
+  }
+
+  /**
+   * Best-effort immediate run, fire-and-forget: runs now or, if the job is
+   * already running, schedules exactly one follow-up run when it finishes (so
+   * events committed during the current run are not left for the timer). The
+   * interval timer stays the safety net. Never throws.
+   */
+  kick(name: JobName = 'outbox'): void {
+    if (!this.kickEnabled || this.closing) return;
+    if (this.running.has(name)) {
+      this.followUp.add(name);
+      return;
+    }
+    this.track(this.runJob(name));
   }
 
   /** Runs one job unless it is already running. Never throws. */
@@ -88,19 +135,39 @@ export class JobsService
     if (this.running.has(name)) return 'skipped';
     this.running.add(name);
     try {
-      if (name === 'outbox') await this.outbox.run();
+      if (name === 'outbox') await this.drainOutbox();
       else if (name === 'loanReminders') await this.outbox.sweepLoanReminders();
       else await this.sweepRetention();
       return 'ran';
     } catch (error) {
       // Codes only: no payloads, IDs or personal data in logs.
-      this.logger.warn(
-        `JOB_FAILED ${name} ${error instanceof Error ? error.name : 'Error'}`,
-      );
+      this.logger.warn(`JOB_FAILED ${name} ${failureCode(error)}`);
       return 'failed';
     } finally {
       this.running.delete(name);
+      if (this.followUp.delete(name) && !this.closing) {
+        this.track(this.runJob(name));
+      }
     }
+  }
+
+  /**
+   * One delivery pass claims at most one batch; after a sleeping instance
+   * wakes, a backlog could otherwise hold a fresh event behind older ones for
+   * several ticks. Repeat passes until a pass finds nothing (bounded).
+   */
+  private async drainOutbox(): Promise<void> {
+    for (let pass = 0; pass < OUTBOX_MAX_PASSES; pass += 1) {
+      const s = await this.outbox.run();
+      const activity =
+        s.fannedOut + s.delivered + s.retried + s.invalidated + s.skipped;
+      if (activity === 0) return;
+    }
+  }
+
+  private track(run: Promise<unknown>): void {
+    this.inFlight.add(run);
+    void run.finally(() => this.inFlight.delete(run));
   }
 
   /**

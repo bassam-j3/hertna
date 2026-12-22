@@ -474,17 +474,31 @@ export class OutboxDeliveryService {
       event.aggregateType === 'SWAP_ITEM' ||
       event.aggregateType === 'EXCHANGE_TERMS'
     ) {
-      const swap = await tx.swapItem.findUnique({
-        where: { id: event.aggregateId },
-        select: {
-          id: true,
-          version: true,
-          borrowerId: true,
-          lenderId: true,
-          postId: true,
-          recordContract: true,
-        },
-      });
+      // An EXCHANGE_TERMS event is keyed by the terms row; its exchange is
+      // that row's swap (previously looked up as a swap ID, so every terms
+      // notice was invalidated and never reached the counterpart).
+      const swapId =
+        event.aggregateType === 'EXCHANGE_TERMS'
+          ? (
+              await tx.exchangeTerms.findUnique({
+                where: { id: event.aggregateId },
+                select: { swapId: true },
+              })
+            )?.swapId
+          : event.aggregateId;
+      const swap = swapId
+        ? await tx.swapItem.findUnique({
+            where: { id: swapId },
+            select: {
+              id: true,
+              version: true,
+              borrowerId: true,
+              lenderId: true,
+              postId: true,
+              recordContract: true,
+            },
+          })
+        : null;
       if (!swap || swap.recordContract !== 'PILOT' || !swap.version) {
         throw new UnsupportedAggregateError();
       }

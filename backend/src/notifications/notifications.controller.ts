@@ -28,6 +28,12 @@ export class NotificationsController {
     return this.notificationsService.findAll(req.user.userId);
   }
 
+  /** Owner-scoped badge count: `{ count }` of the caller's unread rows. */
+  @Get('unread-count')
+  unreadCount(@Request() req: AuthenticatedRequest) {
+    return this.notificationsService.unreadCount(req.user.userId);
+  }
+
   @Patch('read-all')
   markAllAsRead(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.markAllAsRead(req.user.userId);

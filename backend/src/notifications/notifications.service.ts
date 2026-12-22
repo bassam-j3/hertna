@@ -32,6 +32,13 @@ export class NotificationsService {
     return rows.map(ownerNotification);
   }
 
+  async unreadCount(userId: string): Promise<{ count: number }> {
+    const count = await this.prisma.notification.count({
+      where: { userId, read: false },
+    });
+    return { count };
+  }
+
   async markAsRead(id: string, userId: string) {
     await this.requireRecipient(id, userId);
     const updated = await this.prisma.notification.update({
