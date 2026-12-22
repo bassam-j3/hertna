@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+import '../../../../core/theme/theme_mode_controller.dart';
 import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/controllers/auth_state.dart';
@@ -241,6 +243,8 @@ class ProfileScreen extends ConsumerWidget {
                   _ReputationCard(auth: auth),
                   const SizedBox(height: 12),
                   _InfoCard(user: user),
+                  const SizedBox(height: 12),
+                  const _AppearanceCard(),
                   const SizedBox(height: 12),
                   Card(
                     margin: EdgeInsets.zero,
@@ -633,6 +637,68 @@ class _Banner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 'المظهر' setting: follow the system, or force light/dark. Persisted.
+class _AppearanceCard extends ConsumerWidget {
+  const _AppearanceCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.haretna;
+    final mode = ref.watch(themeModeProvider);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.palette_outlined, color: c.primary),
+                const SizedBox(width: 12),
+                Text(
+                  'المظهر',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text('النظام'),
+                  icon: Icon(Icons.brightness_auto_outlined),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  label: Text('فاتح'),
+                  icon: Icon(Icons.light_mode_outlined),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  label: Text('داكن'),
+                  icon: Icon(Icons.dark_mode_outlined),
+                ),
+              ],
+              selected: {mode},
+              onSelectionChanged: (selection) => ref
+                  .read(themeModeProvider.notifier)
+                  .setMode(selection.first),
+            ),
+          ],
+        ),
       ),
     );
   }
