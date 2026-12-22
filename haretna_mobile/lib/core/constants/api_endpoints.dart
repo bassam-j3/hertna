@@ -127,6 +127,7 @@ class ApiEndpoints {
       '/swaps/$id/consents/$scope';
   static String swapCounterpartDisclosures(String id) =>
       '/swaps/$id/counterpart-disclosures';
+  static String swapMyDisclosures(String id) => '/swaps/$id/my-disclosures';
 
   // Ratings and participant disputes
   static const String ratings = '/ratings';

@@ -231,6 +231,43 @@ class SwapSnapshot {
 
   bool can(SwapAction action) => allowedActions.contains(action);
 
+  /// One-sided confirmation of the current stage, phrased for the viewer:
+  /// they confirmed and wait for the counterpart, or the reverse. Null when
+  /// neither or both sides confirmed, or outside the handover/fulfillment
+  /// stages.
+  String? get partialConfirmationLabel {
+    final me = myRole.wire;
+    final other = counterpartAlias ?? '';
+    final c = confirmationState;
+    if (status == SwapStatus.accepted) {
+      final mine = c.handoverBy(me);
+      final theirs = c.handoverBy(other);
+      if (mine && !theirs) return 'أكّدتَ التسليم — بانتظار تأكيد الطرف الآخر';
+      if (theirs && !mine) return 'أكّد الطرف الآخر التسليم — بانتظار تأكيدك';
+    } else if (status == SwapStatus.active) {
+      final mine = c.fulfillmentBy(me);
+      final theirs = c.fulfillmentBy(other);
+      if (mine && !theirs) return 'أكّدتَ الإنجاز — بانتظار تأكيد الطرف الآخر';
+      if (theirs && !mine) return 'أكّد الطرف الآخر الإنجاز — بانتظار تأكيدك';
+    }
+    return null;
+  }
+
+  /// True when the viewer is the side that already confirmed the current
+  /// stage and is waiting on the counterpart.
+  bool get awaitingCounterpartConfirmation {
+    final me = myRole.wire;
+    final other = counterpartAlias ?? '';
+    final c = confirmationState;
+    if (status == SwapStatus.accepted) {
+      return c.handoverBy(me) && !c.handoverBy(other);
+    }
+    if (status == SwapStatus.active) {
+      return c.fulfillmentBy(me) && !c.fulfillmentBy(other);
+    }
+    return false;
+  }
+
   bool get hasAnyDisclosureAction =>
       can(SwapAction.disclose) ||
       can(SwapAction.grantConsent) ||
@@ -353,6 +390,43 @@ class CounterpartDisclosures {
       phone: phone,
       meetingPoint: meetingPoint,
     );
+  }
+}
+
+/// What the signed-in participant is CURRENTLY sharing with the counterpart
+/// on one exchange (their own effective consent grants), per scope. Only the
+/// owner's own data; used for the 'تمت المشاركة ✓' state of each card.
+class OwnDisclosures {
+  /// Shared scopes; the value is a short display summary when the server
+  /// returns one (the meeting point text), otherwise null.
+  final Map<DisclosureScope, String?> shared;
+
+  const OwnDisclosures(this.shared);
+
+  static const empty = OwnDisclosures({});
+
+  bool isShared(DisclosureScope scope) => shared.containsKey(scope);
+
+  OwnDisclosures withScope(DisclosureScope scope, [String? summary]) =>
+      OwnDisclosures({...shared, scope: summary ?? shared[scope]});
+
+  OwnDisclosures withoutScope(DisclosureScope scope) =>
+      OwnDisclosures({...shared}..remove(scope));
+
+  static OwnDisclosures fromJson(Map<String, dynamic> raw) {
+    final shared = <DisclosureScope, String?>{};
+    raw.forEach((key, value) {
+      final scope = DisclosureScope.fromWire(key);
+      if (scope == null || value is! Map) return;
+      String? summary;
+      final inner = value['value'];
+      if (scope == DisclosureScope.meetingPoint && inner is Map) {
+        final point = inner['meetingPoint'];
+        if (point is String && point.trim().isNotEmpty) summary = point.trim();
+      }
+      shared[scope] = summary;
+    });
+    return OwnDisclosures(shared);
   }
 }
 

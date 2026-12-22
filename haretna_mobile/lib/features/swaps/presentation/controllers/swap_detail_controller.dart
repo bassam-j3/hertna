@@ -17,6 +17,17 @@ class SwapDetailState {
   final String? errorMessage;
   final String? noticeMessage;
 
+  /// What the viewer currently shares with the counterpart, per scope.
+  final OwnDisclosures ownDisclosures;
+
+  /// False while the server's own-grant state is unknown (not loaded yet, or
+  /// an older API without the read): revoke then stays available for every
+  /// scope, because a grant from an earlier visit may exist.
+  final bool ownDisclosuresKnown;
+
+  /// The scope whose share/revoke request is in flight.
+  final DisclosureScope? busyScope;
+
   const SwapDetailState({
     this.swap,
     this.isLoading = false,
@@ -25,6 +36,9 @@ class SwapDetailState {
     this.counterpartDisclosures,
     this.errorMessage,
     this.noticeMessage,
+    this.ownDisclosures = OwnDisclosures.empty,
+    this.ownDisclosuresKnown = false,
+    this.busyScope,
   });
 
   /// The request id used for reopening. It comes from the requester's own
@@ -43,6 +57,10 @@ class SwapDetailState {
     CounterpartDisclosures? counterpartDisclosures,
     String? errorMessage,
     String? noticeMessage,
+    OwnDisclosures? ownDisclosures,
+    bool? ownDisclosuresKnown,
+    DisclosureScope? busyScope,
+    bool clearBusyScope = false,
     bool clearError = false,
     bool clearNotice = false,
     bool clearDisclosures = false,
@@ -57,6 +75,9 @@ class SwapDetailState {
           : (counterpartDisclosures ?? this.counterpartDisclosures),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
+      ownDisclosures: ownDisclosures ?? this.ownDisclosures,
+      ownDisclosuresKnown: ownDisclosuresKnown ?? this.ownDisclosuresKnown,
+      busyScope: clearBusyScope ? null : (busyScope ?? this.busyScope),
     );
   }
 }
@@ -106,6 +127,7 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
         swap: swap,
         isLoading: false,
       );
+      if (swap.hasAnyDisclosureAction) await _loadOwnDisclosures();
     } on Failure catch (failure) {
       if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: failure.message);
@@ -316,24 +338,97 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
     );
   }
 
+  /// Best effort: the server's view of what the viewer shares. On an older
+  /// API (null) the session-local state is kept.
+  Future<void> _loadOwnDisclosures() async {
+    try {
+      final own = await repository.getOwnDisclosures(swapId);
+      if (!mounted || own == null) return;
+      state = state.copyWith(ownDisclosures: own, ownDisclosuresKnown: true);
+    } catch (_) {
+      // The cards keep their last known state; actions still report errors.
+    }
+  }
+
+  /// Arabic message for a failed share/revoke of [scope]. The server answers
+  /// every consent refusal with one generic code, so the HTTP class decides.
+  String _disclosureError(Object error, DisclosureScope scope, {
+    required bool revoke,
+  }) {
+    final what = revoke
+        ? 'تعذر سحب إذن ${scope.label}'
+        : 'تعذرت مشاركة ${scope.label}';
+    if (error is ConflictFailure) {
+      return '$what: التبادل لم يعد في مرحلة تسمح بالمشاركة، أو تغيّرت بياناتك منذ إنشاء اللقطة. تم تحديث الصفحة؛ حاول مجدداً.';
+    }
+    if (error is NetworkFailure) {
+      return '$what: لا يوجد اتصال بالخادم. لم يتغير شيء؛ حاول مجدداً.';
+    }
+    if (error is AuthFailure) {
+      return '$what: ${error.message}';
+    }
+    if (error is Failure) return '$what. ${error.message}';
+    return '$what. لم يتغير شيء؛ حاول مجدداً.';
+  }
+
+  Future<bool> _runDisclosure(
+    DisclosureScope scope,
+    Future<void> Function() action, {
+    required bool revoke,
+    required OwnDisclosures Function(OwnDisclosures current) onSuccess,
+    required String successMessage,
+  }) async {
+    if (state.isBusy) return false;
+    state = state.copyWith(
+      isBusy: true,
+      busyScope: scope,
+      clearError: true,
+      clearNotice: true,
+    );
+    try {
+      await action();
+      if (!mounted) return true;
+      state = state.copyWith(
+        isBusy: false,
+        clearBusyScope: true,
+        ownDisclosures: onSuccess(state.ownDisclosures),
+        noticeMessage: successMessage,
+      );
+      await _loadOwnDisclosures();
+      return true;
+    } catch (error) {
+      if (error is ConflictFailure) await _refreshSilently();
+      if (error is ConflictFailure) await _loadOwnDisclosures();
+      if (!mounted) return false;
+      state = state.copyWith(
+        isBusy: false,
+        clearBusyScope: true,
+        errorMessage: _disclosureError(error, scope, revoke: revoke),
+      );
+      return false;
+    }
+  }
+
   Future<bool> shareDisclosure(
     DisclosureScope scope, {
     String? meetingPoint,
   }) async {
+    final point = meetingPoint?.trim();
     if (scope == DisclosureScope.meetingPoint &&
-        (meetingPoint == null || meetingPoint.trim().isEmpty)) {
+        (point == null || point.isEmpty)) {
       state = state.copyWith(
+        clearNotice: true,
         errorMessage: 'أدخل نقطة لقاء محددة قبل المشاركة.',
       );
       return false;
     }
-    return _run(
+    return _runDisclosure(
+      scope,
       () async {
         final snapshot = await repository.publishDisclosure(
           swapId: swapId,
           scope: scope,
-          meetingPoint:
-              scope == DisclosureScope.meetingPoint ? meetingPoint!.trim() : null,
+          meetingPoint: scope == DisclosureScope.meetingPoint ? point : null,
         );
         await repository.grantConsent(
           swapId: swapId,
@@ -341,26 +436,33 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
           snapshotId: snapshot.snapshotId,
         );
       },
-      successMessage:
-          'تم إنشاء لقطة جديدة ومشاركة ${scope.label} مع الطرف الآخر فقط.',
-      refresh: false,
+      revoke: false,
+      onSuccess: (current) => current.withScope(
+        scope,
+        scope == DisclosureScope.meetingPoint ? point : null,
+      ),
+      successMessage: 'تمت مشاركة ${scope.label} مع الطرف الآخر فقط ✓',
     );
   }
 
   Future<bool> revokeDisclosure(DisclosureScope scope) async {
-    return _run(
+    return _runDisclosure(
+      scope,
       () => repository.revokeConsent(swapId: swapId, scope: scope),
-      successMessage: 'تم سحب إذن مشاركة ${scope.label}.',
-      refresh: false,
+      revoke: true,
+      onSuccess: (current) => current.withoutScope(scope),
+      successMessage:
+          'تم سحب إذن ${scope.label}. لن يتمكن الطرف الآخر من عرضه بعد الآن.',
     );
   }
 
+  /// Always fetches fresh: the counterpart may have shared or revoked since
+  /// the last look, and nothing is cached locally.
   Future<void> loadCounterpartDisclosures() async {
     if (state.disclosuresLoading) return;
     state = state.copyWith(
       disclosuresLoading: true,
       clearError: true,
-      clearDisclosures: true,
     );
     try {
       final disclosures = await repository.getCounterpartDisclosures(swapId);
@@ -373,12 +475,15 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
       if (!mounted) return;
       state = state.copyWith(
         disclosuresLoading: false,
-        errorMessage: failure.message,
+        clearDisclosures: true,
+        errorMessage:
+            'تعذر تحميل ما شاركه الطرف الآخر. ${failure.message}',
       );
     } catch (_) {
       if (!mounted) return;
       state = state.copyWith(
         disclosuresLoading: false,
+        clearDisclosures: true,
         errorMessage: 'تعذر تحميل ما شاركه الطرف الآخر. لا توجد نسخة محفوظة محلياً.',
       );
     }

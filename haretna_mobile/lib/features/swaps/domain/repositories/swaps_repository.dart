@@ -87,6 +87,11 @@ abstract class SwapsRepository {
 
   Future<CounterpartDisclosures> getCounterpartDisclosures(String swapId);
 
+  /// The caller's own current grants on [swapId]; null when the server does
+  /// not offer this read (older API), so the screen falls back to what was
+  /// shared in this session.
+  Future<OwnDisclosures?> getOwnDisclosures(String swapId);
+
   Future<void> rate({
     required String swapId,
     required int rating,

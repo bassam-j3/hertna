@@ -139,6 +139,30 @@ class SwapDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = swapDetailControllerProvider(swapId);
+    // Results of an action also appear as a SnackBar: the banners sit at the
+    // top of a long page, out of view of the section the user acted in.
+    ref.listen<SwapDetailState>(provider, (previous, next) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      final error = next.errorMessage;
+      final notice = next.noticeMessage;
+      if (error != null && error != previous?.errorMessage) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const Key('swap_error_snackbar'),
+            backgroundColor: context.haretna.error,
+            content: Text(error),
+          ));
+      } else if (notice != null && notice != previous?.noticeMessage) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const Key('swap_notice_snackbar'),
+            content: Text(notice),
+          ));
+      }
+    });
     final state = ref.watch(provider);
     final auth = ref.watch(authControllerProvider);
     final swap = state.swap;
@@ -575,6 +599,34 @@ class _StatusCard extends StatelessWidget {
                           color: c.textPrimary,
                         ),
                       ),
+                      if (swap.partialConfirmationLabel != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          key: const Key('swap_partial_confirmation'),
+                          children: [
+                            Icon(
+                              swap.awaitingCounterpartConfirmation
+                                  ? Icons.check_circle_rounded
+                                  : Icons.hourglass_top_rounded,
+                              size: 16,
+                              color: swap.awaitingCounterpartConfirmation
+                                  ? c.success
+                                  : c.warning,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                swap.partialConfirmationLabel!,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 4),
                       Text(
                         'دورك: ${swap.myRole.label} • الطرف الآخر: ${swap.counterpartRole?.label ?? ''}',
@@ -1316,47 +1368,26 @@ class _DisclosureSection extends StatelessWidget {
         const SizedBox(height: 10),
         for (final scope in DisclosureScope.values) ...[
           Container(
+            key: Key('disclosure_card_${scope.code}'),
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: context.haretna.surfaceLow,
+              color: state.ownDisclosures.isShared(scope)
+                  ? context.haretna.success.withValues(alpha: 0.08)
+                  : context.haretna.surfaceLow,
               borderRadius: BorderRadius.circular(10),
+              border: state.ownDisclosures.isShared(scope)
+                  ? Border.all(
+                      color: context.haretna.success.withValues(alpha: 0.5),
+                    )
+                  : null,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  scope.label,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (swap.can(SwapAction.disclose) ||
-                        swap.can(SwapAction.grantConsent))
-                      OutlinedButton(
-                        onPressed: state.isBusy ? null : () => onShare(scope),
-                        child: Text(
-                          scope == DisclosureScope.meetingPoint
-                              ? 'مشاركة نقطة لقاء'
-                              : 'مشاركة لقطة',
-                        ),
-                      ),
-                    if (swap.can(SwapAction.revokeConsent))
-                      TextButton(
-                        onPressed: state.isBusy ? null : () => onRevoke(scope),
-                        style:
-                            TextButton.styleFrom(foregroundColor: context.haretna.error),
-                        child: const Text('سحب الإذن'),
-                      ),
-                  ],
-                ),
-              ],
+            child: _DisclosureScopeCard(
+              scope: scope,
+              swap: swap,
+              state: state,
+              onShare: () => onShare(scope),
+              onRevoke: () => onRevoke(scope),
             ),
           ),
         ],
@@ -1398,6 +1429,12 @@ class _DisclosureSection extends StatelessWidget {
                         ),
                       ),
                       TextButton(
+                        key: const Key('counterpart_refresh'),
+                        onPressed:
+                            state.disclosuresLoading ? null : onReadCounterpart,
+                        child: const Text('تحديث'),
+                      ),
+                      TextButton(
                         onPressed: onHideCounterpart,
                         child: const Text('إخفاء'),
                       ),
@@ -1405,8 +1442,9 @@ class _DisclosureSection extends StatelessWidget {
                   ),
                   if (!disclosures.hasAny)
                     const Text(
-                      'لا توجد أذونات فعالة حالياً.',
-                      style: TextStyle(fontSize: 12.5),
+                      'لم يشارك الطرف الآخر أي بيانات معك بعد. تظهر هنا فقط البيانات التي يمنحك إذناً بعرضها.',
+                      key: Key('counterpart_empty'),
+                      style: TextStyle(fontSize: 12.5, height: 1.5),
                     ),
                   if (disclosures.identity?.name != null)
                     _DisclosureRow(
@@ -1459,6 +1497,120 @@ class _DisclosureSection extends StatelessWidget {
               ),
             ),
         ],
+      ],
+    );
+  }
+}
+
+/// One scope's card: its current sharing state and the share/revoke actions.
+class _DisclosureScopeCard extends StatelessWidget {
+  final DisclosureScope scope;
+  final SwapSnapshot swap;
+  final SwapDetailState state;
+  final VoidCallback onShare;
+  final VoidCallback onRevoke;
+
+  const _DisclosureScopeCard({
+    required this.scope,
+    required this.swap,
+    required this.state,
+    required this.onShare,
+    required this.onRevoke,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    final shared = state.ownDisclosures.isShared(scope);
+    final summary = state.ownDisclosures.shared[scope];
+    final working = state.busyScope == scope;
+    final canShare =
+        swap.can(SwapAction.disclose) || swap.can(SwapAction.grantConsent);
+    // Revoke is offered when a grant exists, or when the server's state is
+    // unknown (an older API) and an earlier grant may exist.
+    final canRevoke = swap.can(SwapAction.revokeConsent) &&
+        (shared || !state.ownDisclosuresKnown);
+    final shareLabel = scope == DisclosureScope.meetingPoint
+        ? 'مشاركة نقطة لقاء'
+        : 'مشاركة لقطة';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                scope.label,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            if (shared)
+              Container(
+                key: Key('disclosure_shared_${scope.code}'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: c.success,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'تمت المشاركة ✓',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: context.isDarkMode ? c.card : Colors.white,
+                  ),
+                ),
+              )
+            else if (state.ownDisclosuresKnown)
+              Text(
+                'غير مُشارَك',
+                key: Key('disclosure_unshared_${scope.code}'),
+                style: TextStyle(fontSize: 11.5, color: c.textMuted),
+              ),
+          ],
+        ),
+        if (shared && summary != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            summary,
+            style: TextStyle(fontSize: 12, color: c.textSecondary),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (canShare)
+              OutlinedButton.icon(
+                key: Key('disclosure_share_${scope.code}'),
+                onPressed: state.isBusy || shared ? null : onShare,
+                icon: working
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        shared ? Icons.check_rounded : Icons.share_outlined,
+                        size: 16,
+                      ),
+                label: Text(shared ? 'تمت المشاركة' : shareLabel),
+              ),
+            if (canRevoke)
+              TextButton(
+                key: Key('disclosure_revoke_${scope.code}'),
+                onPressed: state.isBusy ? null : onRevoke,
+                style: TextButton.styleFrom(foregroundColor: c.error),
+                child: const Text('سحب الإذن'),
+              ),
+          ],
+        ),
       ],
     );
   }
