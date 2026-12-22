@@ -27,6 +27,9 @@ import { RetentionModule } from './retention/retention.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { ClockModule } from './common/clock.module';
 
+import { JobsModule } from './jobs/jobs.module';
+import { HealthModule } from './health/health.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -58,6 +61,8 @@ import { ClockModule } from './common/clock.module';
     RetentionModule,
     DisputesModule,
     ClockModule,
+    JobsModule,
+    HealthModule,
   ],
   controllers: [],
   providers: [
