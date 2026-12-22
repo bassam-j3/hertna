@@ -21,6 +21,7 @@ class PostModel extends Post {
     super.neighborhood,
     super.distanceBand,
     super.viewerIsOwner,
+    super.availability,
   });
 
   factory PostModel.fromJson(Map<String, dynamic> json) {
@@ -88,6 +89,7 @@ class PostModel extends Post {
         json['distanceBand'] is String ? json['distanceBand'] as String : null,
       ),
       viewerIsOwner: json['viewerIsOwner'] == true,
+      availability: PostAvailability.fromWire(json['availability']),
     );
   }
 

@@ -11,6 +11,7 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../notifications/presentation/controllers/notifications_controller.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../../../posts/presentation/controllers/posts_state.dart';
+import '../../../posts/presentation/widgets/create_request_sheet.dart';
 import '../../../posts/presentation/widgets/feed_filters_bar.dart';
 import '../../../posts/presentation/widgets/post_card.dart';
 
@@ -121,6 +122,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               key: Key('home_filters'),
               searchFieldKey: Key('home_search'),
               neighborhoodFieldKey: Key('home_neighborhood'),
+              showScopeToggle: true,
             ),
             Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
             Expanded(
@@ -154,6 +156,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ref.read(postsControllerProvider.notifier).loadFirstPage(),
       );
     }
+    if (posts.isEmpty &&
+        state.isMine &&
+        state.searchQuery.isEmpty &&
+        state.selectedCategory == null) {
+      return HaretnaStateView(
+        key: const Key('mine_empty'),
+        icon: Icons.post_add_rounded,
+        title: 'لم تنشر أي طلب بعد.',
+        message: 'طلباتك المفتوحة والمطابَقة والمكتملة تظهر هنا.',
+        actionLabel: 'أضف طلب مساعدة',
+        actionIcon: Icons.add_rounded,
+        actionKey: const Key('mine_empty_add'),
+        onAction: () => CreateRequestSheet.show(context),
+      );
+    }
     if (posts.isEmpty) {
       return HaretnaStateView(
         icon: Icons.inbox_outlined,
@@ -173,7 +190,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       padding: const EdgeInsets.only(top: 8, bottom: 24),
       itemCount: posts.length + 1 + (state.isLoadingMore ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index == 0) return _FeedHeader(count: posts.length);
+        if (index == 0) {
+          return _FeedHeader(
+            title: state.isMine ? myRequestsLabel : 'طلبات الجيران',
+            count: posts.length,
+          );
+        }
         final postIndex = index - 1;
         if (postIndex >= posts.length) {
           return const Padding(
@@ -184,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final post = posts[postIndex];
         return PostCard(
           post: post,
+          showAvailability: state.isMine,
           onTap: () => context.push('/posts/${post.id}'),
         );
       },
@@ -230,9 +253,10 @@ class _NeighborhoodPill extends StatelessWidget {
 }
 
 class _FeedHeader extends StatelessWidget {
+  final String title;
   final int count;
 
-  const _FeedHeader({required this.count});
+  const _FeedHeader({required this.title, required this.count});
 
   @override
   Widget build(BuildContext context) {
@@ -243,7 +267,7 @@ class _FeedHeader extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'طلبات الجيران',
+              title,
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,

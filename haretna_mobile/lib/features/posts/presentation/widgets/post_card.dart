@@ -17,7 +17,17 @@ class PostCard extends StatelessWidget {
   final Post post;
   final VoidCallback onTap;
 
-  const PostCard({super.key, required this.post, required this.onTap});
+  /// Shows the request's lifecycle pill (مفتوح / تمت المطابقة / مغلق /
+  /// مكتمل). Used by the owner's 'طلباتي' list; the public feed only holds
+  /// open requests, so the pill would be noise there.
+  final bool showAvailability;
+
+  const PostCard({
+    super.key,
+    required this.post,
+    required this.onTap,
+    this.showAvailability = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +86,8 @@ class PostCard extends StatelessWidget {
                         spacing: 6,
                         runSpacing: 6,
                         children: [
+                          if (showAvailability && post.availability != null)
+                            AvailabilityPill(availability: post.availability!),
                           if (post.urgent)
                             const HaretnaPill(
                               label: 'عاجل',
@@ -200,6 +212,40 @@ class PostCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Lifecycle pill of a request ([PostAvailability]); unknown server values
+/// render a neutral "unknown state" pill instead of failing.
+class AvailabilityPill extends StatelessWidget {
+  final PostAvailability availability;
+
+  const AvailabilityPill({super.key, required this.availability});
+
+  @override
+  Widget build(BuildContext context) {
+    final (IconData icon, HaretnaTone tone) = switch (availability) {
+      PostAvailability.open => (Icons.lock_open_rounded, HaretnaTone.primary),
+      PostAvailability.matched => (Icons.handshake_outlined, HaretnaTone.gold),
+      PostAvailability.closed => (
+          Icons.lock_outline_rounded,
+          HaretnaTone.neutral
+        ),
+      PostAvailability.fulfilled => (
+          Icons.check_circle_outline_rounded,
+          HaretnaTone.primary
+        ),
+      PostAvailability.unknown => (
+          Icons.help_outline_rounded,
+          HaretnaTone.neutral
+        ),
+    };
+    return HaretnaPill(
+      key: Key('availability_${availability.code}'),
+      label: availability.label,
+      icon: icon,
+      tone: tone,
     );
   }
 }

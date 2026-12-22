@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:haretna_mobile/core/router/app_router.dart';
 import 'package:haretna_mobile/core/theme/app_theme.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_state.dart';
@@ -23,6 +24,25 @@ void useTallSurface(WidgetTester tester) {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+}
+
+/// Pumps the real app router (splash → redirect → shell) over [container].
+Future<void> pumpRouterApp(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: Consumer(
+        builder: (context, ref, _) => MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: ref.watch(appRouterProvider),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 Widget testApp({

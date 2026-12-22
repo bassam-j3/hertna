@@ -332,12 +332,22 @@ class FakeAuthRepository implements AuthRepository {
 class FakePostsRepository implements PostsRepository {
   FakePostsRepository({
     List<Post>? posts,
+    List<Post>? myPosts,
     List<Neighborhood>? neighborhoods,
   })  : posts = posts ?? const [samplePost, anonymousPost],
+        myPosts = myPosts ?? const [],
         neighborhoods = neighborhoods ?? const [sampleNeighborhood];
 
+  /// Public feed (`GET /posts`).
   final List<Post> posts;
+
+  /// The viewer's own requests (`GET /posts?scope=mine`).
+  final List<Post> myPosts;
   final List<Neighborhood> neighborhoods;
+
+  /// Every `getPosts` call, in order.
+  final List<({FeedScope scope, String? search, int offset})> getPostsCalls =
+      [];
   bool? lastIsAnonymous;
   String? lastTitle;
   String? lastDescription;
@@ -367,9 +377,11 @@ class FakePostsRepository implements PostsRepository {
     String? category,
     String? search,
     String? originNeighborhoodId,
+    FeedScope scope = FeedScope.all,
   }) async {
+    getPostsCalls.add((scope: scope, search: search, offset: offset));
     final query = search?.trim().toLowerCase() ?? '';
-    return posts
+    return (scope == FeedScope.mine ? myPosts : posts)
         .where(
           (post) =>
               query.isEmpty ||
@@ -384,7 +396,7 @@ class FakePostsRepository implements PostsRepository {
     String id, {
     String? originNeighborhoodId,
   }) async {
-    return posts.firstWhere((post) => post.id == id);
+    return [...posts, ...myPosts].firstWhere((post) => post.id == id);
   }
 
   @override
@@ -590,7 +602,8 @@ class FakeSwapsRepository implements SwapsRepository {
   }
 
   @override
-  Future<CounterpartDisclosures> getCounterpartDisclosures(String swapId) async {
+  Future<CounterpartDisclosures> getCounterpartDisclosures(
+      String swapId) async {
     return const CounterpartDisclosures(
       identity: DisclosureIdentity(name: 'جار'),
       phone: '0900000000',

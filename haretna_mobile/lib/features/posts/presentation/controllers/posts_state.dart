@@ -15,6 +15,8 @@ const Object _unset = Object();
 ///   applied on the client: the API has no neighborhood/band filter and its
 ///   category filter is an exact match over inconsistent free text (see
 ///   [CategoryFilter]).
+/// * [scope] picks the list: the public feed of open requests or the
+///   viewer's own requests (`scope=mine`, every non-archived state).
 class PostsState {
   final PostsStatus status;
   final List<Post> posts;
@@ -27,6 +29,11 @@ class PostsState {
   final bool isRefreshing;
   final bool isLoadingMore;
   final bool hasMore;
+  final FeedScope scope;
+
+  /// Rows the server returned so far, before the controller's client-side
+  /// contract filter; the next page's `offset`.
+  final int rawCount;
 
   const PostsState({
     this.status = PostsStatus.initial,
@@ -40,7 +47,11 @@ class PostsState {
     this.isRefreshing = false,
     this.isLoadingMore = false,
     this.hasMore = true,
+    this.scope = FeedScope.all,
+    this.rawCount = 0,
   });
+
+  bool get isMine => scope == FeedScope.mine;
 
   bool get isLoading => status == PostsStatus.loading && !isRefreshing;
 
@@ -49,7 +60,10 @@ class PostsState {
       selectedNeighborhoodId != null ||
       selectedBand != null;
 
-  bool get hasActiveFilters => hasClientFilters || searchQuery.isNotEmpty;
+  /// 'مسح الفلاتر' is offered for any narrowing, including the 'طلباتي'
+  /// scope: clearing returns to the public feed.
+  bool get hasActiveFilters =>
+      hasClientFilters || searchQuery.isNotEmpty || isMine;
 
   bool matches(Post post) {
     final category = selectedCategory;
@@ -80,6 +94,8 @@ class PostsState {
     bool? isRefreshing,
     bool? isLoadingMore,
     bool? hasMore,
+    FeedScope? scope,
+    int? rawCount,
   }) {
     return PostsState(
       status: status ?? this.status,
@@ -103,6 +119,8 @@ class PostsState {
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasMore: hasMore ?? this.hasMore,
+      scope: scope ?? this.scope,
+      rawCount: rawCount ?? this.rawCount,
     );
   }
 }

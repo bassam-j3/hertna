@@ -24,6 +24,7 @@ class PostsRepositoryImpl implements PostsRepository {
     String? category,
     String? search,
     String? originNeighborhoodId,
+    FeedScope scope = FeedScope.all,
   }) async {
     try {
       return await _remote.fetchPosts(
@@ -32,6 +33,7 @@ class PostsRepositoryImpl implements PostsRepository {
         category: category,
         search: search,
         originNeighborhoodId: originNeighborhoodId,
+        scope: scope,
       );
     } on DioException catch (error) {
       throw mapDioException(error);
