@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+
 import '../../../../core/utils/display.dart';
 import '../../domain/entities/auth_session.dart';
 import '../controllers/auth_controller.dart';
+import '../widgets/auth_ui.dart';
 import '../../../../shared/widgets/back_navigation.dart';
 
 class SessionsScreen extends ConsumerStatefulWidget {
@@ -78,17 +80,11 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Text(
-                'الجلسات محمية برموز وصول قصيرة العمر ويُجدَّد الرمز مرة واحدة فقط. عند تسجيل الخروج أو رفض الخادم للجلسة تُمسح كل البيانات المحلية المرتبطة بالحساب.',
-                style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.textSecondary),
-              ),
+            const AuthNotice(
+              icon: Icons.shield_outlined,
+              margin: EdgeInsets.zero,
+              text:
+                  'الجلسات محمية برموز وصول قصيرة العمر ويُجدَّد الرمز مرة واحدة فقط. عند تسجيل الخروج أو رفض الخادم للجلسة تُمسح كل البيانات المحلية المرتبطة بالحساب.',
             ),
             const SizedBox(height: 12),
             if (state.isOffline)
@@ -122,8 +118,10 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
             const SizedBox(height: 10),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.error,
-                foregroundColor: Colors.white,
+                backgroundColor: context.haretna.error,
+                foregroundColor: context.isDarkMode
+                    ? context.haretna.errorContainer
+                    : Colors.white,
               ),
               onPressed: state.isSubmitting ? null : _logoutAll,
               icon: const Icon(Icons.gpp_bad_outlined),
@@ -142,12 +140,23 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
             ? 'نشطة'
             : 'منتهية';
     final color = session.revokedAt != null
-        ? AppColors.error
+        ? context.haretna.error
         : session.active
-            ? AppColors.success
-            : AppColors.textMuted;
-    return Card(
+            ? context.haretna.success
+            : context.haretna.textMuted;
+    final c = context.haretna;
+    return Container(
       margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: session.current
+              ? c.primary.withValues(alpha: 0.6)
+              : (context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45)),
+          width: session.current ? 1.5 : 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -155,13 +164,23 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
           children: [
             Row(
               children: [
-                Icon(
-                  session.clientClass == 'mobile'
-                      ? Icons.phone_android_rounded
-                      : Icons.devices_other_rounded,
-                  color: AppColors.primary,
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: c.primarySurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    session.clientClass == 'mobile'
+                        ? Icons.phone_android_rounded
+                        : Icons.devices_other_rounded,
+                    color: c.primary,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     session.clientClass == 'mobile'
@@ -177,12 +196,12 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.primarySurface,
+                      color: context.haretna.primarySurface,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: const Text(
+                    child: Text(
                       'هذه الجلسة',
-                      style: TextStyle(fontSize: 11, color: AppColors.primary),
+                      style: TextStyle(fontSize: 11, color: context.haretna.primary),
                     ),
                   ),
                 const SizedBox(width: 6),
@@ -195,20 +214,20 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
             const SizedBox(height: 8),
             Text(
               'بدء: ${formatDateTime(session.authenticatedAt)}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12, color: context.haretna.textSecondary),
             ),
             Text(
               'آخر نشاط: ${formatDateTime(session.lastSeenAt)}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12, color: context.haretna.textSecondary),
             ),
             Text(
               'انتهاء أقصى: ${formatDateTime(session.absoluteExpiresAt)}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12, color: context.haretna.textSecondary),
             ),
             if (session.revocationReason != null)
               Text(
                 'سبب الإلغاء: ${session.revocationReason}',
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 11, color: context.haretna.textMuted),
               ),
           ],
         ),
@@ -222,17 +241,11 @@ class _OfflineNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.urgentCardBg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: const Text(
-        'لا يمكن عرض الجلسات أو إدارتها دون اتصال. البيانات المعروضة لا تُخزَّن محليًا.',
-        style: TextStyle(color: AppColors.secondary, fontSize: 13),
-      ),
+    return const AuthNotice(
+      tone: AuthTone.warning,
+      margin: EdgeInsets.only(bottom: 12),
+      text:
+          'لا يمكن عرض الجلسات أو إدارتها دون اتصال. البيانات المعروضة لا تُخزَّن محليًا.',
     );
   }
 }
@@ -245,19 +258,16 @@ class _ErrorNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AuthNotice(
+      tone: AuthTone.error,
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.errorContainer,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(text, style: const TextStyle(color: AppColors.onErrorContainer)),
-          TextButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
-        ],
+      text: text,
+      action: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: TextButton(
+          onPressed: onRetry,
+          child: const Text('إعادة المحاولة'),
+        ),
       ),
     );
   }

@@ -37,7 +37,12 @@ class SwapDetailScreen extends ConsumerWidget {
           ),
           FilledButton(
             style: destructive
-                ? FilledButton.styleFrom(backgroundColor: context.haretna.error)
+                ? FilledButton.styleFrom(
+                    backgroundColor: context.haretna.error,
+                    foregroundColor: context.isDarkMode
+                        ? context.haretna.errorContainer
+                        : Colors.white,
+                  )
                 : null,
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(confirmLabel),

@@ -29,29 +29,47 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       // from the Android splash to Flutter is seamless.
       backgroundColor: context.isDarkMode ? c.background : Colors.white,
       body: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const HaretnaLogo.full(size: 220),
-              const SizedBox(height: 8),
-              Text(
-                'مساعدة الجيران، بموافقة وخصوصية',
-                style: TextStyle(color: c.textSecondary),
+        child: Column(
+          children: [
+            const Spacer(flex: 3),
+            const HaretnaLogo.full(size: 210),
+            const SizedBox(height: 10),
+            Text(
+              'مساعدة الجيران، بموافقة وخصوصية',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: c.textSecondary,
               ),
-              const SizedBox(height: 32),
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const Spacer(flex: 2),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: c.surfaceLow,
+                borderRadius: BorderRadius.circular(999),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'جارٍ التحقق من الجلسة الآمنة…',
-                style: TextStyle(color: c.textMuted, fontSize: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      'جارٍ التحقق من الجلسة الآمنة…',
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 36),
+          ],
         ),
       ),
     );

@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+
 import '../../../../shared/widgets/app_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
+import '../widgets/auth_ui.dart';
 
 class RecoveryScreen extends ConsumerStatefulWidget {
   const RecoveryScreen({super.key});
@@ -65,43 +66,34 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: const Text(
-                    'هذا طلب مراجعة وليس تسجيل دخول فوريًا. لا يوجد إرسال رسائل SMS؛ يراجع فريق اللجنة الطلب ويُصدر رمز إعداد عبر مسار مشرف. تعرض الواجهة دائمًا «تم استلام الطلب» ولا تؤكد وجود الحساب من عدمه.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.65,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
+                const AuthHeader(
+                  icon: Icons.support_agent_rounded,
+                  title: 'طلب مراجعة من لجنة الحي',
+                  subtitle: 'هذا طلب مراجعة وليس تسجيل دخول فوريًا. لا يوجد إرسال رسائل SMS؛ يراجع فريق اللجنة الطلب ويُصدر رمز إعداد عبر مسار مشرف. تعرض الواجهة دائمًا «تم استلام الطلب» ولا تؤكد وجود الحساب من عدمه.',
                 ),
-                const SizedBox(height: 18),
                 if (state.errorMessage != null)
-                  _Banner(
+                  AuthNotice(
                     text: state.errorMessage!,
-                    color: AppColors.error,
-                    background: AppColors.errorContainer,
+                    tone: AuthTone.error,
                   ),
                 if (state.noticeMessage != null)
-                  _Banner(
+                  AuthNotice(
                     text: state.noticeMessage!,
-                    color: AppColors.primary,
-                    background: AppColors.primarySurface,
+                    tone: AuthTone.success,
                   ),
                 DropdownButtonFormField<String>(
                   initialValue: _mode,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'نوع الطلب'),
                   items: _modes.entries
                       .map(
                         (entry) => DropdownMenuItem(
                           value: entry.key,
-                          child: Text(entry.value),
+                          child: Text(
+                            entry.value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -167,31 +159,6 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Banner extends StatelessWidget {
-  final String text;
-  final Color color;
-  final Color background;
-
-  const _Banner({
-    required this.text,
-    required this.color,
-    required this.background,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(text, style: TextStyle(color: color, fontSize: 13, height: 1.5)),
     );
   }
 }
