@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/constants/app_colors.dart';
+
+import '../../core/theme/haretna_colors.dart';
 
 /// Primary action button in the Stitch style: solid Haretna green, rounded
 /// 12dp corners, bold Cairo label; optional outlined variant.
+///
+/// Theme-aware (light/dark). While [isLoading] the button is disabled and
+/// shows a spinner in place of the label.
 class AppButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -22,56 +26,30 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
     if (isOutlined) {
       return OutlinedButton(
         onPressed: isLoading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(50),
-          backgroundColor: AppColors.surfaceLowest,
-          side: const BorderSide(color: AppColors.primary, width: 1.5),
+          backgroundColor: c.card,
+          side: BorderSide(color: c.primary, width: 1.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: isLoading
-            ? const SizedBox(
-                height: 22,
-                width: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.primary,
-                ),
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 20, color: AppColors.primary),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(
-                    text,
-                    style: GoogleFonts.cairo(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
+        child: _content(c.primary),
       );
     }
 
+    final enabled = onPressed != null && !isLoading;
     return ElevatedButton(
       onPressed: isLoading ? null : onPressed,
       style: ElevatedButton.styleFrom(
-        backgroundColor:
-            onPressed != null && !isLoading
-                ? AppColors.primary
-                : AppColors.border,
-        foregroundColor: Colors.white,
-        disabledBackgroundColor: AppColors.border,
-        disabledForegroundColor: Colors.white,
+        backgroundColor: enabled ? c.primaryFill : c.surfaceHigh,
+        foregroundColor: c.onPrimaryFill,
+        disabledBackgroundColor: isLoading ? c.primaryFill : c.surfaceHigh,
+        disabledForegroundColor: isLoading ? c.onPrimaryFill : c.textMuted,
         minimumSize: const Size.fromHeight(52),
         elevation: 0,
         shadowColor: Colors.transparent,
@@ -79,32 +57,40 @@ class AppButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
       ),
-      child: isLoading
-          ? const SizedBox(
-              height: 22,
-              width: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 20, color: Colors.white),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  text,
-                  style: GoogleFonts.cairo(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+      child: _content(
+        enabled || isLoading ? c.onPrimaryFill : c.textMuted,
+      ),
+    );
+  }
+
+  Widget _content(Color color) {
+    if (isLoading) {
+      return SizedBox(
+        height: 22,
+        width: 22,
+        child: CircularProgressIndicator(strokeWidth: 2, color: color),
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.cairo(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: color,
             ),
+          ),
+        ),
+      ],
     );
   }
 }
