@@ -207,6 +207,19 @@ class SwapsRepositoryImpl implements SwapsRepository {
   }
 
   @override
+  Future<OwnDisclosures?> getOwnDisclosures(String swapId) async {
+    try {
+      final raw = await _remote.fetchOwnDisclosures(swapId);
+      return OwnDisclosures.fromJson(raw);
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      throw mapDioException(error);
+    } catch (_) {
+      throw const ServerFailure('تعذر تحميل حالة المشاركة.');
+    }
+  }
+
+  @override
   Future<void> rate({
     required String swapId,
     required int rating,

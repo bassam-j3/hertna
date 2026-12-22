@@ -219,6 +219,13 @@ class SwapsRemoteDataSource {
     return response.data ?? <String, dynamic>{};
   }
 
+  Future<Map<String, dynamic>> fetchOwnDisclosures(String swapId) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.swapMyDisclosures(swapId),
+    );
+    return response.data ?? <String, dynamic>{};
+  }
+
   Future<void> rate({
     required String swapId,
     required int rating,

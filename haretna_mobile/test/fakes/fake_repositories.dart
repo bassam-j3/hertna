@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:haretna_mobile/core/errors/failures.dart';
 import 'package:haretna_mobile/core/session/auth_session_manager.dart';
 import 'package:haretna_mobile/core/storage/secure_storage_service.dart';
 import 'package:haretna_mobile/features/auth/domain/entities/auth_session.dart';
@@ -569,8 +570,14 @@ class FakeSwapsRepository implements SwapsRepository {
     String? meetingPoint,
   }) async {
     disclosureCount++;
+    final failure = disclosureFailure;
+    if (failure != null) throw failure;
+    _pendingMeetingPoint = meetingPoint;
     return const DisclosureSnapshotResult(snapshotId: 'snap1', version: 1);
   }
+
+  String? _pendingMeetingPoint;
+  final List<({String action, DisclosureScope scope})> consentCalls = [];
 
   @override
   Future<void> grantConsent({
@@ -579,6 +586,13 @@ class FakeSwapsRepository implements SwapsRepository {
     required String snapshotId,
   }) async {
     disclosureCount++;
+    final failure = disclosureFailure;
+    if (failure != null) throw failure;
+    consentCalls.add((action: 'grant', scope: scope));
+    ownDisclosures = ownDisclosures?.withScope(
+      scope,
+      scope == DisclosureScope.meetingPoint ? _pendingMeetingPoint : null,
+    );
   }
 
   @override
@@ -587,17 +601,35 @@ class FakeSwapsRepository implements SwapsRepository {
     required DisclosureScope scope,
   }) async {
     disclosureCount++;
+    final failure = disclosureFailure;
+    if (failure != null) throw failure;
+    consentCalls.add((action: 'revoke', scope: scope));
+    ownDisclosures = ownDisclosures?.withoutScope(scope);
   }
+
+  CounterpartDisclosures counterpartDisclosures = const CounterpartDisclosures(
+    identity: DisclosureIdentity(name: 'جار'),
+    phone: '0900000000',
+    meetingPoint: 'مدخل البناء',
+  );
+  int counterpartReads = 0;
 
   @override
   Future<CounterpartDisclosures> getCounterpartDisclosures(
       String swapId) async {
-    return const CounterpartDisclosures(
-      identity: DisclosureIdentity(name: 'جار'),
-      phone: '0900000000',
-      meetingPoint: 'مدخل البناء',
-    );
+    counterpartReads++;
+    return counterpartDisclosures;
   }
+
+  /// Server-side own grants; null simulates an API without the read.
+  OwnDisclosures? ownDisclosures = OwnDisclosures.empty;
+
+  /// When set, the next publish/grant/revoke fails with it.
+  Failure? disclosureFailure;
+
+  @override
+  Future<OwnDisclosures?> getOwnDisclosures(String swapId) async =>
+      ownDisclosures;
 
   @override
   Future<void> rate({

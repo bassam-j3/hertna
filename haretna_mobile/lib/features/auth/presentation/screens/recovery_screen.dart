@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 
 import '../../../../shared/widgets/app_button.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/auth_ui.dart';
@@ -30,6 +31,11 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
   @override
   void initState() {
     super.initState();
+    // Opened from Profile by a signed-in user: their current phone is known.
+    final phone = ref.read(authControllerProvider).user?.phone;
+    if (phone != null && phone.trim().isNotEmpty) {
+      _phoneController.text = phone.trim();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(authControllerProvider.notifier).clearMessages();
     });
@@ -53,11 +59,25 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
     if (ok) _formKey.currentState?.reset();
   }
 
+  /// Signed in, the setup screens are pushed so Back returns here and then
+  /// to Profile; signed out they replace the stack as before.
+  void _open(String location, {required bool signedIn}) {
+    if (signedIn) {
+      context.push(location);
+    } else {
+      context.go(location);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('استعادة الوصول')),
+    final signedIn = state.isAuthenticated;
+    final scaffold = Scaffold(
+      appBar: AppBar(
+        leading: signedIn ? const AppBackButton() : null,
+        title: const Text('استعادة الوصول'),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -141,24 +161,35 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(
-                  onPressed: () => context.go('/recovery-setup?mode=setup'),
+                  key: const Key('recovery_open_setup'),
+                  onPressed: () => _open(
+                    '/recovery-setup?mode=setup',
+                    signedIn: signedIn,
+                  ),
                   child: const Text('تعيين كلمة مرور برمز الاستعادة'),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(
-                  onPressed: () => context.go('/recovery-setup?mode=phone-change'),
+                  key: const Key('recovery_open_phone_change'),
+                  onPressed: () => _open(
+                    '/recovery-setup?mode=phone-change',
+                    signedIn: signedIn,
+                  ),
                   child: const Text('إكمال تغيير الهاتف برمز مشرف'),
                 ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => context.go('/login'),
-                  child: const Text('العودة لتسجيل الدخول'),
-                ),
+                if (!signedIn) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => context.go('/login'),
+                    child: const Text('العودة لتسجيل الدخول'),
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
+    return signedIn ? SecondaryRouteScope(child: scaffold) : scaffold;
   }
 }

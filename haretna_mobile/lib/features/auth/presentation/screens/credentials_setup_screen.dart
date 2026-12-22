@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 
 import '../../../../shared/widgets/app_button.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/auth_ui.dart';
@@ -57,14 +58,23 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
     if (ok) {
       _passwordController.clear();
       _confirmController.clear();
+      // The server ended every session of this account; a signed-in user
+      // (opened from Profile) is signed out here and lands on login, which
+      // shows the same success notice.
+      final notice = ref.read(authControllerProvider).noticeMessage;
+      if (notice != null) {
+        await controller.endSessionAfterCredentialChange(notice);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
-    return Scaffold(
+    final signedIn = state.isAuthenticated;
+    final scaffold = Scaffold(
       appBar: AppBar(
+        leading: signedIn ? const AppBackButton() : null,
         title: Text(
           widget.phoneChange ? 'إكمال تغيير الهاتف' : 'تعيين كلمة المرور',
         ),
@@ -146,8 +156,12 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
                     child: const Text('الانتقال لتسجيل الدخول'),
                   ),
                 TextButton(
-                  onPressed: () => context.go('/recover'),
-                  child: const Text('العودة لطلب الاستعادة'),
+                  onPressed: () => signedIn
+                      ? leaveSecondaryScreen(context)
+                      : context.go('/recover'),
+                  child: Text(
+                    signedIn ? 'رجوع' : 'العودة لطلب الاستعادة',
+                  ),
                 ),
               ],
             ),
@@ -155,5 +169,6 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
         ),
       ),
     );
+    return signedIn ? SecondaryRouteScope(child: scaffold) : scaffold;
   }
 }

@@ -357,6 +357,56 @@ export class ConsentsService {
     });
   }
 
+  /**
+   * The protected value of [grant] when it is still the current, effective
+   * disclosure of its owner; `undefined` when the grant is stale (its snapshot
+   * was superseded, revoked or purged, or the owner's data changed since).
+   */
+  private async currentGrantValue(
+    grant: {
+      swapId: string;
+      ownerId: string;
+      scope: DisclosureScope;
+      snapshotId: string;
+      dataVersion: number;
+    },
+    owner: { identityVersion?: number | null; phoneVersion?: number | null },
+  ): Promise<{ value: unknown } | undefined> {
+    const snapshot = await this.prisma.disclosureSnapshot.findUnique({
+      where: { id: grant.snapshotId },
+    });
+    if (!snapshot || snapshot.revokedAt || snapshot.purgedAt) return undefined;
+    // Only the latest unrevoked snapshot for this owner/scope is current.
+    const latest = await this.prisma.disclosureSnapshot.findFirst({
+      where: {
+        swapId: grant.swapId,
+        ownerId: grant.ownerId,
+        scope: grant.scope,
+        revokedAt: null,
+      },
+      orderBy: { version: 'desc' },
+    });
+    if (!latest || latest.id !== snapshot.id) return undefined;
+    const expectedOwnerVersion =
+      grant.scope === 'MEETING_POINT'
+        ? snapshot.version
+        : this.ownerDataVersion(owner, grant.scope);
+    if (snapshot.ownerDataVersion !== expectedOwnerVersion) return undefined;
+    if (grant.dataVersion !== snapshot.version) return undefined;
+
+    let value: unknown = null;
+    if (snapshot.protectedValue) {
+      try {
+        value = JSON.parse(
+          Buffer.from(snapshot.protectedValue as Uint8Array).toString('utf8'),
+        );
+      } catch {
+        value = null;
+      }
+    }
+    return { value };
+  }
+
   async readCounterpartDisclosures(swapId: string, userId: string) {
     const { swap } = await this.swapForParticipant(swapId, userId);
     const reader = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -374,46 +424,43 @@ export class ConsentsService {
     });
 
     const result: Record<string, unknown> = {};
+    if (grants.length === 0) return result;
+    const owner = await this.prisma.user.findUnique({
+      where: { id: counterpartId },
+    });
+    if (!owner || this.ineligible(owner)) return result;
     for (const grant of grants) {
-      const owner = await this.prisma.user.findUnique({
-        where: { id: counterpartId },
-      });
-      if (!owner || this.ineligible(owner)) continue;
-      const currentVersion = this.ownerDataVersion(owner, grant.scope);
-      const snapshot = await this.prisma.disclosureSnapshot.findUnique({
-        where: { id: grant.snapshotId },
-      });
-      if (!snapshot || snapshot.revokedAt || snapshot.purgedAt) continue;
-      // Only the latest unrevoked snapshot for this owner/scope is current.
-      const latest = await this.prisma.disclosureSnapshot.findFirst({
-        where: {
-          swapId,
-          ownerId: counterpartId,
-          scope: grant.scope,
-          revokedAt: null,
-        },
-        orderBy: { version: 'desc' },
-      });
-      if (!latest || latest.id !== snapshot.id) continue;
-      const expectedOwnerVersion =
-        grant.scope === 'MEETING_POINT' ? snapshot.version : currentVersion;
-      if (snapshot.ownerDataVersion !== expectedOwnerVersion) continue;
-      if (grant.dataVersion !== snapshot.version) continue;
-
-      let value: unknown = null;
-      if (snapshot.protectedValue) {
-        try {
-          value = JSON.parse(
-            Buffer.from(snapshot.protectedValue as Uint8Array).toString('utf8'),
-          );
-        } catch {
-          value = null;
-        }
-      }
-      result[grant.scope] = value;
+      const current = await this.currentGrantValue(grant, owner);
+      if (current) result[grant.scope] = current.value;
     }
 
     // no-store handled by controller headers
+    return result;
+  }
+
+  /**
+   * The caller's OWN effective grants to the counterpart on this exchange,
+   * per scope, so the owner can see what they are currently sharing. Only the
+   * owner's own data is returned; nothing about the counterpart.
+   */
+  async readOwnDisclosures(swapId: string, userId: string) {
+    const { swap } = await this.swapForParticipant(swapId, userId);
+    const owner = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!owner || this.ineligible(owner))
+      throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
+    const recipientId = this.counterpartId(swap, userId);
+    const grants = await this.prisma.consentGrant.findMany({
+      where: { swapId, ownerId: userId, recipientId, revokedAt: null },
+    });
+    const result: Record<string, unknown> = {};
+    for (const grant of grants) {
+      const current = await this.currentGrantValue(grant, owner);
+      if (!current) continue;
+      result[grant.scope] = {
+        grantedAt: grant.grantedAt,
+        value: current.value,
+      };
+    }
     return result;
   }
 }
