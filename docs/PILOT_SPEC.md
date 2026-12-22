@@ -254,6 +254,7 @@ Cookie CSRF acquisition is `GET /auth/csrf` with non-secret token bound to pre-a
 | `PUT /swaps/:id/disclosures/:scope` | Own identity/phone/current-data or chosen meeting snapshot revision; no auto-grant |
 | `PUT /swaps/:id/consents/:scope`, `DELETE /swaps/:id/consents/:scope` | Own directional grant/revocation bound to explicit data version; no reciprocal effect |
 | `GET /swaps/:id/counterpart-disclosures` | Fresh consent/account/state/version checks; only granted data, no-store; no consent side effect |
+| `GET /swaps/:id/my-disclosures` | The caller's OWN currently effective grants to the counterpart (same validity rules), per scope with `grantedAt` and the caller's own shared value; nothing about the counterpart; no-store; drives the app's 'تمت المشاركة ✓' state |
 | `POST /ratings` | `{swapId, rating, comment?}`; derive author/counterpart; completed proof and uniqueness; safe response |
 
 Legacy `PATCH /swaps/:id/status` cannot remain a bypass: remove it with coordinated client cutover or make it reject unsupported arbitrary-status mutations. No generic admin set-status route supplies forged acknowledgments. `allowedActions` is a UI aid; each command reauthorizes current state.
