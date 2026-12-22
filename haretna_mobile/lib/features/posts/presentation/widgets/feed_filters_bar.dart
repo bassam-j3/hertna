@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/haretna_colors.dart';
+import '../../../../shared/widgets/haretna_segmented_toggle.dart';
 import '../../domain/entities/category_filter.dart';
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
@@ -14,6 +15,8 @@ const String allDistancesLabel = 'كل المسافات';
 const String allCategoriesLabel = 'الكل';
 const String allNeighborhoodsLabel = 'كل الأحياء';
 const String resetFiltersLabel = 'مسح الفلاتر';
+const String allRequestsLabel = 'كل الطلبات';
+const String myRequestsLabel = 'طلباتي';
 
 /// Search, neighborhood, category and distance filters shared by Home and the
 /// neighborhood map. Every control drives [postsControllerProvider], so both
@@ -22,14 +25,20 @@ const String resetFiltersLabel = 'مسح الفلاتر';
 /// Laid out as a plain column of intrinsic-height rows (no fixed-height chip
 /// strips): a chip strip shorter than a Material chip used to let the chips
 /// overflow into the feed below and hide the top of the first card.
+///
+/// With [showScopeToggle] (Home) a 'كل الطلبات' / 'طلباتي' switch sits on
+/// top. In 'طلباتي' the neighborhood and distance filters are hidden (they
+/// describe other people's requests); search and category keep working.
 class FeedFiltersBar extends ConsumerStatefulWidget {
   final Key searchFieldKey;
   final Key neighborhoodFieldKey;
+  final bool showScopeToggle;
 
   const FeedFiltersBar({
     super.key,
     this.searchFieldKey = const Key('feed_search'),
     this.neighborhoodFieldKey = const Key('feed_neighborhood'),
+    this.showScopeToggle = false,
   });
 
   @override
@@ -70,13 +79,52 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
     final neighborhoods =
         ref.watch(neighborhoodsProvider).valueOrNull ?? const <Neighborhood>[];
     final c = context.haretna;
+    final mine = state.isMine;
+    final resetButton = TextButton.icon(
+      key: const Key('reset_filters'),
+      onPressed: () {
+        _search.clear();
+        _controller.resetFilters();
+        setState(() {});
+      },
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        foregroundColor: c.error,
+      ),
+      icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+      label: const Text(resetFiltersLabel),
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.showScopeToggle)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: HaretnaSegmentedToggle<FeedScope>(
+              key: const Key('feed_scope_toggle'),
+              selected: state.scope,
+              onChanged: _controller.setScope,
+              segments: const [
+                HaretnaSegment(
+                  key: Key('feed_scope_all'),
+                  value: FeedScope.all,
+                  label: allRequestsLabel,
+                  icon: Icons.groups_outlined,
+                ),
+                HaretnaSegment(
+                  key: Key('feed_scope_mine'),
+                  value: FeedScope.mine,
+                  label: myRequestsLabel,
+                  icon: Icons.person_outline_rounded,
+                ),
+              ],
+            ),
+          ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding:
+              EdgeInsets.fromLTRB(16, widget.showScopeToggle ? 10 : 12, 16, 0),
           child: TextField(
             key: widget.searchFieldKey,
             controller: _search,
@@ -88,7 +136,7 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
               isDense: true,
               filled: true,
               fillColor: c.surfaceLow,
-              hintText: 'ابحث في طلبات الجيران',
+              hintText: mine ? 'ابحث في طلباتي' : 'ابحث في طلبات الجيران',
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               prefixIcon: Icon(Icons.search_rounded, color: c.textSecondary),
@@ -109,86 +157,83 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
-                  decoration: BoxDecoration(
-                    color: c.surfaceLow,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.location_on_outlined,
-                        size: 18,
-                        color: c.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            key: widget.neighborhoodFieldKey,
-                            value: _neighborhoodValue(state, neighborhoods),
-                            isExpanded: true,
-                            borderRadius: BorderRadius.circular(12),
-                            dropdownColor: c.card,
-                            icon: Icon(
-                              Icons.expand_more_rounded,
-                              color: c.textSecondary,
-                            ),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: c.textPrimary,
-                            ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: '',
-                                child: Text(allNeighborhoodsLabel),
+        if (mine)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: resetButton,
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding:
+                        const EdgeInsetsDirectional.only(start: 12, end: 8),
+                    decoration: BoxDecoration(
+                      color: c.surfaceLow,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 18,
+                          color: c.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              key: widget.neighborhoodFieldKey,
+                              value: _neighborhoodValue(state, neighborhoods),
+                              isExpanded: true,
+                              borderRadius: BorderRadius.circular(12),
+                              dropdownColor: c.card,
+                              icon: Icon(
+                                Icons.expand_more_rounded,
+                                color: c.textSecondary,
                               ),
-                              for (final row in neighborhoods)
-                                DropdownMenuItem(
-                                  value: row.id,
-                                  child: Text(
-                                    row.displayName,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary,
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text(allNeighborhoodsLabel),
                                 ),
-                            ],
-                            onChanged: (value) => _controller.setNeighborhood(
-                              value == null || value.isEmpty ? null : value,
+                                for (final row in neighborhoods)
+                                  DropdownMenuItem(
+                                    value: row.id,
+                                    child: Text(
+                                      row.displayName,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) => _controller.setNeighborhood(
+                                value == null || value.isEmpty ? null : value,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              if (state.hasActiveFilters) ...[
-                const SizedBox(width: 4),
-                TextButton.icon(
-                  key: const Key('reset_filters'),
-                  onPressed: () {
-                    _search.clear();
-                    _controller.resetFilters();
-                    setState(() {});
-                  },
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: c.error,
-                  ),
-                  icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
-                  label: const Text(resetFiltersLabel),
-                ),
+                if (state.hasActiveFilters) ...[
+                  const SizedBox(width: 4),
+                  resetButton,
+                ],
               ],
-            ],
+            ),
           ),
-        ),
         _ChipStrip(
           key: const Key('category_chips'),
           children: [
@@ -207,27 +252,28 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
               ),
           ],
         ),
-        _ChipStrip(
-          key: const Key('band_chips'),
-          leading: 'المسافة:',
-          children: [
-            _FilterChoice(
-              label: allDistancesLabel,
-              selected: state.selectedBand == null,
-              outlined: true,
-              onTap: () => _controller.setBand(null),
-            ),
-            for (final band in DistanceBand.values)
+        if (!mine)
+          _ChipStrip(
+            key: const Key('band_chips'),
+            leading: 'المسافة:',
+            children: [
               _FilterChoice(
-                label: band.label,
-                selected: state.selectedBand == band,
+                label: allDistancesLabel,
+                selected: state.selectedBand == null,
                 outlined: true,
-                onTap: () => _controller.setBand(
-                  state.selectedBand == band ? null : band,
-                ),
+                onTap: () => _controller.setBand(null),
               ),
-          ],
-        ),
+              for (final band in DistanceBand.values)
+                _FilterChoice(
+                  label: band.label,
+                  selected: state.selectedBand == band,
+                  outlined: true,
+                  onTap: () => _controller.setBand(
+                    state.selectedBand == band ? null : band,
+                  ),
+                ),
+            ],
+          ),
         const SizedBox(height: 10),
       ],
     );

@@ -17,6 +17,8 @@ final neighborhoodsProvider =
 
 final postsControllerProvider =
     StateNotifierProvider<PostsController, PostsState>((ref) {
+  // Rebuilt on login/logout/account switch: the feed, the 'طلباتي' list,
+  // the scope and every filter start over for the new session.
   ref.watch(sessionEpochProvider);
   // read, never watch: the origin only seeds the controller; a new session
   // bumps the epoch above and rebuilds the controller anyway.
@@ -37,6 +39,8 @@ final postDetailProvider = FutureProvider.autoDispose
       );
 });
 
+typedef _Page = ({List<Post> posts, int rawCount, bool hasMore});
+
 class PostsController extends StateNotifier<PostsState> {
   final PostsRepository _repository;
   static const int _pageSize = 20;
@@ -55,34 +59,35 @@ class PostsController extends StateNotifier<PostsState> {
     Future<void>.microtask(loadFirstPage);
   }
 
+  bool _isCurrent(String query, FeedScope scope) =>
+      state.searchQuery == query && state.scope == scope;
+
   Future<void> loadFirstPage() async {
     if (state.status == PostsStatus.loading && state.posts.isNotEmpty) return;
     final query = state.searchQuery;
+    final scope = state.scope;
     state = state.copyWith(
       status: PostsStatus.loading,
       errorMessage: null,
       isRefreshing: state.posts.isNotEmpty,
     );
     try {
-      final posts = await _repository.getPosts(
-        offset: 0,
-        limit: _pageSize,
-        search: query,
-        originNeighborhoodId: state.originNeighborhoodId,
-      );
+      final page = await _fetchPage(offset: 0, search: query, scope: scope);
       if (!mounted) return;
-      // A newer search superseded this response.
-      if (state.searchQuery != query) return;
+      // A newer search or scope switch superseded this response.
+      if (!_isCurrent(query, scope)) return;
       state = state.copyWith(
         status: PostsStatus.loaded,
-        posts: posts,
+        posts: page.posts,
+        rawCount: page.rawCount,
         errorMessage: null,
         isRefreshing: false,
-        hasMore: posts.length == _pageSize,
+        hasMore: page.hasMore,
       );
       await _topUp();
     } on Failure catch (failure) {
       if (!mounted) return;
+      if (!_isCurrent(query, scope)) return;
       state = state.copyWith(
         status: PostsStatus.error,
         errorMessage: failure.message,
@@ -101,28 +106,29 @@ class PostsController extends StateNotifier<PostsState> {
       return;
     }
     final query = state.searchQuery;
+    final scope = state.scope;
     state = state.copyWith(isLoadingMore: true, errorMessage: null);
     try {
-      final posts = await _repository.getPosts(
-        offset: state.posts.length,
-        limit: _pageSize,
+      final page = await _fetchPage(
+        offset: state.rawCount,
         search: query,
-        originNeighborhoodId: state.originNeighborhoodId,
+        scope: scope,
       );
       if (!mounted) return;
-      if (state.searchQuery != query) {
+      if (!_isCurrent(query, scope)) {
         state = state.copyWith(isLoadingMore: false);
         return;
       }
       final existing = state.posts.map((post) => post.id).toSet();
       final merged = [
         ...state.posts,
-        ...posts.where((post) => !existing.contains(post.id)),
+        ...page.posts.where((post) => !existing.contains(post.id)),
       ];
       state = state.copyWith(
         posts: merged,
+        rawCount: state.rawCount + page.rawCount,
         isLoadingMore: false,
-        hasMore: posts.length == _pageSize,
+        hasMore: page.hasMore,
       );
     } on Failure catch (failure) {
       if (!mounted) return;
@@ -131,6 +137,39 @@ class PostsController extends StateNotifier<PostsState> {
         errorMessage: failure.message,
       );
     }
+  }
+
+  /// One server page of [scope].
+  ///
+  /// The client also enforces each list's contract, so an API that predates
+  /// `scope=mine` cannot show the wrong rows: the public feed drops requests
+  /// the server marks matched/closed/fulfilled (they used to appear for their
+  /// owner), and 'طلباتي' keeps only rows the server says the viewer owns (an
+  /// API that ignores `scope` returns the public feed instead).
+  Future<_Page> _fetchPage({
+    required int offset,
+    required String search,
+    required FeedScope scope,
+  }) async {
+    final rows = await _repository.getPosts(
+      offset: offset,
+      limit: _pageSize,
+      search: search,
+      originNeighborhoodId: state.originNeighborhoodId,
+      scope: scope,
+    );
+    final posts = rows
+        .where(
+          (post) => scope == FeedScope.mine
+              ? post.viewerIsOwner
+              : !post.isKnownNotOpen,
+        )
+        .toList(growable: false);
+    return (
+      posts: posts,
+      rawCount: rows.length,
+      hasMore: rows.length == _pageSize,
+    );
   }
 
   /// Client-side filters can hide a whole page; fetch a few more pages so a
@@ -143,10 +182,32 @@ class PostsController extends StateNotifier<PostsState> {
           state.visiblePosts.length >= _minVisibleWhileFiltering) {
         return;
       }
-      final before = state.posts.length;
+      final before = state.rawCount;
       await loadMore();
-      if (!mounted || state.posts.length == before) return;
+      if (!mounted || state.rawCount == before) return;
     }
+  }
+
+  /// Switches between the public feed ('كل الطلبات') and the viewer's own
+  /// requests ('طلباتي'). Neighborhood and distance filters do not apply to
+  /// one's own requests, so they are cleared when entering 'طلباتي'; the
+  /// category and search filters carry over.
+  void setScope(FeedScope scope) {
+    if (state.scope == scope) return;
+    final mine = scope == FeedScope.mine;
+    state = state.copyWith(
+      scope: scope,
+      status: PostsStatus.initial,
+      posts: const [],
+      rawCount: 0,
+      hasMore: true,
+      isLoadingMore: false,
+      isRefreshing: false,
+      errorMessage: null,
+      selectedNeighborhoodId: mine ? null : state.selectedNeighborhoodId,
+      selectedBand: mine ? null : state.selectedBand,
+    );
+    loadFirstPage();
   }
 
   void setCategory(CategoryFilter? category) {
@@ -170,22 +231,27 @@ class PostsController extends StateNotifier<PostsState> {
   void search(String query) {
     final clean = query.trim();
     if (state.searchQuery == clean) return;
-    state = state.copyWith(searchQuery: clean, posts: const []);
+    state = state.copyWith(searchQuery: clean, posts: const [], rawCount: 0);
     loadFirstPage();
   }
 
-  /// Clears every feed filter ('مسح الفلاتر'). Only a cleared search needs a
-  /// new server page; the other filters are client-side.
+  /// Clears every feed filter ('مسح الفلاتر') and returns to the public feed.
+  /// Only a cleared search or a scope change needs a new server page; the
+  /// other filters are client-side.
   void resetFilters() {
-    final hadSearch = state.searchQuery.isNotEmpty;
+    final needsReload = state.searchQuery.isNotEmpty || state.isMine;
     state = state.copyWith(
       selectedCategory: null,
       selectedNeighborhoodId: null,
       selectedBand: null,
       searchQuery: '',
-      posts: hadSearch ? const [] : null,
+      scope: FeedScope.all,
+      posts: needsReload ? const [] : null,
+      rawCount: needsReload ? 0 : null,
+      hasMore: needsReload ? true : null,
+      status: needsReload ? PostsStatus.initial : null,
     );
-    if (hadSearch) loadFirstPage();
+    if (needsReload) loadFirstPage();
   }
 
   Future<String?> createRequest({

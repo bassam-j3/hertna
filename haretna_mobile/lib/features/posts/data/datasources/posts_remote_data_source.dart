@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../domain/entities/post.dart';
 import '../models/post_model.dart';
 
 final postsRemoteDataSourceProvider = Provider<PostsRemoteDataSource>((ref) {
@@ -20,6 +21,7 @@ class PostsRemoteDataSource {
     String? category,
     String? search,
     String? originNeighborhoodId,
+    FeedScope scope = FeedScope.all,
   }) async {
     final response = await _dio.get<List<dynamic>>(
       ApiEndpoints.posts,
@@ -31,6 +33,7 @@ class PostsRemoteDataSource {
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
         if (originNeighborhoodId != null && originNeighborhoodId.isNotEmpty)
           'originNeighborhoodId': originNeighborhoodId,
+        if (scope == FeedScope.mine) 'scope': 'mine',
       },
     );
     final rows = response.data ?? const [];

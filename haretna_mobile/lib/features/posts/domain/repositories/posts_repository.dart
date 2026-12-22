@@ -8,6 +8,7 @@ abstract class PostsRepository {
     String? category,
     String? search,
     String? originNeighborhoodId,
+    FeedScope scope = FeedScope.all,
   });
 
   Future<Post> getPost(

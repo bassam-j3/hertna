@@ -61,6 +61,39 @@ enum DistanceBand {
   }
 }
 
+/// Lifecycle of a request as the server reports it (`availability`).
+///
+/// The public feed only lists [open] requests; the owner's own list
+/// (`scope=mine`) carries every non-archived state. A value this build does
+/// not know yet maps to [unknown] instead of failing the whole page.
+enum PostAvailability {
+  open('OPEN', 'مفتوح'),
+  matched('MATCHED', 'تمت المطابقة'),
+  closed('CLOSED', 'مغلق'),
+  fulfilled('FULFILLED', 'مكتمل'),
+  unknown('UNKNOWN', 'حالة غير معروفة');
+
+  final String code;
+  final String label;
+
+  const PostAvailability(this.code, this.label);
+
+  /// Null when the server omitted the field (older API); [unknown] for a
+  /// value this build does not recognise.
+  static PostAvailability? fromWire(Object? value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    final code = value.trim().toUpperCase();
+    for (final availability in PostAvailability.values) {
+      if (availability.code == code) return availability;
+    }
+    return PostAvailability.unknown;
+  }
+}
+
+/// Which request list the feed shows: the public feed of open requests
+/// ('كل الطلبات') or the signed-in viewer's own requests ('طلباتي').
+enum FeedScope { all, mine }
+
 class PublicNeighborhood {
   final String id;
   final String city;
@@ -113,6 +146,9 @@ class Post {
   /// carry a requester identity. False when the server omits it.
   final bool viewerIsOwner;
 
+  /// Server-reported lifecycle state; null when the API does not send it.
+  final PostAvailability? availability;
+
   const Post({
     required this.id,
     required this.title,
@@ -132,7 +168,15 @@ class Post {
     this.neighborhood,
     this.distanceBand = DistanceBand.unknown,
     this.viewerIsOwner = false,
+    this.availability,
   });
+
+  /// True when the server says this request is no longer taking help
+  /// (matched, closed or fulfilled). Unknown/missing states are not hidden.
+  bool get isKnownNotOpen =>
+      availability == PostAvailability.matched ||
+      availability == PostAvailability.closed ||
+      availability == PostAvailability.fulfilled;
 
   String get categoryLabel {
     if (isAnonymous) return anonymousCategory?.label ?? 'غير مصنف';
