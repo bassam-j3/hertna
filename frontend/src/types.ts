@@ -203,6 +203,8 @@ export interface ProposedTerms extends ExchangeTerms {
 
 export interface SwapSnapshot {
   id: string;
+  /** Present only in the requester's own view; helper views never carry it. */
+  postId?: string | null;
   title: string | null;
   status: SwapStatus;
   version: number;
@@ -244,6 +246,8 @@ export interface DisputeCase {
   version: number;
   openedAt: string;
   closedAt?: string | null;
+  finalOutcome?: string | null;
+  swap?: { borrowerId?: string; lenderId?: string } | null;
   submissions?: CaseSubmission[];
   decisions?: DisputeDecision[];
   evidence?: CaseEvidence[];
@@ -295,6 +299,7 @@ export interface CaseEvidence {
   caseId: string;
   variant: string;
   visibility: string;
+  submittedById?: string;
   purpose?: string;
   submittedAt?: string;
   storedObject: StoredObjectProjection;
@@ -313,6 +318,8 @@ export interface Reputation {
   ratingAverage: number | null;
   ratingCount: number;
   completedHelpCount: number;
+  userId?: string;
+  phoneVerified?: boolean;
 }
 
 export interface NotificationItem {
@@ -406,9 +413,14 @@ export interface AdminUser {
   avatar: string | null;
   city: string | null;
   neighborhood: string | null;
+  /** Legacy free-text status; only meaningful when accountStatus is null. */
   status: string;
   warnings: number;
+  /** Legacy free-text role; only meaningful when role is null. */
   userType: string;
+  /** ADR-0001 authority for PILOT users (null for legacy rows). */
+  role?: AccountRole | null;
+  accountStatus?: 'ACTIVE' | 'BLOCKED' | 'SUSPENDED' | 'ARCHIVED' | null;
 }
 
 export interface AdminTicket {

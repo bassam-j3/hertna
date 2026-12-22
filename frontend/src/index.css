@@ -3,6 +3,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
+  /* Bundled locally via @fontsource-variable/cairo; no external font requests. */
+  --font-sans: "Cairo Variable", "Cairo", system-ui, sans-serif;
   /* Colors */
   --color-surface-container-lowest: #ffffff;
   --color-on-secondary: #ffffff;
@@ -75,15 +77,15 @@
   --radius-3xl: 1.5rem;
 
   /* Typography */
-  --font-headline-lg: "Plus Jakarta Sans", sans-serif;
-  --font-headline-md: "Plus Jakarta Sans", sans-serif;
-  --font-label-sm: "Plus Jakarta Sans", sans-serif;
-  --font-body-md: "Plus Jakarta Sans", sans-serif;
-  --font-title-lg: "Plus Jakarta Sans", sans-serif;
-  --font-body-lg: "Plus Jakarta Sans", sans-serif;
-  --font-display: "Plus Jakarta Sans", sans-serif;
-  --font-label-md: "Plus Jakarta Sans", sans-serif;
-  --font-headline-lg-mobile: "Plus Jakarta Sans", sans-serif;
+  --font-headline-lg: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-headline-md: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-label-sm: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-body-md: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-title-lg: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-body-lg: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-display: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-label-md: "Cairo Variable", "Cairo", system-ui, sans-serif;
+  --font-headline-lg-mobile: "Cairo Variable", "Cairo", system-ui, sans-serif;
 
   --text-headline-lg: 32px;
   --text-headline-lg--line-height: 40px;
@@ -125,7 +127,7 @@
 
 @layer base {
   body {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--color-background);
     color: var(--color-on-background);
     @apply dark:bg-[#0a0a0a] dark:text-slate-100;
@@ -189,16 +191,6 @@ div[class*="Modal"]>div,
   overflow-y: auto !important;
 }
 
-/* Map Modal override for responsiveness and centering */
-.map-modal-container {
-  width: 90vw !important;
-  max-width: 1200px !important;
-  height: 90vh !important;
-  max-height: 90vh !important;
-  padding: 0 !important;
-  display: flex !important;
-}
-
 /* إصلاح لتجاوز مشكلة العرض عند عرضها على شاشات صغيرة جداً */
 @media (max-width: 640px) {
 
@@ -208,14 +200,4 @@ div[class*="Modal"]>div,
     max-width: 100% !important;
     margin: 0 16px !important;
   }
-}
-
-/* FORCE KILL ALL TRANSITIONS ON MAP MARKERS TO PREVENT PANNING LAG */
-.maplibregl-marker, 
-.maplibregl-marker *,
-.custom-map-pin,
-.map-pin {
-    transition: none !important;
-    animation: none !important;
-    transform-style: flat !important;
 }

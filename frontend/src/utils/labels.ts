@@ -39,6 +39,18 @@ const ASSISTANCE_LABELS: Record<string, string> = {
   SERVICE: 'خدمة',
 };
 
+const ACCOUNT_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: 'نشط',
+  BLOCKED: 'محظور',
+  SUSPENDED: 'موقوف مؤقتاً',
+  ARCHIVED: 'مؤرشف',
+};
+
+export function accountStatusLabel(value: string | null | undefined): string {
+  if (!value) return 'غير متاح';
+  return ACCOUNT_STATUS_LABELS[value] ?? ACCOUNT_STATUS_LABELS[value.toUpperCase()] ?? value;
+}
+
 export function statusLabel(value: string | null | undefined): string {
   if (!value) return 'غير متاح';
   return STATUS_LABELS[value] ?? STATUS_LABELS[value.toUpperCase()] ?? value;
@@ -83,4 +95,82 @@ export function transportLabel(value: string | null | undefined): string {
   return (
     TRANSPORT_LABELS[value] ?? TRANSPORT_LABELS[value.toUpperCase()] ?? value
   );
+}
+
+// Dispute presentation. Wire values stay internal; unknown values fall back to
+// a neutral Arabic label instead of leaking raw enum text into the UI.
+const DISPUTE_PHASE_LABELS: Record<string, string> = {
+  OPEN: 'مفتوحة',
+  UNDER_REVIEW: 'قيد المراجعة',
+  DECISION_PROVISIONAL: 'قرار مؤقت',
+  APPEAL_REVIEW: 'مراجعة استئناف',
+  CLOSED: 'مغلقة',
+};
+
+const DISPUTE_OUTCOME_LABELS: Record<string, string> = {
+  RESUME: 'استئناف التبادل',
+  SETTLEMENT: 'تسوية بين الطرفين',
+  ESCALATE: 'إحالة لمراجعة أعلى',
+  CLOSE_UNFULFILLED: 'إغلاق دون إتمام',
+};
+
+const CASE_VISIBILITY_LABELS: Record<string, string> = {
+  SHARED: 'مشترك مع الأطراف',
+  REDACTED: 'منقّح للأطراف',
+  RESTRICTED: 'مقيّد للمراجعة المخولة',
+  PARTIES: 'مشترك مع الأطراف',
+};
+
+const CASE_PURPOSE_LABELS: Record<string, string> = {
+  ADJUDICATION: 'تحكيم',
+  SUPERVISED_STATEMENT: 'إفادة بإشراف',
+  EVIDENCE_REVIEW: 'مراجعة أدلة',
+  APPEAL_REVIEW: 'مراجعة استئناف',
+  RETURN_HANDLING: 'متابعة الإعادة',
+};
+
+const EVIDENCE_VARIANT_LABELS: Record<string, string> = {
+  ORIGINAL: 'النسخة الأصلية',
+  REDACTED: 'نسخة منقّحة',
+  DERIVED: 'نسخة مشتقة',
+};
+
+const MEDIA_TYPE_LABELS: Record<string, string> = {
+  'image/jpeg': 'صورة JPEG',
+  'image/png': 'صورة PNG',
+  'image/webp': 'صورة WebP',
+};
+
+function lookup(
+  table: Record<string, string>,
+  value: string | null | undefined,
+  fallback: string,
+): string {
+  if (!value) return 'غير متاح';
+  return table[value] ?? table[value.toUpperCase()] ?? fallback;
+}
+
+export function disputePhaseLabel(value: string | null | undefined): string {
+  return lookup(DISPUTE_PHASE_LABELS, value, 'حالة غير معروفة');
+}
+
+export function disputeOutcomeLabel(value: string | null | undefined): string {
+  return lookup(DISPUTE_OUTCOME_LABELS, value, 'نتيجة غير معروفة');
+}
+
+export function caseVisibilityLabel(value: string | null | undefined): string {
+  return lookup(CASE_VISIBILITY_LABELS, value, 'ظهور غير معروف');
+}
+
+export function casePurposeLabel(value: string | null | undefined): string {
+  return lookup(CASE_PURPOSE_LABELS, value, 'غرض غير معروف');
+}
+
+export function evidenceVariantLabel(value: string | null | undefined): string {
+  return lookup(EVIDENCE_VARIANT_LABELS, value, 'نسخة غير معروفة');
+}
+
+export function mediaTypeLabel(value: string | null | undefined): string {
+  if (!value) return 'ملف';
+  return MEDIA_TYPE_LABELS[value.toLowerCase()] ?? 'ملف';
 }
