@@ -1,3 +1,5 @@
+import '../notification_localizer.dart';
+
 class NotificationItem {
   final String id;
   final String title;
@@ -30,6 +32,14 @@ class NotificationItem {
       deepLink: deepLink,
     );
   }
+
+  /// Arabic title/message for display (legacy English rows are translated;
+  /// Arabic rows are shown as is).
+  LocalizedNotification get localized => localizeNotification(
+        type: type,
+        title: title,
+        message: message,
+      );
 
   /// Maps only participant-authorized server paths. Web-only initiative and
   /// admin links are deliberately ignored on mobile.

@@ -9,6 +9,7 @@ import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/swap.dart';
 import '../controllers/dispute_controller.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 
 /// Participant-facing dispute view.
 ///
@@ -139,6 +140,7 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: const Text('نزاع التبادل'),
         actions: [
           IconButton(

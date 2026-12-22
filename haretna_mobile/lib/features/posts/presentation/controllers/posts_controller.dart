@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/posts_repository_impl.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../domain/entities/category_filter.dart';
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/repositories/posts_repository.dart';
@@ -16,7 +18,13 @@ final neighborhoodsProvider =
 final postsControllerProvider =
     StateNotifierProvider<PostsController, PostsState>((ref) {
   ref.watch(sessionEpochProvider);
-  final controller = PostsController(ref.watch(postsRepositoryProvider));
+  // read, never watch: the origin only seeds the controller; a new session
+  // bumps the epoch above and rebuilds the controller anyway.
+  final origin = ref.read(authControllerProvider).user?.neighborhoodId;
+  final controller = PostsController(
+    ref.watch(postsRepositoryProvider),
+    originNeighborhoodId: origin,
+  );
   return controller;
 });
 
@@ -33,12 +41,23 @@ class PostsController extends StateNotifier<PostsState> {
   final PostsRepository _repository;
   static const int _pageSize = 20;
 
-  PostsController(this._repository) : super(const PostsState()) {
+  /// While a client-side filter hides most of a page, keep fetching pages
+  /// until at least this many posts are visible...
+  static const int _minVisibleWhileFiltering = 8;
+
+  /// ...but never more than this many extra pages per filter change.
+  static const int _maxTopUpPages = 4;
+
+  PostsController(
+    this._repository, {
+    String? originNeighborhoodId,
+  }) : super(PostsState(originNeighborhoodId: originNeighborhoodId)) {
     Future<void>.microtask(loadFirstPage);
   }
 
   Future<void> loadFirstPage() async {
     if (state.status == PostsStatus.loading && state.posts.isNotEmpty) return;
+    final query = state.searchQuery;
     state = state.copyWith(
       status: PostsStatus.loading,
       errorMessage: null,
@@ -48,11 +67,12 @@ class PostsController extends StateNotifier<PostsState> {
       final posts = await _repository.getPosts(
         offset: 0,
         limit: _pageSize,
-        category: state.selectedCategory,
-        search: state.searchQuery,
-        originNeighborhoodId: state.selectedNeighborhoodId,
+        search: query,
+        originNeighborhoodId: state.originNeighborhoodId,
       );
       if (!mounted) return;
+      // A newer search superseded this response.
+      if (state.searchQuery != query) return;
       state = state.copyWith(
         status: PostsStatus.loaded,
         posts: posts,
@@ -60,6 +80,7 @@ class PostsController extends StateNotifier<PostsState> {
         isRefreshing: false,
         hasMore: posts.length == _pageSize,
       );
+      await _topUp();
     } on Failure catch (failure) {
       if (!mounted) return;
       state = state.copyWith(
@@ -79,16 +100,20 @@ class PostsController extends StateNotifier<PostsState> {
         !state.hasMore) {
       return;
     }
+    final query = state.searchQuery;
     state = state.copyWith(isLoadingMore: true, errorMessage: null);
     try {
       final posts = await _repository.getPosts(
         offset: state.posts.length,
         limit: _pageSize,
-        category: state.selectedCategory,
-        search: state.searchQuery,
-        originNeighborhoodId: state.selectedNeighborhoodId,
+        search: query,
+        originNeighborhoodId: state.originNeighborhoodId,
       );
       if (!mounted) return;
+      if (state.searchQuery != query) {
+        state = state.copyWith(isLoadingMore: false);
+        return;
+      }
       final existing = state.posts.map((post) => post.id).toSet();
       final merged = [
         ...state.posts,
@@ -108,23 +133,38 @@ class PostsController extends StateNotifier<PostsState> {
     }
   }
 
-  void setCategory(String? category) {
+  /// Client-side filters can hide a whole page; fetch a few more pages so a
+  /// selective filter does not look empty while matches exist further on.
+  Future<void> _topUp() async {
+    for (var page = 0; page < _maxTopUpPages; page++) {
+      if (!mounted ||
+          !state.hasClientFilters ||
+          !state.hasMore ||
+          state.visiblePosts.length >= _minVisibleWhileFiltering) {
+        return;
+      }
+      final before = state.posts.length;
+      await loadMore();
+      if (!mounted || state.posts.length == before) return;
+    }
+  }
+
+  void setCategory(CategoryFilter? category) {
     if (state.selectedCategory == category) return;
-    state = state.copyWith(selectedCategory: category, posts: const []);
-    loadFirstPage();
+    state = state.copyWith(selectedCategory: category);
+    _topUp();
   }
 
   void setNeighborhood(String? neighborhoodId) {
     if (state.selectedNeighborhoodId == neighborhoodId) return;
-    state = state.copyWith(
-      selectedNeighborhoodId: neighborhoodId,
-      posts: const [],
-    );
-    loadFirstPage();
+    state = state.copyWith(selectedNeighborhoodId: neighborhoodId);
+    _topUp();
   }
 
   void setBand(DistanceBand? band) {
+    if (state.selectedBand == band) return;
     state = state.copyWith(selectedBand: band);
+    _topUp();
   }
 
   void search(String query) {
@@ -132,6 +172,20 @@ class PostsController extends StateNotifier<PostsState> {
     if (state.searchQuery == clean) return;
     state = state.copyWith(searchQuery: clean, posts: const []);
     loadFirstPage();
+  }
+
+  /// Clears every feed filter ('مسح الفلاتر'). Only a cleared search needs a
+  /// new server page; the other filters are client-side.
+  void resetFilters() {
+    final hadSearch = state.searchQuery.isNotEmpty;
+    state = state.copyWith(
+      selectedCategory: null,
+      selectedNeighborhoodId: null,
+      selectedBand: null,
+      searchQuery: '',
+      posts: hadSearch ? const [] : null,
+    );
+    if (hadSearch) loadFirstPage();
   }
 
   Future<String?> createRequest({

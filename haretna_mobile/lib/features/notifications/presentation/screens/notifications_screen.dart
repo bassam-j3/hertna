@@ -7,6 +7,7 @@ import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/notification_item.dart';
 import '../controllers/notifications_controller.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
@@ -83,6 +84,7 @@ class NotificationsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: Row(
           children: [
             const Text('الإشعارات'),
@@ -180,7 +182,12 @@ class NotificationsScreen extends ConsumerWidget {
                             itemBuilder: (context, index) {
                               final item = state.notifications[index];
                               final color = _colorFor(item.type);
-                              return ListTile(
+                              final text = item.localized;
+                              // Explicit RTL so punctuation of server text
+                              // lands at the Arabic sentence end.
+                              return Directionality(
+                                textDirection: TextDirection.rtl,
+                                child: ListTile(
                                 key: ValueKey(item.id),
                                 tileColor: item.isRead
                                     ? null
@@ -200,9 +207,9 @@ class NotificationsScreen extends ConsumerWidget {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        item.title.isEmpty
-                                            ? 'إشعار'
-                                            : item.title,
+                                        text.title,
+                                        textDirection: TextDirection.rtl,
+                                        textAlign: TextAlign.start,
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: item.isRead
@@ -225,9 +232,11 @@ class NotificationsScreen extends ConsumerWidget {
                                 subtitle: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (item.message.trim().isNotEmpty)
+                                    if (text.message.isNotEmpty)
                                       Text(
-                                        item.message,
+                                        text.message,
+                                        textDirection: TextDirection.rtl,
+                                        textAlign: TextAlign.start,
                                         style: const TextStyle(
                                           fontSize: 12.5,
                                           height: 1.4,
@@ -267,6 +276,7 @@ class NotificationsScreen extends ConsumerWidget {
                                     ),
                                   ],
                                 ),
+                              ),
                               );
                             },
                           ),

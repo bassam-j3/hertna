@@ -19,6 +19,7 @@ import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/swaps/presentation/screens/dispute_screen.dart';
 import '../../features/swaps/presentation/screens/my_swaps_screen.dart';
 import '../../features/swaps/presentation/screens/swap_detail_screen.dart';
+import '../../shared/widgets/back_navigation.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   // read + listen, never watch: watching would rebuild the GoRouter (back at
@@ -87,26 +88,34 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/notifications',
-        builder: (context, state) => const NotificationsScreen(),
+        builder: (context, state) =>
+            const SecondaryRouteScope(child: NotificationsScreen()),
       ),
       GoRoute(
         path: '/sessions',
-        builder: (context, state) => const SessionsScreen(),
+        builder: (context, state) =>
+            const SecondaryRouteScope(child: SessionsScreen()),
       ),
       GoRoute(
         path: '/posts/:id',
         builder: (context, state) =>
-            PostDetailScreen(postId: state.pathParameters['id']!),
+            SecondaryRouteScope(
+              child: PostDetailScreen(postId: state.pathParameters['id']!),
+            ),
       ),
       GoRoute(
         path: '/exchanges/:id',
         builder: (context, state) =>
-            SwapDetailScreen(swapId: state.pathParameters['id']!),
+            SecondaryRouteScope(
+              child: SwapDetailScreen(swapId: state.pathParameters['id']!),
+            ),
       ),
       GoRoute(
         path: '/disputes/:id',
         builder: (context, state) =>
-            DisputeScreen(caseId: state.pathParameters['id']!),
+            SecondaryRouteScope(
+              child: DisputeScreen(caseId: state.pathParameters['id']!),
+            ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

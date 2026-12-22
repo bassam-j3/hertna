@@ -7,14 +7,18 @@ import '../../../../core/errors/failures.dart';
 import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../swaps/data/repositories/swaps_repository_impl.dart';
+import '../../../map/presentation/widgets/neighborhood_preview_map.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 
 /// Browse-only request detail.
 ///
 /// The mobile contract deliberately exposes no phone number, coordinates, or
-/// owner controls for anonymous requests. Anonymous requests are browse-only:
-/// the exchange creation endpoint refuses them, so the action is not offered.
+/// owner controls for anonymous requests. Helpers may apply to anonymous
+/// requests through the normal exchange endpoint; the requester stays
+/// anonymous (alias-only counterpart, identity/contact only through explicit
+/// consent grants), so no requester identity is ever rendered here.
 class PostDetailScreen extends ConsumerStatefulWidget {
   final String postId;
 
@@ -101,6 +105,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: const Text('تفاصيل الطلب'),
         actions: [
           IconButton(
@@ -187,6 +192,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                           color: AppColors.textSecondary,
                         ),
                       ),
+                      NeighborhoodPreviewMap(
+                        neighborhoodId: post.neighborhood?.id,
+                      ),
                       const SizedBox(height: 6),
                       const Text(
                         'المسافة تقريبية ضمن أربع فئات فقط. لا يستخدم التطبيق GPS ولا يعرض موقعاً مباشراً.',
@@ -200,16 +208,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                if (post.isAnonymous)
-                  // The backend refuses exchanges on anonymous requests (no
-                  // anonymous graph linkage), so no dead-end Apply button.
-                  const _Notice(
-                    key: Key('anonymous_apply_blocked'),
-                    icon: Icons.visibility_outlined,
-                    text:
-                        'هذا طلب مجهول الهوية؛ لا يمكن التقدّم للمساعدة عليه حفاظاً على خصوصية صاحبه.',
-                  )
-                else if (isOwner)
+                if (isOwner)
                   const _Notice(
                     icon: Icons.person_outline,
                     text:
@@ -232,6 +231,15 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       ),
                     ),
                   ),
+                if (post.isAnonymous && !isOwner) ...[
+                  const SizedBox(height: 10),
+                  const _Notice(
+                    key: Key('anonymous_apply_note'),
+                    icon: Icons.visibility_off_outlined,
+                    text:
+                        'هذا طلب مجهول: يمكنك التقدّم للمساعدة كالمعتاد، وتبقى هوية صاحب الطلب مخفية. لا تظهر بيانات التواصل إلا بإذن صريح منه داخل التبادل.',
+                  ),
+                ],
               ],
             ),
           );

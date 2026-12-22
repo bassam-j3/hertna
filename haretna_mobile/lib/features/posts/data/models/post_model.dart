@@ -53,7 +53,9 @@ class PostModel extends Post {
       anonymousQuantity: json['anonymousQuantity'] is num
           ? (json['anonymousQuantity'] as num).toInt()
           : null,
-      user: rawUser is Map<String, dynamic>
+      // An anonymous request never carries a requester identity on mobile,
+      // even if a payload unexpectedly includes one.
+      user: json['isAnonymous'] != true && rawUser is Map<String, dynamic>
           ? PostAuthor(
               id: rawUser['id'] is String ? rawUser['id'] as String : '',
               name: rawUser['name'] is String ? rawUser['name'] as String : '',

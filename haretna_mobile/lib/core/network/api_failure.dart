@@ -55,3 +55,18 @@ Failure mapDioException(DioException error) {
       );
   }
 }
+
+/// Shown when `POST /auth/login` is rejected with 401.
+const String invalidCredentialsMessage = 'رقم الهاتف أو كلمة المرور غير صحيحة';
+
+/// Login-specific mapping: a 401 on `POST /auth/login` means a wrong phone or
+/// password, not an expired session (there is no session yet). The
+/// session-expired text of [mapDioException] stays reserved for
+/// authenticated requests.
+Failure mapLoginDioException(DioException error) {
+  if (error.requestOptions.extra['networkDuringRefresh'] != true &&
+      error.response?.statusCode == 401) {
+    return const AuthFailure(invalidCredentialsMessage);
+  }
+  return mapDioException(error);
+}

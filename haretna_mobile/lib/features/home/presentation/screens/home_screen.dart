@@ -4,10 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
-import '../../../posts/domain/entities/post.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../../../posts/presentation/controllers/posts_state.dart';
-import '../../../posts/presentation/widgets/category_selector.dart';
+import '../../../posts/presentation/widgets/feed_filters_bar.dart';
 import '../../../posts/presentation/widgets/post_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -19,7 +18,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scrollController = ScrollController();
-  final _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -38,7 +36,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
-    _searchController.dispose();
     super.dispose();
   }
 
@@ -46,9 +43,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final state = ref.watch(postsControllerProvider);
-    final neighborhoodsAsync = ref.watch(neighborhoodsProvider);
     final user = auth.user;
-    final neighborhoods = neighborhoodsAsync.valueOrNull ?? const [];
 
     return Scaffold(
       appBar: AppBar(
@@ -78,7 +73,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         actions: [
           IconButton(
             tooltip: 'الإشعارات',
-            onPressed: () => context.go('/notifications'),
+            onPressed: () => context.push('/notifications'),
             icon: const Icon(Icons.notifications_none_rounded),
           ),
         ],
@@ -97,91 +92,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   style: TextStyle(fontSize: 12, color: AppColors.secondary),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: TextField(
-                key: const Key('home_search'),
-                controller: _searchController,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (value) =>
-                    ref.read(postsControllerProvider.notifier).search(value),
-                decoration: InputDecoration(
-                  hintText: 'ابحث في طلبات الجيران',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'مسح البحث',
-                          onPressed: () {
-                            _searchController.clear();
-                            ref.read(postsControllerProvider.notifier).search('');
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
+            const FeedFiltersBar(
+              key: Key('home_filters'),
+              searchFieldKey: Key('home_search'),
+              neighborhoodFieldKey: Key('home_neighborhood'),
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const SizedBox(width: 16),
-                  const Icon(Icons.location_on_outlined,
-                      size: 18, color: AppColors.textMuted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: neighborhoods.any(
-                          (row) => row.id == state.selectedNeighborhoodId,
-                        )
-                            ? state.selectedNeighborhoodId!
-                            : '',
-                        isExpanded: true,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textPrimary,
-                        ),
-                        items: [
-                          const DropdownMenuItem(value: '', child: Text('كل الأحياء المفعّلة')),
-                          ...neighborhoods.map(
-                            (row) => DropdownMenuItem(
-                              value: row.id,
-                              child: Text(row.displayName, overflow: TextOverflow.ellipsis),
-                            ),
-                          ),
-                        ],
-                        onChanged: (value) => ref
-                            .read(postsControllerProvider.notifier)
-                            .setNeighborhood(value == null || value.isEmpty ? null : value),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-              ),
-            ),
-            CategorySelector(
-              selectedCategory: state.selectedCategory,
-              onSelected: (category) =>
-                  ref.read(postsControllerProvider.notifier).setCategory(category),
-            ),
-            const SizedBox(height: 4),
-            SizedBox(
-              height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  _bandChip(state, null, 'كل المسافات'),
-                  for (final band in DistanceBand.values)
-                    _bandChip(state, band, band.label),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
+            const Divider(height: 1),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () =>
@@ -191,27 +107,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _bandChip(PostsState state, DistanceBand? band, String label) {
-    final selected = state.selectedBand == band;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: selected,
-        showCheckmark: false,
-        onSelected: (_) =>
-            ref.read(postsControllerProvider.notifier).setBand(band),
-        labelStyle: TextStyle(
-          fontSize: 11,
-          color: selected ? AppColors.onPrimaryContainer : AppColors.textSecondary,
-        ),
-        selectedColor: AppColors.primaryContainer,
-        backgroundColor: AppColors.surfaceLowest,
-        side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
       ),
     );
   }
@@ -251,28 +146,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (posts.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: const [
-          SizedBox(height: 80),
-          Icon(Icons.inbox_outlined, size: 54, color: AppColors.textMuted),
-          SizedBox(height: 12),
-          Text(
+        children: [
+          const SizedBox(height: 80),
+          const Icon(Icons.inbox_outlined, size: 54, color: AppColors.textMuted),
+          const SizedBox(height: 12),
+          const Text(
             'لا توجد طلبات مطابقة حاليًا.',
             textAlign: TextAlign.center,
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
-          SizedBox(height: 6),
-          Text(
+          const SizedBox(height: 6),
+          const Text(
             'غيّر الفلاتر أو أضف طلب مساعدة جديدًا.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
+          if (state.hasActiveFilters) ...[
+            const SizedBox(height: 12),
+            Center(
+              child: OutlinedButton.icon(
+                key: const Key('empty_reset_filters'),
+                onPressed: () =>
+                    ref.read(postsControllerProvider.notifier).resetFilters(),
+                icon: const Icon(Icons.filter_alt_off_outlined),
+                label: const Text(resetFiltersLabel),
+              ),
+            ),
+          ],
         ],
       );
     }
     return ListView.builder(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(top: 4, bottom: 24),
+      padding: const EdgeInsets.only(top: 8, bottom: 24),
       itemCount: posts.length + (state.isLoadingMore ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= posts.length) {
@@ -284,7 +191,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final post = posts[index];
         return PostCard(
           post: post,
-          onTap: () => context.go('/posts/${post.id}'),
+          onTap: () => context.push('/posts/${post.id}'),
         );
       },
     );
