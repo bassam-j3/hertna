@@ -64,6 +64,28 @@ class NotificationsController extends StateNotifier<NotificationsState> {
     }
   }
 
+  Future<void>? _inFlightSync;
+
+  /// Background re-read for the live unread badge (foreground poll, app
+  /// resume, returning to Home). Quiet: keeps any message the notifications
+  /// screen is showing, never surfaces a transient failure (the last list
+  /// stays), and skips while a mark/delete action is in flight so it cannot
+  /// overwrite that action's result. Overlapping calls share one request.
+  Future<void> sync() {
+    if (state.isActionLoading) return Future<void>.value();
+    return _inFlightSync ??= _sync().whenComplete(() => _inFlightSync = null);
+  }
+
+  Future<void> _sync() async {
+    try {
+      final list = await repository.getNotifications();
+      if (!mounted || state.isActionLoading) return;
+      state = state.copyWith(isLoading: false, notifications: list);
+    } catch (_) {
+      // Keep the last confirmed list; the next sync tries again.
+    }
+  }
+
   Future<void> markAsRead(String id) async {
     NotificationItem? item;
     for (final row in state.notifications) {
@@ -79,9 +101,8 @@ class NotificationsController extends StateNotifier<NotificationsState> {
       if (!mounted) return;
       final rows = state.notifications
           .map(
-            (row) => row.id == id
-                ? (updated ?? row.copyWith(isRead: true))
-                : row,
+            (row) =>
+                row.id == id ? (updated ?? row.copyWith(isRead: true)) : row,
           )
           .toList(growable: false);
       state = state.copyWith(

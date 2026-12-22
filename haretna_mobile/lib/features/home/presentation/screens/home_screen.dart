@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,8 +20,17 @@ import '../../../posts/presentation/widgets/post_card.dart';
 /// Stitch v2 Home feed: emblem + "حارتنا" header with the viewer's
 /// neighborhood pill and a notifications bell (unread badge), the shared
 /// search/filter bar, and the request feed with pull-to-refresh.
+///
+/// The bell's unread badge stays live: the notifications list is re-read
+/// when Home is on top again (back from another tab or a pushed route), when
+/// the app returns to the foreground, on pull-to-refresh, and every
+/// [notificationPollInterval] while the app is in the foreground with a live
+/// session. The poll stops in the background, on logout and on dispose.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
+
+  /// Light foreground poll of the notifications list for the bell badge.
+  static const Duration notificationPollInterval = Duration(seconds: 30);
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -28,10 +39,102 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scrollController = ScrollController();
 
+  Timer? _notificationPoll;
+  late final AppLifecycleListener _lifecycle;
+  GoRouter? _router;
+  bool _homeOnTop = true;
+  bool _foreground = true;
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChanged);
+    _startNotificationPoll();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Home lives in a StatefulShellRoute branch, so it stays mounted while
+    // another tab or a pushed route (notifications, post detail...) covers
+    // it. Watch the router to know when it is on top again.
+    final router = GoRouter.maybeOf(context);
+    if (!identical(router, _router)) {
+      _router?.routerDelegate.removeListener(_onRouteChanged);
+      _router = router;
+      router?.routerDelegate.addListener(_onRouteChanged);
+      _homeOnTop = _isHomeOnTop();
+    }
+  }
+
+  bool _isHomeOnTop() {
+    final router = _router;
+    if (router == null) return true;
+    try {
+      return router.routerDelegate.state.matchedLocation == '/home';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _onRouteChanged() {
+    final onTop = _isHomeOnTop();
+    final returned = onTop && !_homeOnTop;
+    _homeOnTop = onTop;
+    if (returned) _syncNotifications();
+  }
+
+  void _onLifecycleChanged(AppLifecycleState lifecycle) {
+    switch (lifecycle) {
+      case AppLifecycleState.resumed:
+        if (_foreground) return;
+        _foreground = true;
+        _syncNotifications();
+        _startNotificationPoll();
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _foreground = false;
+        _stopNotificationPoll();
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  /// True only for a live, online, signed-in session in the foreground.
+  bool get _canSyncNotifications {
+    if (!mounted || !_foreground) return false;
+    final auth = ref.read(authControllerProvider);
+    return auth.isAuthenticated && !auth.isOffline;
+  }
+
+  Future<void> _syncNotifications() async {
+    if (!_canSyncNotifications) return;
+    await ref.read(notificationsControllerProvider.notifier).sync();
+  }
+
+  void _startNotificationPoll() {
+    _stopNotificationPoll();
+    if (!_canSyncNotifications) return;
+    _notificationPoll = Timer.periodic(
+      HomeScreen.notificationPollInterval,
+      (_) => _syncNotifications(),
+    );
+  }
+
+  void _stopNotificationPoll() {
+    _notificationPoll?.cancel();
+    _notificationPoll = null;
+  }
+
+  Future<void> _onPullToRefresh() async {
+    await Future.wait([
+      ref.read(postsControllerProvider.notifier).refresh(),
+      _syncNotifications(),
+    ]);
   }
 
   void _onScroll() {
@@ -44,12 +147,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _stopNotificationPoll();
+    _lifecycle.dispose();
+    _router?.routerDelegate.removeListener(_onRouteChanged);
     _scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Logout, session expiry or offline mode stop the poll; a live session
+    // (e.g. the next account after a switch) starts it again.
+    ref.listen<bool>(
+      authControllerProvider.select((s) => s.isAuthenticated && !s.isOffline),
+      (_, live) => live ? _startNotificationPoll() : _stopNotificationPoll(),
+    );
     final auth = ref.watch(authControllerProvider);
     final state = ref.watch(postsControllerProvider);
     final unread = ref.watch(
@@ -128,8 +240,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: RefreshIndicator(
                 color: c.primary,
-                onRefresh: () =>
-                    ref.read(postsControllerProvider.notifier).refresh(),
+                onRefresh: _onPullToRefresh,
                 child: _buildFeed(state),
               ),
             ),

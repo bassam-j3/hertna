@@ -669,8 +669,14 @@ class FakeNotificationsRepository implements NotificationsRepository {
 
   List<NotificationItem> items;
 
+  /// Number of `GET /notifications` reads.
+  int fetchCount = 0;
+
   @override
-  Future<List<NotificationItem>> getNotifications() async => items;
+  Future<List<NotificationItem>> getNotifications() async {
+    fetchCount++;
+    return items;
+  }
 
   @override
   Future<NotificationItem?> markAsRead(String id) async {

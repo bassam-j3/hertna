@@ -36,12 +36,12 @@ Post _mine(String id, String title, PostAvailability? availability,
 final _myPosts = [
   _mine('m-open', 'طلبي المفتوح', PostAvailability.open),
   _mine('m-matched', 'طلبي المطابق', PostAvailability.matched),
-  _mine('m-closed', 'طلبي المغلق', PostAvailability.closed,
-      category: 'FOOD'),
+  _mine('m-closed', 'طلبي المغلق', PostAvailability.closed, category: 'FOOD'),
   _mine('m-done', 'طلبي المكتمل', PostAvailability.fulfilled),
 ];
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 50));
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 50));
 
 void main() {
   setUpAll(configureTestFonts);
@@ -52,8 +52,8 @@ void main() {
             ...backendPost(id: 'x', title: 't', category: 'TOOLS'),
             if (availability != null) 'availability': availability,
           };
-      expect(PostModel.fromJson(row('OPEN')).availability,
-          PostAvailability.open);
+      expect(
+          PostModel.fromJson(row('OPEN')).availability, PostAvailability.open);
       expect(PostModel.fromJson(row('MATCHED')).availability,
           PostAvailability.matched);
       expect(PostModel.fromJson(row('CLOSED')).availability,
@@ -95,8 +95,7 @@ void main() {
   });
 
   group('PostsController scope', () {
-    test('switches between public feed and mine via the repository',
-        () async {
+    test('switches between public feed and mine via the repository', () async {
       final posts = FakePostsRepository(myPosts: _myPosts);
       final controller = PostsController(posts);
       addTearDown(controller.dispose);
