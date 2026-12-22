@@ -25,6 +25,13 @@ abstract class PostsRepository {
     NeedCategory? anonymousCategory,
     NeedKind? anonymousNeed,
     int? anonymousQuantity,
+    String? image,
+  });
+
+  /// Uploads an ordinary request's photo and returns its media path.
+  Future<String> uploadRequestImage({
+    required String filePath,
+    required String fileName,
   });
 
   Future<void> reopenPost({
