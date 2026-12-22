@@ -2,13 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+import '../../../../shared/widgets/haretna_logo.dart';
+import '../../../../shared/widgets/haretna_notice.dart';
+import '../../../../shared/widgets/haretna_pill.dart';
+import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../notifications/presentation/controllers/notifications_controller.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../../../posts/presentation/controllers/posts_state.dart';
 import '../../../posts/presentation/widgets/feed_filters_bar.dart';
 import '../../../posts/presentation/widgets/post_card.dart';
 
+/// Stitch v2 Home feed: emblem + "حارتنا" header with the viewer's
+/// neighborhood pill and a notifications bell (unread badge), the shared
+/// search/filter bar, and the request feed with pull-to-refresh.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -43,38 +51,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final state = ref.watch(postsControllerProvider);
+    final unread = ref.watch(
+      notificationsControllerProvider.select((s) => s.unreadCount),
+    );
     final user = auth.user;
+    final c = context.haretna;
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 64,
         titleSpacing: 16,
         title: Row(
           children: [
-            const Icon(Icons.handshake_rounded, color: AppColors.primary),
+            const HaretnaLogo.emblem(size: 34),
             const SizedBox(width: 8),
-            const Text('حارتنا'),
+            Text(
+              'حارتنا',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: c.primary,
+              ),
+            ),
             const SizedBox(width: 10),
             Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceLow,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  user?.neighborhood ?? 'حي غير محدد',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  overflow: TextOverflow.ellipsis,
-                ),
+              child: _NeighborhoodPill(
+                label: user?.neighborhood ?? 'حي غير محدد',
               ),
             ),
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'الإشعارات',
-            onPressed: () => context.push('/notifications'),
-            icon: const Icon(Icons.notifications_none_rounded),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: IconButton(
+              key: const Key('home_notifications'),
+              tooltip: 'الإشعارات',
+              onPressed: () => context.push('/notifications'),
+              icon: Badge(
+                key: const Key('home_notifications_badge'),
+                isLabelVisible: unread > 0,
+                backgroundColor: c.accent,
+                textColor: Colors.white,
+                label: Text(unread > 99 ? '99+' : '$unread'),
+                child: Icon(
+                  unread > 0
+                      ? Icons.notifications_rounded
+                      : Icons.notifications_none_rounded,
+                  color: unread > 0 ? c.primary : c.textSecondary,
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -83,23 +110,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         child: Column(
           children: [
             if (auth.isOffline)
-              Container(
-                width: double.infinity,
-                color: AppColors.urgentHeroBg,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: const Text(
-                  'وضع غير متصل: العرض من الذاكرة، والإجراءات المحمية معطّلة.',
-                  style: TextStyle(fontSize: 12, color: AppColors.secondary),
-                ),
+              const HaretnaNotice(
+                icon: Icons.wifi_off_rounded,
+                tone: HaretnaTone.urgent,
+                margin: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                text:
+                    'وضع غير متصل: العرض من الذاكرة، والإجراءات المحمية معطّلة.',
               ),
             const FeedFiltersBar(
               key: Key('home_filters'),
               searchFieldKey: Key('home_search'),
               neighborhoodFieldKey: Key('home_neighborhood'),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: c.border.withValues(alpha: 0.6)),
             Expanded(
               child: RefreshIndicator(
+                color: c.primary,
                 onRefresh: () =>
                     ref.read(postsControllerProvider.notifier).refresh(),
                 child: _buildFeed(state),
@@ -114,86 +140,172 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildFeed(PostsState state) {
     final posts = state.visiblePosts;
     if (state.isLoading && state.posts.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const _FeedSkeleton();
     }
     if (state.status == PostsStatus.error && state.posts.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const SizedBox(height: 80),
-          const Icon(Icons.wifi_off_rounded, size: 48, color: AppColors.textMuted),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Text(
-              state.errorMessage ?? 'تعذر تحميل الطلبات.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(height: 1.6),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Center(
-            child: OutlinedButton.icon(
-              onPressed: () =>
-                  ref.read(postsControllerProvider.notifier).loadFirstPage(),
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('إعادة المحاولة'),
-            ),
-          ),
-        ],
+      return HaretnaStateView(
+        icon: Icons.wifi_off_rounded,
+        isError: true,
+        title: 'تعذر تحميل الطلبات',
+        message: state.errorMessage ?? 'تعذر تحميل الطلبات.',
+        actionLabel: 'إعادة المحاولة',
+        actionIcon: Icons.refresh_rounded,
+        onAction: () =>
+            ref.read(postsControllerProvider.notifier).loadFirstPage(),
       );
     }
     if (posts.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const SizedBox(height: 80),
-          const Icon(Icons.inbox_outlined, size: 54, color: AppColors.textMuted),
-          const SizedBox(height: 12),
-          const Text(
-            'لا توجد طلبات مطابقة حاليًا.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'غيّر الفلاتر أو أضف طلب مساعدة جديدًا.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-          if (state.hasActiveFilters) ...[
-            const SizedBox(height: 12),
-            Center(
-              child: OutlinedButton.icon(
-                key: const Key('empty_reset_filters'),
-                onPressed: () =>
-                    ref.read(postsControllerProvider.notifier).resetFilters(),
-                icon: const Icon(Icons.filter_alt_off_outlined),
-                label: const Text(resetFiltersLabel),
-              ),
-            ),
-          ],
-        ],
+      return HaretnaStateView(
+        icon: Icons.inbox_outlined,
+        title: 'لا توجد طلبات مطابقة حاليًا.',
+        message: 'غيّر الفلاتر أو أضف طلب مساعدة جديدًا.',
+        actionLabel: state.hasActiveFilters ? resetFiltersLabel : null,
+        actionIcon: Icons.filter_alt_off_outlined,
+        actionKey: const Key('empty_reset_filters'),
+        onAction: state.hasActiveFilters
+            ? () => ref.read(postsControllerProvider.notifier).resetFilters()
+            : null,
       );
     }
     return ListView.builder(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(top: 8, bottom: 24),
-      itemCount: posts.length + (state.isLoadingMore ? 1 : 0),
+      itemCount: posts.length + 1 + (state.isLoadingMore ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index >= posts.length) {
+        if (index == 0) return _FeedHeader(count: posts.length);
+        final postIndex = index - 1;
+        if (postIndex >= posts.length) {
           return const Padding(
             padding: EdgeInsets.all(16),
             child: Center(child: CircularProgressIndicator()),
           );
         }
-        final post = posts[index];
+        final post = posts[postIndex];
         return PostCard(
           post: post,
           onTap: () => context.push('/posts/${post.id}'),
         );
       },
+    );
+  }
+}
+
+class _NeighborhoodPill extends StatelessWidget {
+  final String label;
+
+  const _NeighborhoodPill({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Container(
+      key: const Key('home_neighborhood_pill'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.surfaceLow,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.location_on_rounded, size: 14, color: c.primary),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedHeader extends StatelessWidget {
+  final int count;
+
+  const _FeedHeader({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'طلبات الجيران',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: c.textPrimary,
+              ),
+            ),
+          ),
+          Text(
+            '$count طلب',
+            style: TextStyle(fontSize: 12.5, color: c.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Static placeholder cards while the first page loads (no infinite
+/// animation, so screens settle in tests).
+class _FeedSkeleton extends StatelessWidget {
+  const _FeedSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    Widget bar(double widthFactor, double height) => FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: widthFactor,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: c.surfaceHigh,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        );
+    return ListView.builder(
+      key: const Key('home_loading'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 14, bottom: 24),
+      itemCount: 3,
+      itemBuilder: (context, _) => Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: c.border.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            bar(0.3, 20),
+            const SizedBox(height: 12),
+            bar(0.8, 16),
+            const SizedBox(height: 8),
+            bar(0.6, 12),
+            const SizedBox(height: 16),
+            bar(0.45, 12),
+          ],
+        ),
+      ),
     );
   }
 }
