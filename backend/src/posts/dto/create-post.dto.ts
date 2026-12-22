@@ -19,8 +19,8 @@ import {
 } from '../../common/projections/post.projections';
 
 export class CreatePostDto {
-  // Ordinary requests require a non-empty title; structured anonymous requests
-  // must omit it. The service enforces the mode-specific contract.
+  // Ordinary and free-text anonymous requests require a non-empty title;
+  // structured anonymous requests (controlled codes) must omit it. The service enforces the mode-specific contract.
   @IsString()
   @IsNotEmpty()
   @IsOptional()

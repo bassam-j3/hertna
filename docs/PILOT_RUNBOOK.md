@@ -97,7 +97,7 @@ breaks the advisory locks and session state that migrations rely on. Never run
 `migrate reset`, `db push` or a seed against a shared database.
 
 **Throwaway-branch proof (release gate).** Before the first deploy, create a
-Neon branch from the target database. Apply all eleven migrations there and run
+Neon branch from the target database. Apply all twelve migrations there and run
 the full E2E proof against it: the `w02_retention_executor` role, the SECURITY
 DEFINER functions, the GRANTs and the triggers. Record the branch ID and the
 results, then delete the branch.
@@ -265,7 +265,7 @@ ID and the staging branch name (Neon console), and the database name and owner
 
    ```bash
    DIRECT_DATABASE_URL='<direct>' DATABASE_URL='<direct>' npx prisma migrate deploy
-   DIRECT_DATABASE_URL='<direct>' DATABASE_URL='<direct>' npx prisma migrate status   # 11 applied, none pending
+   DIRECT_DATABASE_URL='<direct>' DATABASE_URL='<direct>' npx prisma migrate status   # 12 applied, none pending
    ```
 
    PowerShell: `$env:DIRECT_DATABASE_URL='<direct>'; $env:DATABASE_URL='<direct>'; npx prisma migrate deploy; npx prisma migrate status`
@@ -504,7 +504,7 @@ The W12 baseline evidence is in [`verification/W12_EXECUTION.md`](verification/W
 
 - Every automated gate (§7.1) green on the release revision, including a
   **hosted** Pilot CI run.
-- Neon throwaway-branch migration of all eleven migrations, plus the E2E proof (§1.3).
+- Neon throwaway-branch migration of all twelve migrations, plus the E2E proof (§1.3).
 - Neon restore rehearsal with the purge ledger check (§4.2).
 - Live Render smoke: HTTPS, cookie flags, CSRF, R2 private read and purge, cold
   start (§7.2).

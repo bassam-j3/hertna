@@ -24,8 +24,7 @@ import { ConsentsService } from './consents.service';
 import { ClockService } from '../common/clock.service';
 import {
   REQUEST_AUDIENCE_WHERE,
-  anonymousPostContent,
-  isSerializableAnonymousPost,
+  safeAnonymousContent,
   type AnonymousPostContentFields,
 } from '../common/projections/post.projections';
 
@@ -35,6 +34,7 @@ const MAX_REASON_LENGTH = 200;
 // from the approved templates; persisted text is never echoed for an
 // anonymous request (A16/A31/A41).
 const PARTICIPANT_POST_CONTENT_SELECT = {
+  recordContract: true,
   isAnonymous: true,
   category: true,
   anonymousCategoryCode: true,
@@ -49,20 +49,15 @@ const PARTICIPANT_POST_CONTENT_SELECT = {
 
 /**
  * Participant-facing request title. Ordinary requests show their title; an
- * anonymous request shows only its generated structured title, and an unsafe
- * historic anonymous row shows nothing.
+ * anonymous request shows its public title (generated or author-written, A42),
+ * and an unsafe historic anonymous row shows nothing.
  */
 function participantRequestTitle(
   post: AnonymousPostContentFields | null | undefined,
 ): string | null {
   if (!post) return null;
   if (!post.isAnonymous) return post.title;
-  if (!isSerializableAnonymousPost(post)) return null;
-  return anonymousPostContent(
-    post.anonymousCategoryCode,
-    post.anonymousNeedCode,
-    post.anonymousQuantity,
-  ).title;
+  return safeAnonymousContent(post)?.title ?? null;
 }
 
 const PARTICIPANT_SNAPSHOT_INCLUDE = {
@@ -389,7 +384,7 @@ export class SwapsService {
       // A41: helpers may apply to ordinary and structurally safe anonymous
       // requests. The exchange links the accounts server-side only; every
       // participant projection stays alias-only, and an anonymous request is
-      // shown through its generated structured title.
+      // shown only through its public title.
       const post = await tx.post.findFirst({
         where: {
           id: createSwapDto.postId,
@@ -400,7 +395,6 @@ export class SwapsService {
           id: true,
           userId: true,
           availability: true,
-          recordContract: true,
           neighborhoodId: true,
         },
       });

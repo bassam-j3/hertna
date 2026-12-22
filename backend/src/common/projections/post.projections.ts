@@ -4,9 +4,9 @@ import { BROWSE_USER_SELECT } from './user.projections';
 import { ENABLED_NEIGHBORHOOD_SELECT } from '../../neighborhoods/neighborhood.projection';
 import type { DistanceBand } from '../../neighborhoods/distance-band';
 
-// Controlled anonymous vocabulary. Anonymous requests never persist free text,
-// photos, arbitrary tags or coordinates; only these codes plus a bounded
-// quantity and an optional canonical neighborhood are accepted.
+// Controlled vocabulary of the structured anonymous shape. A42 adds a second
+// shape carrying the author's own title/description and no codes. Neither shape
+// ever holds photos, tags, a location string or coordinates.
 export const ANONYMOUS_CATEGORY_CODES = [
   'FOOD',
   'CLOTHING',
@@ -84,6 +84,7 @@ export function anonymousPostContent(
 
 export interface AnonymousPostContentFields {
   isAnonymous: boolean;
+  recordContract: string;
   category: string;
   anonymousCategoryCode: string | null;
   anonymousNeedCode: string | null;
@@ -101,21 +102,17 @@ export interface AnonymousPostStructuralFields extends AnonymousPostContentField
 }
 
 /**
- * The structural safe-anonymous contract shared with the W02 SQL check: only
- * controlled vocabulary, a positive bounded quantity and empty text/photo/tag
- * fields may ever be rendered. A historic anonymous row that does not satisfy
- * this predicate is quarantined from every read.
+ * The structured shape: controlled vocabulary, a positive bounded quantity and
+ * empty text/photo/tag fields. Shared with the W02 SQL check.
  */
-export function isSerializableAnonymousPost(
+function isStructuredAnonymousPost(
   post: AnonymousPostContentFields,
 ): post is AnonymousPostContentFields & {
-  isAnonymous: true;
   anonymousCategoryCode: AnonymousCategoryCode;
   anonymousNeedCode: AnonymousNeedCode;
   anonymousQuantity: number;
 } {
   return (
-    post.isAnonymous &&
     isAnonymousCategoryCode(post.anonymousCategoryCode) &&
     isAnonymousNeedCode(post.anonymousNeedCode) &&
     typeof post.anonymousQuantity === 'number' &&
@@ -126,18 +123,72 @@ export function isSerializableAnonymousPost(
     // category still holds free text is quarantined, never rendered.
     post.category === post.anonymousCategoryCode &&
     post.title === '' &&
-    post.description === '' &&
-    post.location === '' &&
-    post.image === null &&
-    post.tags.length === 0
+    post.description === ''
   );
+}
+
+/**
+ * The free-text shape (A42): the author knowingly published this title and
+ * description anonymously. Only PILOT rows qualify. Before A42 the database
+ * refused any text on a PILOT anonymous row, so historic anonymous free text
+ * (never PILOT) stays quarantined.
+ */
+export function isFreeTextAnonymousPost(
+  post: AnonymousPostContentFields,
+): boolean {
+  return (
+    post.isAnonymous &&
+    post.recordContract === 'PILOT' &&
+    post.anonymousCategoryCode === null &&
+    post.anonymousNeedCode === null &&
+    post.anonymousQuantity === null &&
+    post.title.trim() !== '' &&
+    post.category.trim() !== ''
+  );
+}
+
+/**
+ * Public content of an anonymous request, or null when the row satisfies
+ * neither safe shape and must stay quarantined from every read.
+ */
+export function safeAnonymousContent(
+  post: AnonymousPostContentFields,
+): { title: string; description: string; category: string } | null {
+  if (
+    !post.isAnonymous ||
+    post.location !== '' ||
+    post.image !== null ||
+    post.tags.length > 0
+  ) {
+    return null;
+  }
+  if (isStructuredAnonymousPost(post)) {
+    return {
+      ...anonymousPostContent(
+        post.anonymousCategoryCode,
+        post.anonymousNeedCode,
+        post.anonymousQuantity,
+      ),
+      category: post.anonymousCategoryCode,
+    };
+  }
+  if (isFreeTextAnonymousPost(post)) {
+    return {
+      title: post.title,
+      description: post.description,
+      category: post.category,
+    };
+  }
+  return null;
 }
 
 export function isStructurallySafeAnonymousPost(
   post: AnonymousPostStructuralFields,
 ): boolean {
   return (
-    isSerializableAnonymousPost(post) && post.lat === null && post.lng === null
+    safeAnonymousContent(post) !== null &&
+    post.lat === null &&
+    post.lng === null
   );
 }
 
@@ -145,20 +196,31 @@ export function isStructurallySafeAnonymousPost(
 // anonymous rows instead of stripping only the author and leaking their text.
 export const SAFE_ANONYMOUS_POST_WHERE = {
   isAnonymous: true,
-  anonymousCategoryCode: { in: [...ANONYMOUS_CATEGORY_CODES] },
-  anonymousNeedCode: { in: [...ANONYMOUS_NEED_CODES] },
-  anonymousQuantity: {
-    gte: ANONYMOUS_QUANTITY_MIN,
-    lte: ANONYMOUS_QUANTITY_MAX,
-  },
-  category: { in: [...ANONYMOUS_CATEGORY_CODES] },
-  title: '',
-  description: '',
   location: '',
   image: null,
   tags: { equals: [] },
   lat: null,
   lng: null,
+  OR: [
+    {
+      anonymousCategoryCode: { in: [...ANONYMOUS_CATEGORY_CODES] },
+      anonymousNeedCode: { in: [...ANONYMOUS_NEED_CODES] },
+      anonymousQuantity: {
+        gte: ANONYMOUS_QUANTITY_MIN,
+        lte: ANONYMOUS_QUANTITY_MAX,
+      },
+      category: { in: [...ANONYMOUS_CATEGORY_CODES] },
+      title: '',
+      description: '',
+    },
+    {
+      recordContract: 'PILOT',
+      anonymousCategoryCode: null,
+      anonymousNeedCode: null,
+      anonymousQuantity: null,
+      title: { not: '' },
+    },
+  ],
 } satisfies Prisma.PostWhereInput;
 
 // Every browse/detail query is REQUEST-only and audience-safe.
@@ -169,6 +231,8 @@ export const REQUEST_AUDIENCE_WHERE = {
 
 export const POST_AUDIENCE_SELECT = {
   id: true,
+  // Classifies anonymous rows only; never serialized.
+  recordContract: true,
   title: true,
   description: true,
   category: true,
@@ -213,9 +277,9 @@ function publicNeighborhood(
 
 /**
  * Audience-safe serialization. Anonymous rows never serialize `user`,
- * `userId`, `authorId`, free text, photos, tags or coordinates; owner and
- * non-owner audiences receive the same shape. Returns null when a row does not
- * satisfy the structural contract so callers can answer 404.
+ * `userId`, `authorId`, photos, tags or coordinates; owner and non-owner
+ * audiences receive the same shape. Returns null when a row satisfies neither
+ * safe anonymous shape so callers can answer 404.
  *
  * `viewerIsOwner` answers only "is this mine?" for the authenticated caller:
  * it is true solely for the author and false for every other viewer, so it
@@ -233,18 +297,13 @@ export function serializeBrowsePost(
     post.user?.id === viewerId;
 
   if (post.isAnonymous) {
-    if (!isSerializableAnonymousPost(post)) return null;
-    const content = anonymousPostContent(
-      post.anonymousCategoryCode,
-      post.anonymousNeedCode,
-      post.anonymousQuantity,
-    );
+    const content = safeAnonymousContent(post);
+    if (!content) return null;
     return {
       id: post.id,
       title: content.title,
       description: content.description,
-      // Never echo the persisted category column: only the controlled code.
-      category: post.anonymousCategoryCode,
+      category: content.category,
       type: post.type,
       urgent: post.urgent,
       location: '',

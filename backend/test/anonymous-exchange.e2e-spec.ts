@@ -559,4 +559,168 @@ describe('A41 helpers apply to anonymous requests without de-anonymization', () 
       privateValues: [...requesterPrivate, `A41 PRIVATE TEXT ${nonce}`],
     });
   });
+
+  it('stores and returns an anonymous request with its own Arabic title and description', async () => {
+    const title = 'حليب أطفال لرضيع';
+    const description = 'نحتاج علبتين هذا الأسبوع، والاستلام مساءً.';
+    const requester = await fx.bearer(fx.requester);
+    const helper = await fx.bearer(fx.helper);
+    const payload = {
+      isAnonymous: true,
+      title: `  ${title} `,
+      description,
+      category: 'طعام',
+      urgent: true,
+      neighborhoodId: fx.neighborhoodId,
+    };
+    const createWith = (overrides: Record<string, unknown>) =>
+      fx
+        .http()
+        .post('/api/posts')
+        .set('Authorization', requester)
+        .send({ ...payload, ...overrides });
+
+    const created = await createWith({});
+    requireStatus(created, 201);
+    probe(created.body);
+    requireCondition(body(created).viewerIsOwner === true, 'A42_OWNER');
+    const postId = body(created).id as string;
+
+    const stored = await owned.prisma.post.findUniqueOrThrow({
+      where: { id: postId },
+    });
+    requireCondition(
+      stored.title === title &&
+        stored.description === description &&
+        stored.category === 'طعام' &&
+        stored.isAnonymous &&
+        stored.anonymousCategoryCode === null &&
+        stored.recordContract === 'PILOT',
+      'A42_STORED',
+    );
+
+    // Detail, feed and text search return the text and never the author.
+    const query = encodeURIComponent('حليب أطفال');
+    for (const path of [
+      `/api/posts/${postId}`,
+      '/api/posts?limit=50',
+      `/api/posts?search=${query}`,
+      `/api/posts?category=${encodeURIComponent('طعام')}`,
+    ]) {
+      const response = await fx.http().get(path).set('Authorization', helper);
+      requireStatus(response, 200);
+      const row = Array.isArray(response.body)
+        ? rows(response.body).find((item) => item.id === postId)
+        : body(response);
+      requireCondition(!!row, 'A42_ROW');
+      requireCondition(
+        row?.title === title &&
+          row?.description === description &&
+          row?.category === 'طعام' &&
+          row?.isAnonymous === true &&
+          row?.viewerIsOwner === false,
+        'A42_TEXT',
+      );
+      probe(row);
+      probeValues(response.body, requesterPrivate);
+    }
+    // Searching for the author's name must not find the request.
+    const byName = await fx
+      .http()
+      .get(`/api/posts?search=${encodeURIComponent(requesterName)}`)
+      .set('Authorization', helper);
+    requireStatus(byName, 200);
+    requireCondition(rows(byName.body).length === 0, 'A42_NAME_SEARCH');
+
+    // The author can edit the text, but media, tags, location and the old
+    // controlled codes stay refused on both create and edit.
+    const patch = (changes: Record<string, unknown>) =>
+      fx
+        .http()
+        .patch(`/api/posts/${postId}`)
+        .set('Authorization', requester)
+        .send(changes);
+    const edited = await patch({ description: 'علبة واحدة تكفي.' });
+    requireStatus(edited, 200);
+    requireCondition(
+      body(edited).title === title &&
+        body(edited).description === 'علبة واحدة تكفي.' &&
+        body(edited).isAnonymous === true,
+      'A42_EDITED',
+    );
+    probe(edited.body);
+    for (const refused of [
+      { image: '/api/media/x' },
+      { tags: ['x'] },
+      { location: 'شارع' },
+      { anonymousCategoryCode: 'FOOD' },
+    ]) {
+      requireStatus(await createWith(refused), 400);
+      requireStatus(await patch(refused), 400);
+    }
+    requireStatus(await createWith({ title: '   ' }), 400);
+
+    // An exchange on it shows the helper the title and nothing about the author.
+    const applied = await apply(postId);
+    requireStatus(applied, 201);
+    requireCondition(body(applied).title === title, 'A42_SWAP_TITLE');
+    probe(applied.body, ['postId']);
+    await acceptService(body(applied).id as string);
+    const view = await helperView(body(applied).id as string);
+    requireCondition(view.title === title, 'A42_SWAP_VIEW_TITLE');
+  });
+
+  it('keeps the database guard on anonymous requests', async () => {
+    const base = {
+      title: 'عنوان',
+      description: '',
+      location: '',
+      category: 'طعام',
+      type: 'REQUEST' as const,
+      isAnonymous: true,
+      recordContract: 'PILOT' as const,
+      availability: 'OPEN' as const,
+      version: 1,
+      neighborhoodId: fx.neighborhoodId,
+      userId: fx.requester.id,
+    };
+    for (const unsafe of [
+      { title: ' ' },
+      { image: '/x.png' },
+      { tags: ['x'] },
+      { location: 'x' },
+      { lat: 33.5, lng: 36.3 },
+      {
+        anonymousCategoryCode: 'FOOD',
+        anonymousNeedCode: 'ITEM',
+        anonymousQuantity: 1,
+      },
+    ]) {
+      const message = await owned.prisma.post
+        .create({ data: { ...base, ...unsafe } })
+        .then(
+          () => 'ACCEPTED',
+          (error: unknown) => String(error),
+        );
+      requireCondition(
+        message.includes('w02_post_pilot_contract'),
+        'A42_DB_GUARD',
+      );
+    }
+    // Historic (non-PILOT) anonymous free text stays hidden.
+    const historic = await owned.prisma.post.create({
+      data: {
+        ...base,
+        recordContract: 'QUARANTINED',
+        availability: null,
+        version: null,
+      },
+      select: { id: true },
+    });
+    const hidden = await fx
+      .http()
+      .get(`/api/posts/${historic.id}`)
+      .set('Authorization', await fx.bearer(fx.helper));
+    requireStatus(hidden, 404);
+  });
 });

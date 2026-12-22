@@ -144,6 +144,8 @@ Immediately deny normal authenticated access to blocked users; no token bypass. 
 
 Anonymous requests use structured generic fields with no free text or public photos. The user's explicit confirmation chooses this stricter scope rather than a reviewed-free-text exception. Hidden author fields and stripped image metadata alone are insufficient anonymity.
 
+Superseded on 2026-12-22 by A42 for titles, descriptions, and categories; the ban on photos, tags, and location strings still applies.
+
 ### A32 — Enabled pilot neighborhoods and distance bands
 
 Admitted users browse enabled pilot neighborhoods only. Distances are selected-neighborhood centroid estimates in bands <1, 1-3, 3-5, 5-10, and 10+ km. Unknown neighborhood/centroid remains unknown. Do not enable arbitrary-point queries exposing private coordinates.
@@ -189,6 +191,10 @@ Location disclosure is strictly a voluntarily selected meeting-point snapshot wi
 ### A41 — Helpers may apply to anonymous requests (2026-12-22)
 
 Decided by the product owner on 2026-12-22. Supersedes the "no anonymous linkage" part of A16 for exchanges only; browse anonymity (A16/A31) is unchanged. Helpers may apply to a structurally safe anonymous request, and the exchange follows the normal lifecycle. The exchange links the two accounts on the server only. Everything the helper can reach (exchange snapshot, request title, notifications, ratings, reputation, case view, evidence) shows the requester only as the exchange alias "requester" and the generated structured content. Identity, phone, and meeting point are shared only through the explicit A24 consent grants; acceptance never discloses them. Ratings on such exchanges are kept but never listed, and a rating received as the anonymous requester does not move that requester's public aggregates. Once a request has any application, it cannot be turned back into an ordinary (named) request. Unsafe historic anonymous rows remain quarantined.
+
+### A42 — Anonymous requests carry their own title and description (2026-12-22)
+
+Decided by the product owner on 2026-12-22. Supersedes A31's ban on free text. Named and anonymous requests use the same form (title, description, category, neighborhood, urgency). Anonymity now means hiding the author: no name, phone, avatar, account ID, or address in any response, and exchanges stay alias-only (A41). Photos, tags, location strings, and coordinates remain refused because they can identify the author. The author's text is shown as written and is not scanned, so the form warns them not to write anything that identifies them. Older structured requests still work, and historic non-pilot anonymous text stays quarantined.
 
 ## Previously confirmed scope
 

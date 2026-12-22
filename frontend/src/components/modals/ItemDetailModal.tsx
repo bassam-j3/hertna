@@ -121,7 +121,7 @@ export function ItemDetailModal({
               )}
               {post.isAnonymous && (
                 <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-800">
-                  طلب مجهول مهيكل
+                  طلب مجهول
                 </span>
               )}
             </div>
@@ -156,11 +156,11 @@ export function ItemDetailModal({
                   {new Date(post.createdAt).toLocaleString('ar-SY')}
                 </dd>
               </div>
-              {post.isAnonymous && (
+              {post.isAnonymous && post.anonymousQuantity != null && (
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-stone-500">الكمية المطلوبة</dt>
                   <dd className="font-semibold text-stone-800">
-                    {post.anonymousQuantity ?? '—'}
+                    {post.anonymousQuantity}
                   </dd>
                 </div>
               )}

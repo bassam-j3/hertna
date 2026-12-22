@@ -99,6 +99,7 @@ export class RatingsService {
           post: {
             select: {
               isAnonymous: true,
+              recordContract: true,
               category: true,
               anonymousCategoryCode: true,
               anonymousNeedCode: true,

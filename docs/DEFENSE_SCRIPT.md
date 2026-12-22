@@ -49,8 +49,8 @@ QA/defense deployment with demo-seed data. Terminology comes from
   **directional and per scope**: A's grant does not reveal B to A.
 - **A** revokes it, and B's next read is denied. The UI warns that revocation cannot erase
   what was already seen.
-- Show an **anonymous request**: the content is generated from structured templates. A helper can
-  apply, but sees only the alias "requester" and the generated content; the author's identity
+- Show an **anonymous request**: it has a normal title and description, but no name, phone, or photo. A helper can
+  apply, but sees only the alias "requester" and the text they wrote; the author's identity
   reaches the helper only through an explicit consent grant (A41).
 
 ## 7:00-9:30 — Dispute and appeal with two distinct reviewers (2.5 min)
@@ -97,7 +97,7 @@ Use the seeded dispute.
 | **Why no chat?** | Moderating private messages needs staffing and retention policy we don't have in a pilot. Coordination uses the consented phone disclosure instead. Chat is "coming soon". |
 | **Why no GPS?** | Continuous location is sensitive and isn't needed: neighborhood-centroid bands are enough to judge whether help is nearby. A meeting point is a voluntary one-time snapshot under explicit consent. |
 | **Why two identity fields (`userType`/`status` and `role`/`accountStatus`/`admission`) in the DB?** | Expand/contract migration. For pilot accounts, authority comes only from `role`/`accountStatus`/`admission` (ADR-0001); the legacy columns are kept as deny-only mirrors (`status` mirrors block/activate, `userType` mirrors promote) and are never used to grant access. Dropping columns is a separate reviewed post-pilot migration, so a rollback can't lose data. |
-| **How does an anonymous request stay anonymous once a helper applies?** | The exchange links the two accounts only on the server (A41). Every response the helper can reach (exchange, notifications, ratings, reputation, disputes) shows the requester as the alias "requester" and the generated structured content, and recursive privacy tests check this. Name, phone or meeting point reach the helper only through an explicit consent grant; acceptance alone shares nothing. Ratings on these exchanges are kept but never listed, and do not move the anonymous requester's public score. |
+| **How does an anonymous request stay anonymous once a helper applies?** | The exchange links the two accounts only on the server (A41). Every response the helper can reach (exchange, notifications, ratings, reputation, disputes) shows the requester as the alias "requester" and only the text they wrote, and recursive privacy tests check this. Name, phone or meeting point reach the helper only through an explicit consent grant; acceptance alone shares nothing. Ratings on these exchanges are kept but never listed, and do not move the anonymous requester's public score. |
 | **What happens if someone never returns a loan?** | Nothing happens automatically. Silence never completes or cancels an exchange. There are reminders, then a dispute; the return obligation survives cancellation and blocking. |
 | **Can it scale?** | Not as deployed: one instance, with an in-memory rate limiter and scheduler, by decision. Scaling needs a shared throttle store and a job lock first. |
 | **Is it ready for real residents?** | No, and on purpose. Admission stays closed until staffing, incident contacts, external review and written authorization are in place ([PILOT_RUNBOOK.md](PILOT_RUNBOOK.md) §9.2). |

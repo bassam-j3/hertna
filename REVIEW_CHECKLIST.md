@@ -87,12 +87,13 @@ Gate D can be signed.
       `DATABASE_URL` pooled + `DIRECT_DATABASE_URL` for migrations, R2 env
       contract, guard updated to the new topology.
 - [ ] Migration set is exactly the nine W02 migrations plus the additive
-      `w14_s3_provider` and the CHECK-relaxing `terms_optional_conditions`.
+      `w14_s3_provider` and the CHECK-relaxing `terms_optional_conditions` and
+      `anonymous_free_text`.
 - [ ] No leftover `haretna-w00-*` containers after the release run.
 
 ## B. Operator gates required for the QA/defense release
 
-- [ ] Neon throwaway branch: all 11 migrations applied plus the full E2E proof
+- [ ] Neon throwaway branch: all 12 migrations applied plus the full E2E proof
       (`w02_retention_executor` role, SECURITY DEFINER, GRANTs, triggers).
 - [ ] Neon point-in-time restore rehearsal on a throwaway branch with the
       purge-ledger check (runbook §4.2).

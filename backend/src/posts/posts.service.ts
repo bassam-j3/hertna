@@ -19,6 +19,7 @@ import {
   ANONYMOUS_QUANTITY_MIN,
   isAnonymousCategoryCode,
   isAnonymousNeedCode,
+  isFreeTextAnonymousPost,
   isStructurallySafeAnonymousPost,
   POST_AUDIENCE_SELECT,
   REQUEST_AUDIENCE_WHERE,
@@ -229,8 +230,8 @@ export class PostsService {
     ];
     if (category !== undefined) and.push({ category });
     if (search) {
-      // Anonymous rows have empty persisted text, so free-text search can never
-      // probe or reconstruct their generated template content.
+      // Searches only publicly visible text: structured anonymous rows have
+      // none persisted, and author fields are never searched.
       and.push({
         OR: [
           { title: { contains: search, mode: 'insensitive' } },
@@ -338,7 +339,9 @@ export class PostsService {
       if (updatePostDto.isAnonymous === false) {
         return this.toggleToOrdinary(existing, updatePostDto);
       }
-      return this.updateAnonymous(existing, updatePostDto);
+      return isFreeTextAnonymousPost(existing)
+        ? this.updateFreeTextAnonymous(existing, updatePostDto)
+        : this.updateAnonymous(existing, updatePostDto);
     }
 
     if (updatePostDto.isAnonymous === true) {
@@ -396,11 +399,87 @@ export class PostsService {
     }
   }
 
+  private hasAnonymousCodes(dto: CreatePostDto | UpdatePostDto): boolean {
+    return (
+      dto.anonymousCategoryCode !== undefined ||
+      dto.anonymousNeedCode !== undefined ||
+      dto.anonymousQuantity !== undefined
+    );
+  }
+
+  // Photos, tags and location strings can identify the author, so neither
+  // anonymous shape accepts them.
+  private rejectAnonymousMedia(dto: CreatePostDto | UpdatePostDto): void {
+    if (
+      (dto.location !== undefined && dto.location !== '') ||
+      dto.image !== undefined ||
+      (Array.isArray(dto.tags) && dto.tags.length > 0)
+    ) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+  }
+
+  // A42: same title/description/category as an ordinary request; only the
+  // author's identity is withheld by the projections.
+  private async createFreeTextAnonymous(
+    dto: CreatePostDto,
+    userId: string,
+    placement: CreationPlacement,
+  ) {
+    this.rejectAnonymousMedia(dto);
+    const title = typeof dto.title === 'string' ? dto.title.trim() : '';
+    const category =
+      typeof dto.category === 'string' ? dto.category.trim() : '';
+    if (!title || !category) throw new BadRequestException();
+    // Only PILOT rows are readable in this shape, so refuse other authors
+    // instead of storing a request nobody can see.
+    if (!('recordContract' in placement)) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+
+    const row = await this.prisma.post.create({
+      data: {
+        title,
+        description: dto.description || '',
+        category,
+        location: '',
+        type: PostType.REQUEST,
+        urgent: dto.urgent ?? false,
+        image: null,
+        tags: [],
+        lat: null,
+        lng: null,
+        distanceKm: null,
+        isAnonymous: true,
+        userId,
+        ...placement,
+      },
+      select: POST_AUDIENCE_SELECT,
+    });
+    return this.requireSerialized(row, userId);
+  }
+
+  private async updateFreeTextAnonymous(
+    existing: MutablePost,
+    dto: UpdatePostDto,
+  ) {
+    if (this.hasAnonymousCodes(dto)) {
+      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+    }
+    this.rejectAnonymousMedia(dto);
+    return this.updateOrdinary(existing, dto);
+  }
+
   private async createAnonymous(
     dto: CreatePostDto,
     userId: string,
     placement: CreationPlacement,
   ) {
+    // Any controlled code selects the structured shape; otherwise the request
+    // is written with the same free-text form as an ordinary one.
+    if (!this.hasAnonymousCodes(dto)) {
+      return this.createFreeTextAnonymous(dto, userId, placement);
+    }
     this.rejectAnonymousFreeContent(dto);
     const categoryCode = this.requireAnonymousCategoryCode(
       dto.anonymousCategoryCode,
