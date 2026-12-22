@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+
 import '../../../../core/utils/display.dart';
 import '../../domain/entities/swap.dart';
 
@@ -31,7 +32,7 @@ class TermsProposalSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.surfaceLowest,
+      backgroundColor: context.haretna.surfaceLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -116,17 +117,17 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Text(
-              'تقديم شروط التبادل',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            const _SheetHeader(
+              icon: Icons.description_outlined,
+              title: 'تقديم شروط التبادل',
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'تُحفظ الشروط كنسخة مرقّمة. تصبح ملزمة فقط بعد قبول صاحب الطلب أو إقرار الطرفين على التعديل.',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
-                color: AppColors.textSecondary,
+                color: context.haretna.textSecondary,
               ),
             ),
             const SizedBox(height: 16),
@@ -197,7 +198,7 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
               const SizedBox(height: 6),
               Text(
                 _error!,
-                style: const TextStyle(color: AppColors.error, fontSize: 12.5),
+                style: TextStyle(color: context.haretna.error, fontSize: 12.5),
               ),
             ],
             const SizedBox(height: 12),
@@ -208,6 +209,57 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Grab handle + tinted icon + title, shared look of the swap sheets.
+class _SheetHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+
+  const _SheetHeader({required this.icon, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Center(
+          child: Container(
+            width: 40,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: context.haretna.border,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+        ),
+        Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: context.haretna.primarySurface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 20, color: context.haretna.primary),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

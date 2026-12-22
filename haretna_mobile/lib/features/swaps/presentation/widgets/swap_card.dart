@@ -1,152 +1,252 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
 import '../../domain/entities/swap.dart';
+import 'swap_ui.dart';
 
+/// Timeline-style exchange card (Stitch v2 exchanges dashboard).
+///
+/// The counterpart is shown by role alias only ('صاحب الطلب' / 'المساعد');
+/// names are never rendered here.
 class SwapCard extends StatelessWidget {
   final SwapSnapshot swap;
   final VoidCallback onTap;
 
   const SwapCard({super.key, required this.swap, required this.onTap});
 
-  Color _statusColor() {
-    switch (swap.status) {
-      case SwapStatus.pending:
-        return AppColors.accent;
-      case SwapStatus.accepted:
-        return AppColors.primary;
-      case SwapStatus.active:
-        return AppColors.primaryDeep;
-      case SwapStatus.completed:
-        return AppColors.success;
-      case SwapStatus.cancelled:
-        return AppColors.error;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
+    final statusColor = swapStatusColor(context, swap.status);
     final terms = swap.terms ?? swap.proposedTerms;
     final counterpart = swap.counterpartRole?.label ?? 'الطرف الآخر';
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      swap.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        height: 1.4,
+    final ended = swap.status.isTerminal;
+    final needsMe = !ended &&
+        (swap.can(SwapAction.proposeTerms) ||
+            swap.can(SwapAction.accept) ||
+            swap.can(SwapAction.acknowledgeTerms) ||
+            swap.can(SwapAction.handover) ||
+            swap.can(SwapAction.fulfillment));
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: SwapSurface(
+        padding: EdgeInsets.zero,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: SwapPill(
+                              label: swap.status.label,
+                              color: statusColor,
+                              icon: swapStatusIcon(swap.status),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              relativeTime(swap.updatedAt ?? swap.createdAt),
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: c.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(
+                                alpha: context.isDarkMode ? 0.2 : 0.1,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.swap_horiz_rounded,
+                              color: statusColor,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  swap.displayTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.4,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 15,
+                                      color: c.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        'الطرف الآخر: $counterpart • دورك: ${swap.myRole.label}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.4,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.description_outlined,
+                                      size: 15,
+                                      color: c.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        terms == null
+                                            ? 'لم تُقترح شروط بعد'
+                                            : '${terms.assistanceKind?.label ?? 'شروط'} • النسخة ${terms.version}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.4,
+                                          color: c.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      SwapStageProgress(status: swap.status),
+                      if (swap.caseHold ||
+                          swap.hasPendingProposal ||
+                          swap.status == SwapStatus.active) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (swap.caseHold)
+                              SwapPill(
+                                label: 'موقوف بنزاع',
+                                color: c.error,
+                                icon: Icons.pause_circle_outline,
+                              ),
+                            if (swap.hasPendingProposal)
+                              SwapPill(
+                                label: 'تعديل شروط بانتظار الإقرار',
+                                color: c.secondary,
+                              ),
+                            if (swap.status == SwapStatus.active)
+                              SwapPill(
+                                label:
+                                    'تسليم: ${swap.confirmationState.handover.length}/2',
+                                color: c.textSecondary,
+                              ),
+                            if (swap.status == SwapStatus.active)
+                              SwapPill(
+                                label:
+                                    'إنجاز: ${swap.confirmationState.fulfillment.length}/2',
+                                color: c.textSecondary,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                  decoration: BoxDecoration(
+                    color: needsMe
+                        ? c.primarySurface.withValues(
+                            alpha: context.isDarkMode ? 0.6 : 0.55,
+                          )
+                        : c.surfaceLow,
+                    border: Border(
+                      top: BorderSide(
+                        color: context.isDarkMode
+                            ? c.border
+                            : c.border.withValues(alpha: 0.4),
                       ),
                     ),
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(19),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _statusColor().withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      swap.status.label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _statusColor(),
+                  child: Row(
+                    children: [
+                      Icon(
+                        needsMe
+                            ? Icons.touch_app_outlined
+                            : (ended
+                                ? Icons.flag_outlined
+                                : Icons.hourglass_empty_rounded),
+                        size: 17,
+                        color: needsMe ? c.primary : c.textSecondary,
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          swapNextStep(swap),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight:
+                                needsMe ? FontWeight.w700 : FontWeight.w500,
+                            color: needsMe ? c.primary : c.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_left_rounded,
+                        color: c.textMuted,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'دورك: ${swap.myRole.label} • الطرف الآخر: $counterpart',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppColors.textSecondary,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                terms == null
-                    ? 'لم تُقترح شروط بعد'
-                    : '${terms.assistanceKind?.label ?? 'شروط'} • النسخة ${terms.version}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  if (swap.caseHold)
-                    const _Tag(label: 'موقوف بنزاع', color: AppColors.error),
-                  if (swap.hasPendingProposal)
-                    const _Tag(
-                      label: 'تعديل شروط بانتظار الإقرار',
-                      color: AppColors.accent,
-                    ),
-                  if (swap.status == SwapStatus.active)
-                    _Tag(
-                      label:
-                          'تسليم: ${swap.confirmationState.handover.length}/2',
-                      color: AppColors.textSecondary,
-                    ),
-                  if (swap.status == SwapStatus.active)
-                    _Tag(
-                      label:
-                          'إنجاز: ${swap.confirmationState.fulfillment.length}/2',
-                      color: AppColors.textSecondary,
-                    ),
-                  _Tag(
-                    label: 'آخر تحديث ${relativeTime(swap.updatedAt ?? swap.createdAt)}',
-                    color: AppColors.textMuted,
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _Tag({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10.5, color: color),
       ),
     );
   }

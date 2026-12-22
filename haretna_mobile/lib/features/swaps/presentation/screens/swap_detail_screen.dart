@@ -3,12 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/swap.dart';
 import '../controllers/swap_detail_controller.dart';
 import '../widgets/rating_sheet.dart';
+import '../widgets/swap_ui.dart';
 import '../widgets/terms_proposal_sheet.dart';
 import '../../../../shared/widgets/back_navigation.dart';
 
@@ -36,7 +37,7 @@ class SwapDetailScreen extends ConsumerWidget {
           ),
           FilledButton(
             style: destructive
-                ? FilledButton.styleFrom(backgroundColor: AppColors.error)
+                ? FilledButton.styleFrom(backgroundColor: context.haretna.error)
                 : null,
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(confirmLabel),
@@ -159,7 +160,7 @@ class SwapDetailScreen extends ConsumerWidget {
                   onRetry: () => ref.read(provider.notifier).load(),
                 )
               : RefreshIndicator(
-                  color: AppColors.primary,
+                  color: context.haretna.primary,
                   onRefresh: () => ref.read(provider.notifier).load(),
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -167,21 +168,20 @@ class SwapDetailScreen extends ConsumerWidget {
                     children: [
                       if (auth.isOffline)
                         const _Banner(
-                          color: AppColors.urgentHeroBg,
+                          tone: SwapBannerTone.warning,
                           icon: Icons.wifi_off_rounded,
                           text:
                               'وضع غير متصل: لا يمكن تنفيذ أوامر التبادل ولا تُعرض بيانات اتصال محفوظة.',
                         ),
                       if (state.errorMessage != null)
                         _Banner(
-                          color: AppColors.errorContainer,
+                          tone: SwapBannerTone.error,
                           icon: Icons.error_outline,
                           text: state.errorMessage!,
-                          textColor: AppColors.onErrorContainer,
                         ),
                       if (state.noticeMessage != null)
                         _Banner(
-                          color: AppColors.primarySurface,
+                          tone: SwapBannerTone.success,
                           icon: Icons.check_circle_outline,
                           text: state.noticeMessage!,
                         ),
@@ -189,11 +189,10 @@ class SwapDetailScreen extends ConsumerWidget {
                       if (swap.caseHold) ...[
                         const SizedBox(height: 10),
                         const _Banner(
-                          color: AppColors.errorContainer,
+                          tone: SwapBannerTone.error,
                           icon: Icons.pause_circle_outline,
                           text:
                               'التبادل موقوف بسبب نزاع مفتوح. لا يمكن الإلغاء أو الإكمال العادي حتى يقرر فريق المراجعة.',
-                          textColor: AppColors.onErrorContainer,
                         ),
                       ],
                       const SizedBox(height: 12),
@@ -286,12 +285,12 @@ class SwapDetailScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'يمكنك تقييم الطرف الآخر مرة واحدة على هذا التبادل المكتمل. يتحقق الخادم من الاكتمال الثنائي قبل قبول التقييم.',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   height: 1.5,
-                                  color: AppColors.textSecondary,
+                                  color: context.haretna.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -326,12 +325,12 @@ class SwapDetailScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'فتح النزاع يجمّد التبادل ويحفظ سجله. يقدّم كل طرف إفادته وأدلته بشكل منفصل، ويُبلغ بالقرار ضمن مدة سبعة أيام مع حق استئناف واحد.',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   height: 1.5,
-                                  color: AppColors.textSecondary,
+                                  color: context.haretna.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -368,20 +367,20 @@ class SwapDetailScreen extends ConsumerWidget {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      const _Section(
+                      _Section(
                         title: 'المحادثة',
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.forum_outlined, color: AppColors.textMuted),
-                            SizedBox(width: 10),
+                            Icon(Icons.forum_outlined, color: context.haretna.textMuted),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 'المحادثة داخل التطبيق قادمة لاحقاً. لا توجد محادثة محاكاة أو رسائل وهمية. استخدم رقم الهاتف بعد منح إذن مستقل عند الحاجة للتنسيق.',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   height: 1.5,
-                                  color: AppColors.textSecondary,
+                                  color: context.haretna.textSecondary,
                                 ),
                               ),
                             ),
@@ -530,51 +529,105 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    final c = context.haretna;
+    final color = swapStatusColor(context, swap.status);
+    return SwapSurface(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: context.isDarkMode ? 0.12 : 0.06),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(19)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    swap.status.label,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: color.withValues(alpha: 0.35)),
                   ),
+                  alignment: Alignment.center,
+                  child: Icon(swapStatusIcon(swap.status), color: color),
                 ),
-                Text(
-                  'النسخة ${swap.version}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        swap.status.label,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'دورك: ${swap.myRole.label} • الطرف الآخر: ${swap.counterpartRole?.label ?? ''}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              'دورك: ${swap.myRole.label} • الطرف الآخر: ${swap.counterpartRole?.label ?? ''}',
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textSecondary,
-              ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+            child: SwapStageProgress(status: swap.status),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                _Meta(
+                  icon: Icons.history_rounded,
+                  text: 'النسخة ${swap.version}',
+                ),
+                _Meta(
+                  icon: Icons.event_outlined,
+                  text: 'أُنشئ ${formatDateTime(swap.createdAt)}',
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'أُنشئ ${formatDateTime(swap.createdAt)}',
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppColors.textMuted,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _Meta extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _Meta({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: c.textMuted),
+        const SizedBox(width: 4),
+        Text(text, style: TextStyle(fontSize: 11.5, color: c.textMuted)),
+      ],
     );
   }
 }
@@ -596,9 +649,9 @@ class _TermsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (swap.terms == null)
-          const Text(
+          Text(
             'لم تُقبل شروط بعد. يقترح المساعد الشروط أولاً، ثم يقبلها صاحب الطلب.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 12.5, color: context.haretna.textSecondary),
           )
         else
           _TermsTile(
@@ -629,7 +682,7 @@ class _TermsSection extends StatelessWidget {
             childrenPadding: EdgeInsets.zero,
             title: Text(
               'سجل الشروط (${swap.termsHistory.length} نسخة)',
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12.5, color: context.haretna.textSecondary),
             ),
             children: swap.termsHistory
                 .map(
@@ -672,8 +725,13 @@ class _TermsTile extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: highlight ? AppColors.urgentHeroBg : AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
+        color: highlight ? context.haretna.urgentHeroBg : context.haretna.surfaceLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight
+              ? context.haretna.secondary.withValues(alpha: 0.3)
+              : context.haretna.border.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -692,9 +750,9 @@ class _TermsTile extends StatelessWidget {
               if (terms.proposerAlias != null)
                 Text(
                   terms.proposerAlias == 'helper' ? 'من المساعد' : 'من صاحب الطلب',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
-                    color: AppColors.textMuted,
+                    color: context.haretna.textMuted,
                   ),
                 ),
             ],
@@ -725,7 +783,7 @@ class _TermsTile extends StatelessWidget {
                 fontSize: 12.5,
                 height: 1.5,
                 color: terms.conditions.trim().isEmpty
-                    ? AppColors.textMuted
+                    ? context.haretna.textMuted
                     : null,
               ),
             ),
@@ -734,9 +792,9 @@ class _TermsTile extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'أقرّ بها: $acknowledged',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textMuted,
+                color: context.haretna.textMuted,
               ),
             ),
           ],
@@ -855,20 +913,20 @@ class _ConfirmationSection extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             waitingForOther,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.textSecondary,
+              color: context.haretna.textSecondary,
             ),
           ),
         ],
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'التسليم يكتمل بعد إقرار الطرفين، ثم يبدأ التبادل. لا يصبح التبادل مكتملاً إلا بإقرار إنجاز ثنائي.',
           style: TextStyle(
             fontSize: 11.5,
             height: 1.5,
-            color: AppColors.textMuted,
+            color: context.haretna.textMuted,
           ),
         ),
         if (swap.status.isLive) ...[
@@ -941,25 +999,25 @@ class _TimelineHint extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
+        color: context.haretna.surfaceLow,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.info_outline_rounded,
             size: 18,
-            color: AppColors.textSecondary,
+            color: context.haretna.textSecondary,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
-                color: AppColors.textSecondary,
+                color: context.haretna.textSecondary,
               ),
             ),
           ),
@@ -988,17 +1046,17 @@ class _TimelineStep extends StatelessWidget {
     final (IconData icon, Color color, String status) = switch (state) {
       _StepState.done => (
           Icons.check_circle_rounded,
-          AppColors.success,
+          context.haretna.success,
           'مؤكد',
         ),
       _StepState.waiting => (
           Icons.schedule_rounded,
-          AppColors.secondary,
+          context.haretna.secondary,
           'بانتظار التأكيد',
         ),
       _StepState.locked => (
           Icons.lock_outline_rounded,
-          AppColors.textMuted,
+          context.haretna.textMuted,
           'مقفل',
         ),
     };
@@ -1011,18 +1069,27 @@ class _TimelineStep extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: 24,
+              width: 30,
               child: Column(
                 children: [
-                  Icon(icon, size: 20, color: color),
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: 18, color: color),
+                  ),
                   if (!isLast)
                     Expanded(
                       child: Container(
                         width: 2,
                         margin: const EdgeInsets.symmetric(vertical: 2),
                         color: state == _StepState.done
-                            ? AppColors.success.withValues(alpha: 0.5)
-                            : AppColors.border,
+                            ? context.haretna.success.withValues(alpha: 0.5)
+                            : context.haretna.border,
                       ),
                     ),
                 ],
@@ -1031,20 +1098,20 @@ class _TimelineStep extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(bottom: isLast ? 0 : 12, top: 1),
+                padding: EdgeInsets.only(bottom: isLast ? 0 : 14, top: 5),
                 child: Text(
                   label,
                   style: TextStyle(
                     fontSize: 13,
                     color: state == _StepState.locked
-                        ? AppColors.textMuted
-                        : AppColors.textPrimary,
+                        ? context.haretna.textMuted
+                        : context.haretna.textPrimary,
                   ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.only(top: 6),
               child: Text(
                 status,
                 style: TextStyle(fontSize: 11.5, color: color),
@@ -1098,7 +1165,7 @@ class _ActionsSection extends StatelessWidget {
           width: double.infinity,
           child: OutlinedButton.icon(
             style: destructive
-                ? OutlinedButton.styleFrom(foregroundColor: AppColors.error)
+                ? OutlinedButton.styleFrom(foregroundColor: context.haretna.error)
                 : null,
             onPressed: busy ? null : () => onAction(action),
             icon: Icon(icon ?? Icons.remove_circle_outline, size: 18),
@@ -1140,12 +1207,12 @@ class _ActionsSection extends StatelessWidget {
         );
       } else {
         actions.add(
-          const Text(
+          Text(
             'تعذر تحديد الطلب الأصلي لهذا التبادل. أعد تحميل الصفحة ثم حاول مجدداً.',
             style: TextStyle(
               fontSize: 12,
               height: 1.5,
-              color: AppColors.textSecondary,
+              color: context.haretna.textSecondary,
             ),
           ),
         );
@@ -1178,12 +1245,12 @@ class _ActionsSection extends StatelessWidget {
 
     if (actions.isEmpty) {
       if (swap.can(SwapAction.handover) || swap.can(SwapAction.fulfillment)) {
-        return const Text(
+        return Text(
           'الإجراء التالي متاح في بطاقة "التسليم والإنجاز".',
           style: TextStyle(
             fontSize: 12.5,
             height: 1.5,
-            color: AppColors.textSecondary,
+            color: context.haretna.textSecondary,
           ),
         );
       }
@@ -1191,10 +1258,10 @@ class _ActionsSection extends StatelessWidget {
         swap.status.isTerminal
             ? 'لا توجد إجراءات على تبادل منتهٍ.'
             : 'لا توجد إجراءات متاحة لك في الحالة الحالية. أعد التحميل بعد تحديث الطرف الآخر.',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12.5,
           height: 1.5,
-          color: AppColors.textSecondary,
+          color: context.haretna.textSecondary,
         ),
       );
     }
@@ -1233,12 +1300,12 @@ class _DisclosureSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'كل نطاق يُشارك بإذن منفصل. المشاركة تنشئ لقطة حالية؛ تغيير بياناتك يلغي الأذونات السابقة. لا تُحفظ بيانات الطرف الآخر على هذا الجهاز.',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
-            color: AppColors.textSecondary,
+            color: context.haretna.textSecondary,
           ),
         ),
         const SizedBox(height: 10),
@@ -1247,7 +1314,7 @@ class _DisclosureSection extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: AppColors.surfaceLow,
+              color: context.haretna.surfaceLow,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -1279,7 +1346,7 @@ class _DisclosureSection extends StatelessWidget {
                       TextButton(
                         onPressed: state.isBusy ? null : () => onRevoke(scope),
                         style:
-                            TextButton.styleFrom(foregroundColor: AppColors.error),
+                            TextButton.styleFrom(foregroundColor: context.haretna.error),
                         child: const Text('سحب الإذن'),
                       ),
                   ],
@@ -1311,7 +1378,7 @@ class _DisclosureSection extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.primarySurface,
+                color: context.haretna.primarySurface,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
@@ -1379,9 +1446,9 @@ class _DisclosureSection extends StatelessWidget {
                       value: disclosures.meetingPoint!,
                     ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'هذه البيانات معروضة مؤقتاً فقط ولا تُخزَّن محلياً.',
-                    style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+                    style: TextStyle(fontSize: 10.5, color: context.haretna.textMuted),
                   ),
                 ],
               ),
@@ -1411,7 +1478,7 @@ class _DisclosureRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: AppColors.textSecondary),
+          Icon(icon, size: 16, color: context.haretna.textSecondary),
           const SizedBox(width: 6),
           Text('$label: ', style: const TextStyle(fontSize: 12.5)),
           Expanded(
@@ -1441,68 +1508,41 @@ class _Section extends StatelessWidget {
 
   const _Section({required this.title, required this.child});
 
+  static const Map<String, IconData> _icons = {
+    'الشروط': Icons.description_outlined,
+    'التسليم والإنجاز': Icons.handshake_outlined,
+    'الإجراءات المتاحة': Icons.touch_app_outlined,
+    'مشاركة مستقلة وإذونات': Icons.privacy_tip_outlined,
+    'التقييم': Icons.star_rate_rounded,
+    'النزاعات': Icons.gavel_outlined,
+    'المحادثة': Icons.forum_outlined,
+  };
+
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
+    return SwapSection(
+      title: title,
+      icon: _icons[title] ?? Icons.info_outline_rounded,
+      accent: title == 'النزاعات' ? context.haretna.error : null,
+      child: child,
     );
   }
 }
 
 class _Banner extends StatelessWidget {
-  final Color color;
+  final SwapBannerTone tone;
   final IconData icon;
   final String text;
-  final Color? textColor;
 
   const _Banner({
-    required this.color,
+    required this.tone,
     required this.icon,
     required this.text,
-    this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: textColor),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: 12.5, height: 1.5, color: textColor),
-            ),
-          ),
-        ],
-      ),
-    );
+    return SwapBanner(tone: tone, icon: icon, text: text);
   }
 }
 
@@ -1520,7 +1560,7 @@ class _LoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, color: AppColors.error, size: 42),
+            Icon(Icons.error_outline, color: context.haretna.error, size: 42),
             const SizedBox(height: 10),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
