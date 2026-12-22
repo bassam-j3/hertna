@@ -32,6 +32,8 @@ services:
       NODE_ENV: production
       PORT: "3000"
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      # Migrations use the direct URL; for a local Postgres it equals DATABASE_URL.
+      DIRECT_DATABASE_URL: ${DIRECT_DATABASE_URL:-${DATABASE_URL}}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
       COOKIE_SECURE: "true"

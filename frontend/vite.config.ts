@@ -16,9 +16,10 @@ export default defineConfig(() => {
     },
     server: {
       // The owned-browser harness starts the API on a random loopback port.
-      // Proxy same-origin /api requests there. The browser's own Origin
-      // (http://localhost:5173, or none on same-origin GETs) is forwarded
-      // untouched, so the CSRF guard sees exactly what production sees (W14).
+      // Proxy same-origin /api requests there. The browser's own Origin (the
+      // harness web origin http://127.0.0.1:<port>, or none on same-origin
+      // GETs) is forwarded untouched, so the CSRF guard sees what production
+      // sees (W14); the harness API allows exactly that origin.
       ...(apiProxyTarget
         ? {
             proxy: {

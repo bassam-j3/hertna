@@ -80,6 +80,7 @@ contains('docker-compose.yml', compose, 'backend_uploads:/var/lib/haretna/upload
 contains('docker-compose.yml', compose, 'STORAGE_PRIVATE_ROOT: /var/lib/haretna/uploads/private', 'separates the private evidence root');
 contains('docker-compose.yml', compose, 'STORAGE_PUBLIC_ROOT: /var/lib/haretna/uploads/public', 'separates the public media root');
 contains('docker-compose.yml', compose, 'healthcheck:', 'declares container health checks');
+contains('docker-compose.yml', compose, 'DIRECT_DATABASE_URL:', 'passes the direct migration URL required in production');
 contains('docker-compose.yml', compose, '127.0.0.1:3000:3000', 'publishes the API on loopback only');
 contains('docker-compose.yml', compose, 'condition: service_healthy', 'waits for a healthy database');
 forbids('docker-compose.yml', compose, /command:.*seed/, 'never seeds automatically on startup');

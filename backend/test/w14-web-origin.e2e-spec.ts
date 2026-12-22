@@ -139,5 +139,8 @@ describe('W14 single-origin web app and dual CSP', () => {
       .set('Cookie', cookie)
       .send({ name: 'W14 no origin write' });
     expect(noOriginWrite.status).toBe(403);
+    expect((noOriginWrite.body as { code?: string }).code).toBe(
+      'AUTH_ORIGIN_REQUIRED',
+    );
   });
 });
