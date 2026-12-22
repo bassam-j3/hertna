@@ -274,9 +274,11 @@ export class SessionsService {
         data: { consumedAt: new Date() },
       });
       if (consumed.count !== 1) {
-        // خسر السباق: الآخر دار. إنها إعادة استخدام.
-        await this.revokeFamily(session.familyId, 'W03_REFRESH_RACE_LOST');
-        throw new UnauthorizedException('AUTH_SESSION_UNAVAILABLE');
+        // خسر السباق: الآخر دار. إنها إعادة استخدام. The family is revoked
+        // AFTER this transaction ends: revoking on another connection while
+        // this transaction still holds the row lock it took while waiting
+        // for the winner would deadlock until the transaction timeout.
+        return null;
       }
       const generated = await tx.refreshCredential.create({
         data: {
@@ -293,6 +295,10 @@ export class SessionsService {
       });
       return generated.generation;
     });
+    if (issuedGeneration === null) {
+      await this.revokeFamily(session.familyId, 'W03_REFRESH_RACE_LOST');
+      throw new UnauthorizedException('AUTH_SESSION_UNAVAILABLE');
+    }
 
     return {
       accessToken: this.signAccessToken(
