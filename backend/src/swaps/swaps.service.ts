@@ -24,6 +24,8 @@ import { OutboxService } from '../outbox/outbox.service';
 import { ConsentsService } from './consents.service';
 import { ClockService } from '../common/clock.service';
 
+const MAX_REASON_LENGTH = 200;
+
 const PARTICIPANT_SNAPSHOT_INCLUDE = {
   post: {
     select: { title: true, availability: true, matchedSwapId: true },
@@ -1005,6 +1007,25 @@ export class SwapsService {
     });
   }
 
+  /**
+   * `terminalReason` is a fixed server code per command, never caller text.
+   * A caller-supplied free-text `reason` must be a short string (validated
+   * for shape) but is not persisted into the exchange record.
+   */
+  private terminalReason(
+    body: Record<string, unknown> | undefined,
+    code: 'WITHDRAWN' | 'DECLINED' | 'CANCELLED',
+  ): string {
+    const reason = body?.reason;
+    if (
+      reason !== undefined &&
+      (typeof reason !== 'string' || reason.length > MAX_REASON_LENGTH)
+    ) {
+      throw new BadRequestException('SWAP_RESOURCE_UNAVAILABLE');
+    }
+    return code;
+  }
+
   // ---------- withdraw / decline / cancel ----------
   async withdraw(
     swapId: string,
@@ -1022,7 +1043,7 @@ export class SwapsService {
         where: { id: swapId },
         data: {
           status: SwapStatus.CANCELLED,
-          terminalReason: (body?.reason ?? 'WITHDRAWN') as string,
+          terminalReason: this.terminalReason(body, 'WITHDRAWN'),
           terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },
@@ -1052,7 +1073,7 @@ export class SwapsService {
         where: { id: swapId },
         data: {
           status: SwapStatus.CANCELLED,
-          terminalReason: (body?.reason ?? 'DECLINED') as string,
+          terminalReason: this.terminalReason(body, 'DECLINED'),
           terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },
@@ -1091,7 +1112,7 @@ export class SwapsService {
         where: { id: swapId },
         data: {
           status: SwapStatus.CANCELLED,
-          terminalReason: (body?.reason ?? 'CANCELLED') as string,
+          terminalReason: this.terminalReason(body, 'CANCELLED'),
           terminalAt: this.clock.now(),
           version: (swap.version ?? 1) + 1,
         },

@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { fixtureLogin } from './helpers/fixture-login';
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
@@ -281,9 +282,10 @@ describe('W04 REQUEST-only, structured anonymity and coarse geography', () => {
     const cached = tokens.get(alias);
     if (cached) return cached;
     const actor = fixtures.actors[alias];
-    const response = await http()
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(owned.app.getHttpServer(), {
+      phone: actor.phone,
+      password: actor.password,
+    });
     requireStatus(response, 201);
     const token = objectBody(response.body).token;
     requireCondition(typeof token === 'string', 'W04_LOGIN_FIXTURE_FAILED');

@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { fixtureLogin } from './helpers/fixture-login';
 import { JwtService } from '@nestjs/jwt';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -73,9 +74,10 @@ describe('W00 real AppModule/Prisma/Passport security baseline', () => {
     const cached = tokens.get(alias);
     if (cached) return cached;
     const actor = fixtures.actors[alias];
-    const response = await http()
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(owned.app.getHttpServer(), {
+      phone: actor.phone,
+      password: actor.password,
+    });
     requireStatus(response, 201);
     const token = objectBody(response.body).token;
     requireCondition(
@@ -741,24 +743,21 @@ describe('W00 real AppModule/Prisma/Passport security baseline', () => {
       requireStatus(removed, 200);
       safe(removed);
     });
-    it('alerts list/create/delete and support-ticket creation use safe nested responses', async () => {
+    it('alerts endpoints are removed (W14) and support-ticket creation uses safe nested responses', async () => {
       const token = await login();
-      const listing = await http()
-        .get('/api/alerts')
-        .auth(token, { type: 'bearer' });
-      requireStatus(listing, 200);
-      safe(listing);
-      const created = await http()
-        .post('/api/alerts')
-        .auth(token, { type: 'bearer' })
-        .send({ query: 'W00 synthetic alert', category: 'W00_TEST' });
-      requireStatus(created, 201);
-      safe(created);
-      const removed = await http()
-        .delete(`/api/alerts/${fixtures.alertId}`)
-        .auth(token, { type: 'bearer' });
-      requireStatus(removed, 200);
-      safe(removed);
+      // W14: item alerts are reserved (table kept, no endpoints).
+      for (const [method, path] of [
+        ['get', '/api/alerts'],
+        ['post', '/api/alerts'],
+        ['delete', `/api/alerts/${fixtures.alertId}`],
+      ] as const) {
+        const response = await http()
+          [method](path)
+          .auth(token, { type: 'bearer' })
+          .send({ query: 'W00 synthetic alert', category: 'W00_TEST' });
+        requireStatus(response, 404);
+        safe(response);
+      }
       const ticket = await http()
         .post('/api/tickets')
         .auth(token, { type: 'bearer' })

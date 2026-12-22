@@ -8,7 +8,7 @@ import { LoginDto } from './dto/login.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { isApprovedUserType } from './auth-policy';
+import { isApprovedUserType, legacyTransportAllowed } from './auth-policy';
 import {
   OWNER_PROFILE_SELECT,
   ownerProfile,
@@ -96,6 +96,11 @@ export class AuthService {
     }
 
     if (transport === 'LEGACY') {
+      if (!legacyTransportAllowed(user.recordContract)) {
+        // ADR-0001: PILOT accounts (and every account in production) must
+        // use an explicit web/mobile client class and a real session.
+        throw new UnauthorizedException('AUTH_SESSION_UNAVAILABLE');
+      }
       return {
         token: this.legacyToken(user.id),
         user: ownerProfile(user),

@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import * as bcrypt from 'bcryptjs';
 import type { PrismaClient } from '@prisma/client';
 import request from 'supertest';
+import { fixtureLogin } from './fixture-login';
 import { MutableUtcClock } from './test-adapters';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -409,9 +410,10 @@ export async function makeW07Fixture(
 
   const loginInternal = async (srv: Server, actor: W07Actor) => {
     if (actor.token) return actor.token;
-    const response = await request(srv)
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(srv, {
+      phone: actor.phone,
+      password: actor.password,
+    });
     const body = response.body as {
       token?: string;
       session?: { accessToken?: string };

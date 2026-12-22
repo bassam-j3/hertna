@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { fixtureLogin } from './helpers/fixture-login';
 import { randomUUID } from 'node:crypto';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import {
@@ -88,9 +89,10 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
     const cached = tokens.get(alias);
     if (cached) return cached;
     const actor = fixtures.actors[alias];
-    const response = await http()
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(owned.app.getHttpServer(), {
+      phone: actor.phone,
+      password: actor.password,
+    });
     requireStatus(response, 201);
     const token = objectBody(response.body).token;
     requireCondition(typeof token === 'string', 'W04_LOGIN_FIXTURE_FAILED');
@@ -330,10 +332,11 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
       forbiddenKeys: ['authorId', 'targetUserId', 'swapItemId', 'userId'],
     });
 
+    // W14: item alerts are reserved; the endpoint no longer exists.
     const alerts = await http()
       .get('/api/alerts')
       .auth(requester, { type: 'bearer' });
-    requireStatus(alerts, 200);
+    requireStatus(alerts, 404);
     assertNoPrivateData(alerts.body, {
       privateValues: fixtures.privateValues,
       forbiddenKeys: ['userId', 'passwordHash', 'normalizedPhone'],
@@ -500,44 +503,22 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
     const requester = await login('requester');
     const foreign = await login('foreignUser');
 
-    const ownAlerts = await http()
-      .get('/api/alerts')
-      .auth(requester, { type: 'bearer' });
-    requireStatus(ownAlerts, 200);
-    requireCondition(
-      listRows(ownAlerts.body).some((row) => row.id === fixtures.alertId),
-      'W04_PRIVACY_ALERT_OWNER',
-    );
-    for (const row of listRows(ownAlerts.body)) {
-      requireCondition(!('userId' in row), 'W04_PRIVACY_ALERT_USER');
+    // W14: item alerts are reserved; no alert can be created or read by
+    // anyone, so no alert can leak across recipients.
+    for (const actor of [requester, foreign]) {
+      const listing = await http()
+        .get('/api/alerts')
+        .auth(actor, { type: 'bearer' });
+      requireStatus(listing, 404);
+      const created = await http()
+        .post('/api/alerts')
+        .auth(actor, { type: 'bearer' })
+        .send({
+          query: `W04 private alert query ${nonce}`,
+          category: 'W04_TEST',
+        });
+      requireStatus(created, 404);
     }
-
-    const createdAlert = await http()
-      .post('/api/alerts')
-      .auth(requester, { type: 'bearer' })
-      .send({
-        query: `W04 private alert query ${nonce}`,
-        category: 'W04_TEST',
-      });
-    requireStatus(createdAlert, 201);
-    const alertId = String(objectBody(createdAlert.body).id);
-    requireCondition(
-      !('userId' in objectBody(createdAlert.body)),
-      'W04_PRIVACY_ALERT_CREATE_USER',
-    );
-
-    const foreignAlerts = await http()
-      .get('/api/alerts')
-      .auth(foreign, { type: 'bearer' });
-    requireStatus(foreignAlerts, 200);
-    const foreignAlertIds = listRows(foreignAlerts.body).map((row) =>
-      String(row.id),
-    );
-    requireCondition(
-      !foreignAlertIds.includes(fixtures.alertId) &&
-        !foreignAlertIds.includes(alertId),
-      'W04_PRIVACY_ALERT_RECIPIENT',
-    );
 
     const ownNotifications = await http()
       .get('/api/notifications')

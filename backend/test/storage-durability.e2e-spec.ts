@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { fixtureLogin } from './helpers/fixture-login';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import {
   makePilotFixtures,
@@ -28,9 +29,10 @@ describe('W05 durable provider-aware media and private read/delete', () => {
     const cached = tokens.get(alias);
     if (cached) return cached;
     const actor = fixtures.actors[alias];
-    const response = await http()
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(owned.app.getHttpServer(), {
+      phone: actor.phone,
+      password: actor.password,
+    });
     requireStatus(response, 201);
     const token = objectBody(response.body).token;
     requireCondition(typeof token === 'string', 'W05_LOGIN_FAILED');

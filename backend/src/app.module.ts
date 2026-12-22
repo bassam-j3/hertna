@@ -17,7 +17,6 @@ import { NeighborhoodsModule } from './neighborhoods/neighborhoods.module';
 import { SwapsModule } from './swaps/swaps.module';
 import { InitiativesModule } from './initiatives/initiatives.module';
 import { RatingsModule } from './ratings/ratings.module';
-import { AlertsModule } from './alerts/alerts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
@@ -50,7 +49,6 @@ import { ClockModule } from './common/clock.module';
     SwapsModule,
     InitiativesModule,
     RatingsModule,
-    AlertsModule,
     NotificationsModule,
     UsersModule,
     AdminModule,

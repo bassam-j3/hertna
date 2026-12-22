@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { SessionsService } from '../auth/sessions.service';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -28,7 +29,12 @@ import {
 } from '../security/rate-limit';
 
 interface UploadRequest {
-  user?: { id?: string; role?: string; userType?: string };
+  user?: {
+    id?: string;
+    role?: string | null;
+    userType?: string;
+    recordContract?: string;
+  };
   body?: { visibility?: string };
   query?: { visibility?: string };
   headers?: { authorization?: string };
@@ -80,38 +86,21 @@ export class UploadController {
   }
 
   @Get('media/:id')
+  @UseGuards(OptionalJwtAuthGuard)
   async readMedia(
     @Param('id') id: string,
     @Req() req: UploadRequest,
     @Res() res: Response,
   ) {
-    const authHeader = req.headers?.authorization;
-    let actorId: string | undefined;
-    let actorRole: string | undefined;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice('Bearer '.length).trim();
-      try {
-        const payload = this.jwtService.verify(token) as unknown as {
-          sub?: string;
-        };
-        if (payload?.sub) {
-          const user = await this.prisma.user.findUnique({
-            where: { id: payload.sub },
-            select: { id: true, role: true, userType: true },
-          });
-          if (user) {
-            actorId = user.id;
-            actorRole = user.role || user.userType;
-          }
-        }
-      } catch {
-        // invalid token -> unauthenticated
-      }
-    }
-    if (!actorId && req.user) {
-      actorId = req.user.id;
-      actorRole = req.user.role || req.user.userType;
-    }
+    // The full JWT strategy has already run: a revoked/expired session or a
+    // blocked account yields no actor, so private objects stay unreadable.
+    // Web cookies and mobile bearer tokens are both honored.
+    const actor = req.user;
+    const actorId = actor?.id;
+    const actorRole =
+      actor?.recordContract === 'PILOT'
+        ? (actor.role ?? undefined)
+        : actor?.userType;
 
     try {
       const result = await this.uploadService.readObject(

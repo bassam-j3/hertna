@@ -9,6 +9,7 @@ import {
   UseGuards,
   UnauthorizedException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import type { Request as ExpressRequest, Response } from 'express';
 import { AuthService, AuthTransport, resolveTransport } from './auth.service';
@@ -44,12 +45,14 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const transport = resolveTransport(request.headers);
+    if (transport === 'LEGACY') {
+      // ADR-0001: activation always creates a PILOT account, which never
+      // receives a session-less token. Refuse before consuming the invite.
+      throw new BadRequestException('AUTH_CLIENT_CLASS_REQUIRED');
+    }
     const result = await this.credentials.activateAdmission(body);
     const user = result.user;
     const authVersion = result.authVersion;
-    if (transport === 'LEGACY') {
-      return { token: this.authService.legacyTokenFor(user.id), user };
-    }
     const session = await this.sessions.createSession(
       user.id,
       authVersion,
