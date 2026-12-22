@@ -1,9 +1,0 @@
-{
-  "dependencies": {
-    "leaflet": "^1.9.4",
-    "react-leaflet": "^5.0.0"
-  },
-  "scripts": {
-    "test": "cd frontend && npx tsc --noEmit && cd ../backend && npx tsc --noEmit"
-  }
-}
