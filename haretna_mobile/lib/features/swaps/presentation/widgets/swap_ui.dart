@@ -34,7 +34,9 @@ class SwapSurface extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: borderColor ??
-              (context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45)),
+              (context.isDarkMode
+                  ? c.border
+                  : c.border.withValues(alpha: 0.45)),
         ),
         boxShadow: context.isDarkMode
             ? null
@@ -80,7 +82,8 @@ class SwapSection extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: tone.withValues(alpha: context.isDarkMode ? 0.18 : 0.1),
+                  color:
+                      tone.withValues(alpha: context.isDarkMode ? 0.18 : 0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,

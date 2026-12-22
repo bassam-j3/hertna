@@ -18,6 +18,9 @@ import '../map_tiles.dart';
 
 const double _defaultZoom = 13;
 
+/// Map heights below this start with the floating filter panel collapsed.
+const double _expandedPanelMinHeight = 720;
+
 const String _mapHelperText =
     'تظهر الطلبات على مراكز الأحياء التقريبية فقط. لا يطلب التطبيق GPS ولا يعرض موقعك أو أي عنوان دقيق.';
 
@@ -43,7 +46,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final MapController _mapController = MapController();
   String? _selectedNeighborhoodId;
   int _selectedIndex = 0;
-  bool _filtersExpanded = true;
+
+  /// Null until the first layout: the panel starts expanded only when the
+  /// map area is tall enough to still show the markers beneath it.
+  bool? _filtersExpanded;
 
   @override
   void dispose() {
@@ -79,7 +85,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     final visible = state.visiblePosts;
     final clusters = clusterPostsByNeighborhood(visible, neighborhoods);
-    final placed = clusters.fold<int>(0, (sum, cluster) => sum + cluster.posts.length);
+    final placed =
+        clusters.fold<int>(0, (sum, cluster) => sum + cluster.posts.length);
     final center = mapHomeCenter(
       neighborhoods: neighborhoods,
       clusters: clusters,
@@ -138,111 +145,115 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     ],
                   )
                 : LayoutBuilder(
-                    builder: (context, constraints) => Stack(
-                      children: [
-                        Positioned.fill(
-                          child: FlutterMap(
-                            key: const Key('neighborhood_map'),
-                            mapController: _mapController,
-                            options: MapOptions(
-                              initialCenter: center,
-                              initialZoom: _defaultZoom,
-                              minZoom: 5,
-                              maxZoom: 18,
-                              backgroundColor: c.surfaceContainer,
-                              interactionOptions: const InteractionOptions(
-                                flags: InteractiveFlag.all &
-                                    ~InteractiveFlag.rotate,
-                              ),
-                              onTap: (_, __) => _clearSelection(),
-                            ),
-                            children: [
-                              ...tiles,
-                              MarkerLayer(
-                                markers: [
-                                  for (final cluster in clusters)
-                                    Marker(
-                                      point: cluster.point,
-                                      width: 60,
-                                      height: 64,
-                                      // The pin's tip sits on the centroid.
-                                      alignment: Alignment.topCenter,
-                                      child: _ClusterMarker(
-                                        cluster: cluster,
-                                        selected: cluster.neighborhood.id ==
-                                            _selectedNeighborhoodId,
-                                        onTap: () => _select(cluster),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          top: 10,
-                          left: 12,
-                          right: 12,
-                          child: _FilterPanel(
-                            maxHeight: constraints.maxHeight * 0.55,
-                            expanded: _filtersExpanded,
-                            activeFilters: state.hasActiveFilters,
-                            onToggle: () => setState(
-                              () => _filtersExpanded = !_filtersExpanded,
-                            ),
-                          ),
-                        ),
-                        if (state.isLoading && state.posts.isEmpty)
-                          const Center(child: CircularProgressIndicator()),
-                        Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 12,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Expanded(
-                                    child: Align(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      child: _CountPill(
-                                        placed: placed,
-                                        unplaced: visible.length - placed,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  _RecenterButton(
-                                    onPressed: () => _recenter(center),
-                                  ),
-                                ],
-                              ),
-                              if (selected != null) ...[
-                                const SizedBox(height: 10),
-                                _PreviewCard(
-                                  cluster: selected,
-                                  index: _selectedIndex.clamp(
-                                    0,
-                                    selected.posts.length - 1,
-                                  ),
-                                  onIndexChanged: (value) =>
-                                      setState(() => _selectedIndex = value),
-                                  onClose: _clearSelection,
+                    builder: (context, constraints) {
+                      final filtersExpanded = _filtersExpanded ??=
+                          constraints.maxHeight >= _expandedPanelMinHeight;
+                      return Stack(
+                        children: [
+                          Positioned.fill(
+                            child: FlutterMap(
+                              key: const Key('neighborhood_map'),
+                              mapController: _mapController,
+                              options: MapOptions(
+                                initialCenter: center,
+                                initialZoom: _defaultZoom,
+                                minZoom: 5,
+                                maxZoom: 18,
+                                backgroundColor: c.surfaceContainer,
+                                interactionOptions: const InteractionOptions(
+                                  flags: InteractiveFlag.all &
+                                      ~InteractiveFlag.rotate,
                                 ),
-                              ] else if (!state.isLoading &&
-                                  clusters.isEmpty) ...[
-                                const SizedBox(height: 10),
-                                _EmptyMapCard(state: state),
+                                onTap: (_, __) => _clearSelection(),
+                              ),
+                              children: [
+                                ...tiles,
+                                MarkerLayer(
+                                  markers: [
+                                    for (final cluster in clusters)
+                                      Marker(
+                                        point: cluster.point,
+                                        width: 60,
+                                        height: 64,
+                                        // The pin's tip sits on the centroid.
+                                        alignment: Alignment.topCenter,
+                                        child: _ClusterMarker(
+                                          cluster: cluster,
+                                          selected: cluster.neighborhood.id ==
+                                              _selectedNeighborhoodId,
+                                          onTap: () => _select(cluster),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                          Positioned(
+                            top: 10,
+                            left: 12,
+                            right: 12,
+                            child: _FilterPanel(
+                              maxHeight: constraints.maxHeight * 0.55,
+                              expanded: filtersExpanded,
+                              activeFilters: state.hasActiveFilters,
+                              onToggle: () => setState(
+                                () => _filtersExpanded = !filtersExpanded,
+                              ),
+                            ),
+                          ),
+                          if (state.isLoading && state.posts.isEmpty)
+                            const Center(child: CircularProgressIndicator()),
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            bottom: 12,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Expanded(
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: _CountPill(
+                                          placed: placed,
+                                          unplaced: visible.length - placed,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    _RecenterButton(
+                                      onPressed: () => _recenter(center),
+                                    ),
+                                  ],
+                                ),
+                                if (selected != null) ...[
+                                  const SizedBox(height: 10),
+                                  _PreviewCard(
+                                    cluster: selected,
+                                    index: _selectedIndex.clamp(
+                                      0,
+                                      selected.posts.length - 1,
+                                    ),
+                                    onIndexChanged: (value) =>
+                                        setState(() => _selectedIndex = value),
+                                    onClose: _clearSelection,
+                                  ),
+                                ] else if (!state.isLoading &&
+                                    clusters.isEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  _EmptyMapCard(state: state),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],
@@ -306,8 +317,8 @@ class _FilterPanel extends StatelessWidget {
     return Material(
       key: const Key('map_filter_panel'),
       color: c.surface.withValues(alpha: 0.96),
-      elevation: 6,
-      shadowColor: Colors.black.withValues(alpha: 0.25),
+      elevation: 3,
+      shadowColor: Colors.black.withValues(alpha: 0.18),
       borderRadius: BorderRadius.circular(24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -576,7 +587,8 @@ class _PreviewCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.5),
+            color:
+                context.isDarkMode ? c.border : c.border.withValues(alpha: 0.5),
           ),
         ),
         padding: const EdgeInsets.fromLTRB(14, 8, 6, 14),

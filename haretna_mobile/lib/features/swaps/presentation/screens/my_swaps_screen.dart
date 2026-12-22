@@ -183,7 +183,8 @@ class _RoleTabs extends StatelessWidget {
         color: c.surfaceLow,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.4),
+          color:
+              context.isDarkMode ? c.border : c.border.withValues(alpha: 0.4),
         ),
       ),
       child: TabBar(
@@ -485,7 +486,8 @@ class _Metric extends StatelessWidget {
         color: c.surfaceLow,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.35),
+          color:
+              context.isDarkMode ? c.border : c.border.withValues(alpha: 0.35),
         ),
       ),
       child: Column(
@@ -498,8 +500,6 @@ class _Metric extends StatelessWidget {
               Expanded(
                 child: Text(
                   value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,

@@ -137,8 +137,7 @@ void main() {
     });
 
     for (final swap in [sampleSwap, _pendingSwap, _activeSwap, completedSwap]) {
-      testWidgets(
-          'swap detail ${swap.status.code} fits 360x690 @1.3x ($name)',
+      testWidgets('swap detail ${swap.status.code} fits 360x690 @1.3x ($name)',
           (tester) async {
         _useSmallPhone(tester);
         final swaps = FakeSwapsRepository(swap: swap);
@@ -183,6 +182,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('map_filter_panel')), findsOneWidget);
+      // Short map area: the filter panel starts collapsed so markers show.
+      expect(find.byKey(const Key('map_filters')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('map_filters_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('map_filters')), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       await tester.tap(find.byKey(const Key('map_filters_toggle')));
       await tester.pumpAndSettle();

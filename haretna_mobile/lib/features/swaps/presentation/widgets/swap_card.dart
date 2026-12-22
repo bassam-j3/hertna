@@ -47,6 +47,7 @@ class SwapCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Flexible(
                             child: SwapPill(
@@ -56,16 +57,12 @@ class SwapCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              relativeTime(swap.updatedAt ?? swap.createdAt),
-                              textAlign: TextAlign.end,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: c.textMuted,
-                              ),
+                          Text(
+                            relativeTime(swap.updatedAt ?? swap.createdAt),
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: c.textMuted,
                             ),
                           ),
                         ],

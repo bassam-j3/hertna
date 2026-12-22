@@ -36,12 +36,19 @@ class AuthNotice extends StatelessWidget {
           c.textPrimary,
           Icons.check_circle_outline,
         ),
-      AuthTone.error => (c.errorContainer, c.onErrorContainer, Icons.error_outline),
-      AuthTone.warning => (c.urgentHeroBg, c.urgentHeroTitle, Icons.wifi_off_rounded),
+      AuthTone.error => (
+          c.errorContainer,
+          c.onErrorContainer,
+          Icons.error_outline
+        ),
+      AuthTone.warning => (
+          c.urgentHeroBg,
+          c.urgentHeroTitle,
+          Icons.wifi_off_rounded
+        ),
     };
-    final iconColor = tone == AuthTone.neutral || tone == AuthTone.info
-        ? c.primary
-        : fg;
+    final iconColor =
+        tone == AuthTone.neutral || tone == AuthTone.info ? c.primary : fg;
     return Container(
       width: double.infinity,
       margin: margin,
@@ -96,7 +103,8 @@ class AuthCard extends StatelessWidget {
         color: c.card,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45),
+          color:
+              context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45),
         ),
         boxShadow: context.isDarkMode
             ? null
@@ -144,7 +152,8 @@ class AuthHeader extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45),
+          color:
+              context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45),
         ),
       ),
       child: Column(
