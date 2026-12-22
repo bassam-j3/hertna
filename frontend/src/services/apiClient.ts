@@ -98,6 +98,8 @@ apiClient.interceptors.response.use(
 export interface SafeApiError {
   status: number | null;
   code: string | null;
+  /** Optional safe reason the API may send next to `code`. */
+  detail: string | null;
   message: string;
 }
 
@@ -114,7 +116,9 @@ const FRIENDLY_CODES: Record<string, string> = {
     'تغيير الهاتف يحتاج مساراً موثقاً ولا يتم من تعديل الملف.',
   POST_RESOURCE_UNAVAILABLE: 'الطلب غير متاح أو تغيّرت حالته.',
   POST_FILTER_UNAVAILABLE: 'معايير البحث غير صالحة.',
-  POST_ANONYMOUS_UNAVAILABLE: 'الطلب المجهول يقبل فقط الحقول المهيكلة المسموحة.',
+  POST_ANONYMOUS_UNAVAILABLE:
+    'الطلب المجهول يقبل العنوان والتفاصيل والفئة والحي فقط، دون صورة أو موقع.',
+  UPLOAD_TOO_LARGE: 'حجم الصورة أكبر من 5 ميغابايت. اختر صورة أصغر.',
   SWAP_RESOURCE_UNAVAILABLE: 'التبادل غير متاح أو تغيّرت حالته. أعد التحميل.',
   RATING_RESOURCE_UNAVAILABLE:
     'التقييم متاح فقط لطرفي تبادل مكتمل وموثّق ولم يُقيّم بعد.',
@@ -128,10 +132,37 @@ const FRIENDLY_CODES: Record<string, string> = {
   INITIATIVE_CANCEL_REASON_REQUIRED: 'سبب الإلغاء مطلوب.',
 };
 
+/**
+ * Arabic text for the optional `detail` reason next to `code` in an API error.
+ * It names the exact field or conflict, so it wins over the generic code text;
+ * an unknown or missing detail falls back to that text.
+ */
+const DETAIL_MESSAGES: Record<string, string> = {
+  TITLE_REQUIRED: 'اكتب عنوان الطلب.',
+  CATEGORY_REQUIRED: 'اختر فئة الطلب.',
+  DESCRIPTION_INVALID: 'تفاصيل الطلب غير صالحة. راجع النص وأعد المحاولة.',
+  NEIGHBORHOOD_INVALID: 'الحي المختار غير متاح. اختر حياً من القائمة.',
+  ANONYMOUS_MEDIA_NOT_ALLOWED:
+    'لا يمكن إرفاق صورة أو وسوم أو موقع بطلب مجهول، لأنها قد تكشف هويتك.',
+  PHOTO_TYPE_UNSUPPORTED: 'نوع الصورة غير مدعوم. استخدم JPG أو PNG أو WEBP.',
+  PHOTO_TOO_LARGE: 'حجم الصورة أكبر من 5 ميغابايت. اختر صورة أصغر.',
+  APPLICATION_ALREADY_ACTIVE:
+    'لديك عرض مساعدة قائم على هذا الطلب. تجده في «تبادلاتي».',
+  REQUEST_NOT_OPEN: 'لم يعد هذا الطلب مفتوحاً لاستقبال عروض المساعدة.',
+  NEW_PHONE_IN_USE:
+    'رقم الهاتف الجديد مرتبط بحساب آخر، فلا يمكن اعتماد الطلب بهذا الرقم.',
+  VERSION_CHANGED:
+    'تغيّرت البيانات على الخادم. أعد تحميل الحالة قبل المحاولة مجدداً.',
+};
+
+export function detailMessage(detail: string | null): string | null {
+  return (detail && DETAIL_MESSAGES[detail]) || null;
+}
+
 export function toSafeApiError(error: unknown): SafeApiError {
   if (axios.isAxiosError(error)) {
     const body = error.response?.data as
-      | { message?: unknown; error?: unknown }
+      | { message?: unknown; error?: unknown; detail?: unknown }
       | undefined;
     const raw =
       typeof body?.message === 'string'
@@ -141,10 +172,13 @@ export function toSafeApiError(error: unknown): SafeApiError {
           : typeof body?.error === 'string'
             ? body.error
             : null;
+    const detail = typeof body?.detail === 'string' ? body.detail : null;
     return {
       status: error.response?.status ?? null,
       code: raw,
+      detail,
       message:
+        detailMessage(detail) ||
         (raw && FRIENDLY_CODES[raw]) ||
         (error.response
           ? 'تعذر إكمال العملية. حاول مرة أخرى.'
@@ -154,6 +188,7 @@ export function toSafeApiError(error: unknown): SafeApiError {
   return {
     status: null,
     code: null,
+    detail: null,
     message: 'تعذر إكمال العملية. حاول مرة أخرى.',
   };
 }

@@ -362,14 +362,48 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       const postId = ((await createdResponse.json()) as { id: string }).id;
       expect(postId).toBeTruthy();
 
-      // ...and an anonymous structured request.
+      const namedPayload = createdResponse.request().postDataJSON() as Record<string, unknown>;
+
+      // ...and an anonymous one through the same form (A42).
+      const anonymousTitle = `طلب مجهول تجريبي ${nonce}`;
+      const anonymousDescription = 'وصف اصطناعي لا يدل على صاحبه.';
       await rPage.getByRole('button', { name: 'اطلب مساعدة' }).click();
-      await rPage.getByRole('dialog').getByRole('button', { name: 'طلب مجهول مهيكل' }).click();
+      const anonDialog = rPage.getByRole('dialog');
+      await anonDialog.getByRole('switch', { name: 'طلب مجهول الهوية' }).check();
+      await expect(anonDialog.getByText('يُخفي اسمك ورقم هاتفك وصورتك الشخصية')).toBeVisible();
+      await expect(anonDialog.getByText('لا يمكن إرفاق صورة بطلب مجهول')).toBeVisible();
+      await anonDialog.getByLabel('عنوان الطلب').fill(anonymousTitle);
+      await anonDialog.getByLabel('تفاصيل مفيدة').fill(anonymousDescription);
       const anonCreated = rPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/posts$/));
-      await rPage.getByRole('dialog').getByRole('button', { name: 'نشر الطلب' }).click();
+      await anonDialog.getByRole('button', { name: 'نشر الطلب' }).click();
       const anonResponse = await anonCreated;
       expect(anonResponse.status()).toBe(201);
-      const anonymousPost = (await anonResponse.json()) as { id: string; title: string };
+      const anonPayload = anonResponse.request().postDataJSON() as Record<string, unknown>;
+      expect(anonPayload).toEqual({
+        ...namedPayload,
+        isAnonymous: true,
+        title: anonymousTitle,
+        description: anonymousDescription,
+      });
+      expect(Object.keys(anonPayload).sort()).toEqual([
+        'category',
+        'description',
+        'isAnonymous',
+        'neighborhoodId',
+        'title',
+        'type',
+        'urgent',
+      ]);
+      const anonymousPost = (await anonResponse.json()) as {
+        id: string;
+        title: string;
+        isAnonymous: boolean;
+      };
+      expect(anonymousPost.isAnonymous).toBe(true);
+      expect(anonymousPost.title).toBe(anonymousTitle);
+      const anonymousJson = JSON.stringify(anonymousPost);
+      expect(anonymousJson).not.toContain(pilot.requester.id);
+      expect(anonymousJson).not.toContain(pilot.requester.name);
 
       // 2. Helper sees the request and applies.
       const hPage = helper.page;
@@ -393,7 +427,11 @@ test.describe('W14 authenticated exchange in a real browser', () => {
         name: `فتح الطلب: ${anonymousPost.title}`,
       });
       await expect(anonCard.first()).toBeVisible();
+      await expect(anonCard.first()).toContainText('هوية صاحب الطلب مخفية');
+      await expect(anonCard.first()).not.toContainText(pilot.requester.name);
       await anonCard.first().click();
+      await expect(hPage.getByRole('dialog')).toContainText(anonymousDescription);
+      await expect(hPage.getByRole('dialog')).not.toContainText(pilot.requester.name);
       await expect(hPage.getByTestId('anonymous-apply-unavailable')).toContainText(
         'لا يمكن التقدّم للمساعدة عليه حفاظاً على خصوصية صاحبه',
       );

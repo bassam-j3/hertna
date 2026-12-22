@@ -118,8 +118,8 @@ export function UserManagementTable() {
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-xl font-bold text-stone-900">المستخدمون والصلاحيات</h2>
-          <p className="mt-1 text-sm leading-6 text-stone-500">
+          <h2 className="text-xl font-bold text-ink">المستخدمون والصلاحيات</h2>
+          <p className="mt-1 text-sm leading-6 text-ink-2">
             الأدوار والتكليفات تُحدد من الخادم. لا يمكن ترقية النفس أو تعديل
             حسابك من هذه اللوحة.
           </p>
@@ -129,12 +129,12 @@ export function UserManagementTable() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="بحث بالاسم أو الحي"
-            className="w-44 rounded-2xl border border-stone-300 px-3 py-2 text-sm"
+            className="w-44 rounded-2xl border border-field-line px-3 py-2 text-sm"
           />
           <button
             type="button"
             onClick={() => setVersion((value) => value + 1)}
-            className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700"
+            className="rounded-2xl border border-field-line px-3 py-2 text-xs font-bold text-ink-2"
           >
             تحديث
           </button>
@@ -142,13 +142,13 @@ export function UserManagementTable() {
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+        <div role="alert" className="rounded-2xl bg-error-soft px-4 py-3 text-sm text-on-error-soft">
           {error}
         </div>
       )}
 
       {loading && users.length === 0 && (
-        <p className="rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-500">جارٍ التحميل…</p>
+        <p className="rounded-2xl bg-container px-4 py-3 text-sm text-ink-2">جارٍ التحميل…</p>
       )}
 
       <div className="grid gap-2">
@@ -157,34 +157,34 @@ export function UserManagementTable() {
           const role = effectiveRole(user);
           const active = isActive(user);
           return (
-            <article key={user.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+            <article key={user.id} className="rounded-2xl border border-line bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-bold text-stone-900">{user.name}</p>
+                    <p className="font-bold text-ink">{user.name}</p>
                     {isSelf && (
-                      <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                      <span className="rounded-full bg-high px-2 py-0.5 text-[10px] font-bold text-ink-2">
                         أنت
                       </span>
                     )}
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-600">
+                    <span className="rounded-full bg-container px-2 py-0.5 text-[10px] text-ink-2">
                       {roleLabel(role as AccountRole)}
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                         active
-                          ? 'bg-emerald-50 text-emerald-800'
-                          : 'bg-rose-50 text-rose-800'
+                          ? 'bg-primary-soft text-primary-deep'
+                          : 'bg-error-soft text-on-error-soft'
                       }`}
                     >
                       {effectiveStatusLabel(user)}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-stone-500">
+                  <p className="mt-1 text-xs text-ink-2">
                     {user.city || 'مدينة غير محددة'} · {user.neighborhood || 'حي غير محدد'}
                     {' · '}تنبيهات: {user.warnings}
                   </p>
-                  <p className="mt-1 break-all font-mono text-[10px] text-stone-400">{user.id}</p>
+                  <p className="mt-1 break-all font-mono text-[10px] text-ink-2">{user.id}</p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {!isSelf && (
@@ -202,7 +202,7 @@ export function UserManagementTable() {
                           if (!window.confirm(`تغيير دور ${user.name} إلى ${roleLabel(nextRole)}؟`)) return;
                           void run(user.id, () => AdminService.changeRole(user.id, nextRole));
                         }}
-                        className="rounded-xl border border-stone-300 px-2 py-1.5 text-xs"
+                        className="rounded-xl border border-field-line px-2 py-1.5 text-xs"
                       >
                         <option value="user">جار / جارة</option>
                         <option value="committee">لجنة الحي</option>
@@ -213,7 +213,7 @@ export function UserManagementTable() {
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void openAssignments(user)}
-                          className="rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 disabled:opacity-50"
+                          className="rounded-xl border border-primary/40 bg-primary-soft px-2.5 py-1.5 text-xs font-bold text-primary-deep disabled:opacity-50"
                         >
                           الأحياء المسندة
                         </button>
@@ -226,7 +226,7 @@ export function UserManagementTable() {
                             if (!window.confirm(`حظر ${user.name}؟`)) return;
                             void run(user.id, () => AdminService.block(user.id));
                           }}
-                          className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-800 disabled:opacity-50"
+                          className="rounded-xl border border-error/50 bg-error-soft px-2.5 py-1.5 text-xs font-bold text-on-error-soft disabled:opacity-50"
                         >
                           حظر
                         </button>
@@ -235,7 +235,7 @@ export function UserManagementTable() {
                           type="button"
                           disabled={busyId !== null}
                           onClick={() => void run(user.id, () => AdminService.activate(user.id))}
-                          className="rounded-xl bg-emerald-800 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                          className="rounded-xl bg-primary-fill px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                         >
                           تفعيل
                         </button>
@@ -247,7 +247,7 @@ export function UserManagementTable() {
                           if (!window.confirm(`إرسال تنبيه إلى ${user.name}؟`)) return;
                           void run(user.id, () => AdminService.warn(user.id));
                         }}
-                        className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-50"
+                        className="rounded-xl border border-accent/40 bg-warn-soft px-2.5 py-1.5 text-xs font-bold text-on-warn-soft disabled:opacity-50"
                       >
                         تنبيه
                       </button>
@@ -257,25 +257,25 @@ export function UserManagementTable() {
               </div>
 
               {assignmentsFor === user.id && (
-                <div className="mt-3 rounded-2xl border border-stone-200 bg-stone-50 p-3">
+                <div className="mt-3 rounded-2xl border border-line bg-low p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-bold text-stone-800">الأحياء المسندة</p>
+                    <p className="text-sm font-bold text-ink">الأحياء المسندة</p>
                     <button
                       type="button"
                       onClick={() => setAssignmentsFor(null)}
-                      className="text-xs font-bold text-stone-500"
+                      className="text-xs font-bold text-ink-2"
                     >
                       إغلاق
                     </button>
                   </div>
                   {assignmentsError && (
-                    <p role="alert" className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                    <p role="alert" className="mt-2 rounded-xl bg-error-soft px-3 py-2 text-xs text-on-error-soft">
                       {assignmentsError}
                     </p>
                   )}
                   <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
                     {neighborhoods.map((row) => (
-                      <label key={row.id} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs">
+                      <label key={row.id} className="flex items-center gap-2 rounded-xl bg-card px-3 py-2 text-xs">
                         <input
                           type="checkbox"
                           checked={selectedNeighborhoods.includes(row.id)}
@@ -295,12 +295,12 @@ export function UserManagementTable() {
                     type="button"
                     disabled={assignmentsBusy}
                     onClick={() => void saveAssignments()}
-                    className="mt-3 rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                    className="mt-3 rounded-xl bg-primary-fill px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
                   >
                     {assignmentsBusy ? 'جارٍ الحفظ…' : 'حفظ التكليفات'}
                   </button>
                   {assignments.length > 0 && (
-                    <p className="mt-2 text-[10px] text-stone-400">
+                    <p className="mt-2 text-[10px] text-ink-2">
                       التكليفات الحالية: {assignments.filter((row) => !row.revokedAt).length}
                     </p>
                   )}

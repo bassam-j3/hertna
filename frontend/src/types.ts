@@ -55,22 +55,6 @@ export type AnonymousCategoryCode =
   | 'MEDICAL'
   | 'OTHER';
 
-export const CATEGORY_LABELS: Record<string, string> = {
-  FOOD: 'طعام',
-  CLOTHING: 'ملابس',
-  HOUSEHOLD: 'مستلزمات منزلية',
-  FURNITURE: 'أثاث',
-  TOOLS: 'أدوات',
-  TRANSPORT: 'نقل',
-  MEDICAL: 'طبي',
-  OTHER: 'أخرى',
-};
-
-export function categoryLabel(value: string | null | undefined): string {
-  if (!value) return 'غير مصنف';
-  return CATEGORY_LABELS[value.toUpperCase()] ?? value;
-}
-
 export type AnonymousNeedCode = 'ITEM' | 'SERVICE' | 'DELIVERY' | 'REPAIR';
 
 export interface RequestPost {
@@ -92,31 +76,25 @@ export interface RequestPost {
   anonymousCategoryCode?: AnonymousCategoryCode | null;
   anonymousNeedCode?: AnonymousNeedCode | null;
   anonymousQuantity?: number | null;
+  /** True only for the author; the one owner signal on anonymous requests. */
+  viewerIsOwner?: boolean;
+  availability?: string | null;
 }
 
-export interface CreateRequestInput {
+/**
+ * One payload for named and anonymous requests (A42). An anonymous request
+ * never carries `image`, and the API refuses tags or a location on it.
+ */
+export interface CreatePostInput {
+  type: 'REQUEST';
+  isAnonymous: boolean;
   title: string;
   category: string;
+  urgent: boolean;
+  neighborhoodId: string;
   description?: string;
-  urgent?: boolean;
-  location?: string;
   image?: string;
-  tags?: string[];
-  neighborhoodId?: string;
-  type: 'REQUEST';
-  isAnonymous?: false;
 }
-
-export interface CreateAnonymousRequestInput {
-  isAnonymous: true;
-  urgent?: boolean;
-  neighborhoodId?: string;
-  anonymousCategoryCode: AnonymousCategoryCode;
-  anonymousNeedCode: AnonymousNeedCode;
-  anonymousQuantity: number;
-}
-
-export type CreatePostInput = CreateRequestInput | CreateAnonymousRequestInput;
 
 export interface OwnerProfile {
   id: string;
@@ -388,8 +366,8 @@ export interface CommunityInitiative {
 }
 
 export interface InitiativeVenue {
-  venue: string | null;
-  publicationGranted: boolean;
+  location: string;
+  venueVersion: number;
 }
 
 export interface CreateInitiativeInput {
@@ -482,6 +460,8 @@ export interface RecoveryRecord {
   subjectAuthVersion: number;
   normalizedPhone: string;
   newNormalizedPhone: string | null;
+  /** Super admins only: the requested number already belongs to an account. */
+  newPhoneInUse?: boolean;
   neighborhoodId: string;
   createdAt: string;
   expiresAt: string;

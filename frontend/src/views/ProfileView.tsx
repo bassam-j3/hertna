@@ -10,6 +10,8 @@ import { SupportTicketModal } from '../components/profile/SupportTicketModal';
 import { roleLabel } from '../utils/roles';
 import { clientClassLabel, transportLabel } from '../utils/labels';
 import type { AuthSession, Reputation } from '../types';
+import { SegmentedToggle } from '../components/ui/SegmentedToggle';
+import { setTheme, useTheme } from '../utils/theme';
 
 export function ProfileView() {
   const {
@@ -21,6 +23,7 @@ export function ProfileView() {
     isCommittee,
     isSuperAdmin,
   } = useAuth();
+  const { choice: themeChoice } = useTheme();
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
@@ -135,12 +138,12 @@ export function ProfileView() {
 
   return (
     <div className="space-y-5">
-      <section className="overflow-hidden rounded-[2rem] border border-stone-200 bg-white shadow-sm">
-        <div className="h-24 bg-gradient-to-l from-emerald-800 via-emerald-700 to-lime-700" />
+      <section className="panel overflow-hidden">
+        <div aria-hidden="true" className="h-20 bg-primary/12" />
         <div className="px-5 pb-5 sm:px-7">
           <div className="-mt-12 flex flex-wrap items-end justify-between gap-4">
             <div className="flex min-w-0 items-end gap-4">
-              <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-stone-100 text-3xl font-extrabold text-emerald-800 shadow-sm">
+              <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-card bg-primary-soft text-3xl font-extrabold text-primary-deep shadow-sm">
                 {currentUser.avatar ? (
                   <img
                     src={currentUser.avatar}
@@ -151,21 +154,21 @@ export function ProfileView() {
                   currentUser.name.slice(0, 1)
                 )}
               </span>
-              <div className="min-w-0 pb-1">
-                <h1 className="truncate text-2xl font-extrabold text-stone-900">
+              <div className="min-w-0 pt-12">
+                <h1 className="truncate text-2xl font-extrabold text-ink">
                   {currentUser.name}
                 </h1>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-stone-500">
-                  <span className="rounded-full bg-stone-100 px-2.5 py-1 font-bold text-stone-700">
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-2">
+                  <span className="rounded-full bg-container px-2.5 py-1 font-bold text-ink-2">
                     {roleLabel(currentUser.role)}
                   </span>
                   {currentUser.phoneVerified ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 font-bold text-primary-deep">
                       <span className="material-symbols-outlined text-sm">verified</span>
                       هاتف موثّق
                     </span>
                   ) : (
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-800">
+                    <span className="rounded-full bg-warn-soft px-2.5 py-1 font-bold text-on-warn-soft">
                       الهاتف غير موثّق
                     </span>
                   )}
@@ -176,14 +179,14 @@ export function ProfileView() {
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
-                className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-bold text-stone-700 hover:bg-stone-50"
+                className="btn btn-outline"
               >
                 تعديل الملف
               </button>
               <button
                 type="button"
                 onClick={() => setSupportOpen(true)}
-                className="rounded-2xl bg-stone-800 px-4 py-2 text-sm font-bold text-white hover:bg-stone-900"
+                className="btn btn-neutral"
               >
                 الدعم
               </button>
@@ -191,42 +194,42 @@ export function ProfileView() {
           </div>
 
           {currentUser.bio && (
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-stone-600">
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-ink-2">
               {currentUser.bio}
             </p>
           )}
 
           {currentUser.warnings > 0 && (
-            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="mt-4 rounded-2xl border border-accent/40 bg-warn-soft px-4 py-3 text-sm text-on-warn-soft">
               لديك {currentUser.warnings} تنبيه إشرافي. التفاصيل لا تُختلق هنا؛
               يمكن طلبها عبر الدعم.
             </div>
           )}
 
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-2xl bg-stone-50 p-3">
-              <p className="text-xs text-stone-500">التقييم الموثّق</p>
-              <p className="mt-1 text-lg font-extrabold text-stone-900">{ratingText}</p>
-              <p className="text-[11px] text-stone-400" data-testid="reputation-count">
+            <div className="rounded-2xl bg-low p-3">
+              <p className="text-xs text-ink-2">التقييم الموثّق</p>
+              <p className="mt-1 text-lg font-extrabold text-ink">{ratingText}</p>
+              <p className="text-[11px] text-ink-2" data-testid="reputation-count">
                 {reputation ? `${reputation.ratingCount} تقييم` : reputationError ?? 'جارٍ التحميل'}
               </p>
             </div>
-            <div className="rounded-2xl bg-stone-50 p-3">
-              <p className="text-xs text-stone-500">مساعدات مكتملة</p>
-              <p className="mt-1 text-lg font-extrabold text-stone-900">{reputation ? reputation.completedHelpCount : '…'}</p>
-              <p className="text-[11px] text-stone-400">إتمام ثنائي فقط</p>
+            <div className="rounded-2xl bg-low p-3">
+              <p className="text-xs text-ink-2">مساعدات مكتملة</p>
+              <p className="mt-1 text-lg font-extrabold text-ink">{reputation ? reputation.completedHelpCount : '…'}</p>
+              <p className="text-[11px] text-ink-2">إتمام ثنائي فقط</p>
             </div>
-            <div className="rounded-2xl bg-stone-50 p-3">
-              <p className="text-xs text-stone-500">طلباتي</p>
-              <p className="mt-1 text-lg font-extrabold text-stone-900">{currentUser._count.posts}</p>
-              <p className="text-[11px] text-stone-400">كل الحالات</p>
+            <div className="rounded-2xl bg-low p-3">
+              <p className="text-xs text-ink-2">طلباتي</p>
+              <p className="mt-1 text-lg font-extrabold text-ink">{currentUser._count.posts}</p>
+              <p className="text-[11px] text-ink-2">كل الحالات</p>
             </div>
-            <div className="rounded-2xl bg-stone-50 p-3">
-              <p className="text-xs text-stone-500">عضو منذ</p>
-              <p className="mt-1 text-sm font-extrabold text-stone-900">
+            <div className="rounded-2xl bg-low p-3">
+              <p className="text-xs text-ink-2">عضو منذ</p>
+              <p className="mt-1 text-sm font-extrabold text-ink">
                 {new Date(currentUser.joinedDate).toLocaleDateString('ar-SY')}
               </p>
-              <p className="text-[11px] text-stone-400">
+              <p className="text-[11px] text-ink-2">
                 {currentUser.city || 'مدينة غير محددة'}
               </p>
             </div>
@@ -237,7 +240,7 @@ export function ProfileView() {
       {isCommittee && (
         <Link
           to="/admin"
-          className="flex items-center justify-between gap-3 rounded-3xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900 hover:bg-amber-100"
+          className="flex items-center justify-between gap-3 rounded-3xl border border-accent/40 bg-warn-soft p-4 text-sm font-bold text-on-warn-soft hover:bg-warn-soft"
         >
           <span className="flex items-center gap-2">
             <span className="material-symbols-outlined">admin_panel_settings</span>
@@ -247,12 +250,33 @@ export function ProfileView() {
         </Link>
       )}
 
+      <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <h2 className="text-lg font-bold text-ink">المظهر</h2>
+          <p className="mt-0.5 text-xs leading-5 text-ink-2">
+            يُحفظ اختيارك على هذا المتصفح فقط.
+          </p>
+        </div>
+        <div className="w-full sm:w-96">
+          <SegmentedToggle
+            label="المظهر"
+            value={themeChoice}
+            onChange={setTheme}
+            segments={[
+              { value: 'light', label: 'فاتح', icon: 'light_mode' },
+              { value: 'dark', label: 'داكن', icon: 'dark_mode' },
+              { value: 'system', label: 'الجهاز', icon: 'contrast' },
+            ]}
+          />
+        </div>
+      </section>
+
       <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+        <section className="panel p-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-bold text-stone-900">الجلسات النشطة</h2>
-              <p className="mt-1 text-xs leading-5 text-stone-500">
+              <h2 className="text-lg font-bold text-ink">الجلسات النشطة</h2>
+              <p className="mt-1 text-xs leading-5 text-ink-2">
                 لا توجد واجهة لإبطال جلسة منفردة؛ الخادم يوفر إنهاء الجلسة الحالية
                 أو كل الجلسات.
               </p>
@@ -260,22 +284,22 @@ export function ProfileView() {
             <button
               type="button"
               onClick={() => void loadSessions()}
-              className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-600"
+              className="rounded-xl border border-field-line px-3 py-1.5 text-xs font-bold text-ink-2"
             >
               تحديث
             </button>
           </div>
 
           {sessionsError && (
-            <p role="alert" className="mt-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <p role="alert" className="mt-3 rounded-2xl bg-error-soft px-4 py-3 text-sm text-on-error-soft">
               {sessionsError}
             </p>
           )}
           {sessionsLoading && (
-            <p className="mt-3 text-sm text-stone-500">جارٍ تحميل الجلسات…</p>
+            <p className="mt-3 text-sm text-ink-2">جارٍ تحميل الجلسات…</p>
           )}
           {!sessionsLoading && sessions.length === 0 && !sessionsError && (
-            <p className="mt-3 text-sm text-stone-500">لا توجد جلسات مسجلة.</p>
+            <p className="mt-3 text-sm text-ink-2">لا توجد جلسات مسجلة.</p>
           )}
           <ul className="mt-3 space-y-2">
             {sessions.map((session) => (
@@ -283,12 +307,12 @@ export function ProfileView() {
                 key={session.id}
                 className={`rounded-2xl border p-3 text-xs ${
                   session.current
-                    ? 'border-emerald-200 bg-emerald-50'
-                    : 'border-stone-200 bg-stone-50'
+                    ? 'border-primary/40 bg-primary-soft'
+                    : 'border-line bg-low'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-stone-800">
+                  <span className="font-bold text-ink">
                     {clientClassLabel(session.clientClass)} ·{' '}
                     {transportLabel(session.transport)}
                     {session.current ? ' · هذه الجلسة' : ''}
@@ -296,14 +320,14 @@ export function ProfileView() {
                   <span
                     className={`rounded-full px-2 py-0.5 font-bold ${
                       session.active
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-stone-200 text-stone-600'
+                        ? 'bg-primary-soft text-primary-deep'
+                        : 'bg-high text-ink-2'
                     }`}
                   >
                     {session.active ? 'نشطة' : 'منتهية'}
                   </span>
                 </div>
-                <p className="mt-1 text-stone-500">
+                <p className="mt-1 text-ink-2">
                   بدأت: {new Date(session.authenticatedAt).toLocaleString('ar-SY')}
                   {' · '}تنتهي: {new Date(session.absoluteExpiresAt).toLocaleString('ar-SY')}
                 </p>
@@ -318,7 +342,7 @@ export function ProfileView() {
                 if (!window.confirm('تسجيل الخروج من هذه الجلسة؟')) return;
                 void logout();
               }}
-              className="rounded-2xl bg-stone-800 px-4 py-2 text-sm font-bold text-white"
+              className="btn btn-neutral"
             >
               خروج من هذه الجلسة
             </button>
@@ -330,29 +354,29 @@ export function ProfileView() {
                   setSessionsError(errorMessage(err));
                 });
               }}
-              className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800"
+              className="btn btn-danger"
             >
               خروج من كل الأجهزة
             </button>
           </div>
         </section>
 
-        <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold text-stone-900">تغيير رقم الهاتف</h2>
-          <p className="mt-1 text-xs leading-5 text-stone-500">
+        <section className="panel p-5">
+          <h2 className="text-lg font-bold text-ink">تغيير رقم الهاتف</h2>
+          <p className="mt-1 text-xs leading-5 text-ink-2">
             طلب موثّق، وليس تعديلاً فورياً. الرقم الحالي:
-            <span dir="ltr" className="mx-1 font-mono font-bold text-stone-700">
+            <span dir="ltr" className="mx-1 font-mono font-bold text-ink-2">
               {currentUser.phone || 'غير مسجل'}
             </span>
           </p>
 
           {phoneError && (
-            <p role="alert" className="mt-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <p role="alert" className="mt-3 rounded-2xl bg-error-soft px-4 py-3 text-sm text-on-error-soft">
               {phoneError}
             </p>
           )}
           {phoneNotice && (
-            <p role="status" className="mt-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <p role="status" className="mt-3 rounded-2xl bg-primary-soft px-4 py-3 text-sm text-primary-deep">
               {phoneNotice}
             </p>
           )}
@@ -364,30 +388,30 @@ export function ProfileView() {
               placeholder="رقم الهاتف الجديد"
               inputMode="tel"
               dir="ltr"
-              className="flex-1 rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+              className="field min-w-0 flex-1"
               required
             />
             <button
               type="submit"
               disabled={phoneBusy || !currentUser.phone}
-              className="rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+              className="btn btn-primary"
             >
               {phoneBusy ? 'جارٍ الإرسال…' : 'طلب التغيير'}
             </button>
           </form>
 
-          <details className="mt-4 rounded-2xl bg-stone-50 p-3">
-            <summary className="cursor-pointer text-sm font-bold text-stone-700">
+          <details className="mt-4 rounded-2xl bg-low p-3">
+            <summary className="cursor-pointer text-sm font-bold text-ink-2">
               لديّ رمز إعداد لتغيير الهاتف
             </summary>
             <form className="mt-3 space-y-2" onSubmit={completePhoneChange}>
               {setupError && (
-                <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                <p role="alert" className="rounded-xl bg-error-soft px-3 py-2 text-xs text-on-error-soft">
                   {setupError}
                 </p>
               )}
               {setupNotice && (
-                <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                <p role="status" className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-primary-deep">
                   {setupNotice}
                 </p>
               )}
@@ -395,7 +419,7 @@ export function ProfileView() {
                 value={setupToken}
                 onChange={(event) => setSetupToken(event.target.value)}
                 placeholder="رمز الإعداد"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                className="field"
                 required
               />
               <input
@@ -405,13 +429,13 @@ export function ProfileView() {
                 placeholder="كلمة المرور الجديدة"
                 autoComplete="new-password"
                 minLength={6}
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                className="field"
                 required
               />
               <button
                 type="submit"
                 disabled={setupBusy}
-                className="rounded-xl bg-stone-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                className="rounded-xl bg-high px-4 py-2 text-xs font-bold text-ink disabled:opacity-60"
               >
                 {setupBusy ? 'جارٍ الإكمال…' : 'إكمال التغيير'}
               </button>
@@ -420,23 +444,23 @@ export function ProfileView() {
         </section>
       </div>
 
-      <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-bold text-stone-900">الخصوصية والبيانات</h2>
-        <div className="mt-3 grid gap-3 text-sm leading-6 text-stone-600 sm:grid-cols-3">
-          <div className="rounded-2xl bg-stone-50 p-3">
-            <p className="font-bold text-stone-800">لا رموز في المتصفح</p>
+      <section className="panel p-5">
+        <h2 className="text-lg font-bold text-ink">الخصوصية والبيانات</h2>
+        <div className="mt-3 grid gap-3 text-sm leading-6 text-ink-2 sm:grid-cols-3">
+          <div className="rounded-2xl bg-low p-3">
+            <p className="font-bold text-ink">لا رموز في المتصفح</p>
             <p className="mt-1 text-xs">
               جلسة الدخول في كوكي HttpOnly غير قابل للقراءة من JavaScript.
             </p>
           </div>
-          <div className="rounded-2xl bg-stone-50 p-3">
-            <p className="font-bold text-stone-800">كشف تدريجي</p>
+          <div className="rounded-2xl bg-low p-3">
+            <p className="font-bold text-ink">كشف تدريجي</p>
             <p className="mt-1 text-xs">
               الهوية والهاتف ونقطة اللقاء تُشارك بموافقات منفصلة قابلة للسحب.
             </p>
           </div>
-          <div className="rounded-2xl bg-stone-50 p-3">
-            <p className="font-bold text-stone-800">مسافة تقريبية</p>
+          <div className="rounded-2xl bg-low p-3">
+            <p className="font-bold text-ink">مسافة تقريبية</p>
             <p className="mt-1 text-xs">
               نطاقات الحي فقط؛ لا تُحسب من موقعك الشخصي ولا تُعرض إحداثياتك.
             </p>

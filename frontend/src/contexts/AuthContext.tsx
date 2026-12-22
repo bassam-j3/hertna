@@ -99,7 +99,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     const onUnauthorized = () => {
-      setAuthNotice('انتهت الجلسة. سجّل الدخول من جديد للمتابعة.');
+      // A first visit also gets a 401; only a signed-in user lost a session.
+      if (lastUserId.current) {
+        setAuthNotice('انتهت الجلسة. سجّل الدخول من جديد للمتابعة.');
+      }
       resetUserScopedState();
     };
     window.addEventListener('auth-unauthorized', onUnauthorized);

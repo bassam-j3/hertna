@@ -7,8 +7,8 @@ export function InitiativesView() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-extrabold text-stone-900">مبادرات الأحياء</h1>
-        <p className="mt-1 text-sm leading-6 text-stone-500">
+        <h1 className="text-2xl font-extrabold text-ink">مبادرات الأحياء</h1>
+        <p className="mt-1 text-sm leading-6 text-ink-2">
           اعتماد مستقل، انضمام واعٍ، ومكان لا يُنشر إلا بموافقة صريحة.
         </p>
       </div>

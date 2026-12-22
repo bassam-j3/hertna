@@ -61,7 +61,7 @@ export function DisputeView() {
 
   if (!id) {
     return (
-      <div className="rounded-3xl bg-white p-8 text-center text-stone-600">
+      <div className="rounded-3xl bg-card p-8 text-center text-ink-2">
         لا يوجد معرف قضية. افتحها من إشعار أو من تبادل نشط.
       </div>
     );
@@ -175,92 +175,92 @@ export function DisputeView() {
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-extrabold text-stone-900">ملف القضية</h1>
-          <p className="mt-1 text-sm text-stone-500">
+          <h1 className="text-2xl font-extrabold text-ink">ملف القضية</h1>
+          <p className="mt-1 text-sm text-ink-2">
             تظهر لك الإفادات المسموح بها فقط. المحتوى المقيد لا يُعاد في واجهة
             الطرف.
           </p>
         </div>
-        <Link to="/swaps" className="rounded-2xl border border-stone-300 bg-white px-4 py-2 text-sm font-bold text-stone-700">
+        <Link to="/swaps" className="rounded-2xl border border-field-line bg-card px-4 py-2 text-sm font-bold text-ink-2">
           العودة للتبادلات
         </Link>
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+        <div role="alert" className="rounded-2xl bg-error-soft px-4 py-3 text-sm text-on-error-soft">
           {error}
         </div>
       )}
       {notice && (
-        <div role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <div role="status" className="rounded-2xl bg-primary-soft px-4 py-3 text-sm text-primary-deep">
           {notice}
         </div>
       )}
 
       {!caseFile && !error && (
-        <div className="rounded-3xl bg-white p-8 text-center text-sm text-stone-500">
+        <div className="rounded-3xl bg-card p-8 text-center text-sm text-ink-2">
           جارٍ تحميل القضية…
         </div>
       )}
 
       {caseFile && (
         <>
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
+          <section className="panel p-5">
             <div className="flex flex-wrap gap-2">
-              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-700">
+              <span className="rounded-full bg-container px-3 py-1 text-xs font-bold text-ink-2">
                 {disputePhaseLabel(caseFile.phase)}
               </span>
               {caseFile.held && (
-                <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
+                <span className="rounded-full bg-error-soft px-3 py-1 text-xs font-bold text-on-error-soft">
                   التبادل موقوف
                 </span>
               )}
-              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+              <span className="rounded-full bg-warn-soft px-3 py-1 text-xs font-bold text-on-warn-soft">
                 {casePurposeLabel(caseFile.purpose)}
               </span>
               {caseFile.finalOutcome && (
-                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-bold text-primary-deep">
                   النتيجة النهائية: {disputeOutcomeLabel(caseFile.finalOutcome)}
                 </span>
               )}
             </div>
             <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
               <div>
-                <dt className="text-xs text-stone-500">رقم القضية</dt>
-                <dd className="break-all font-mono text-xs text-stone-700">{caseFile.id}</dd>
+                <dt className="text-xs text-ink-2">رقم القضية</dt>
+                <dd className="break-all font-mono text-xs text-ink-2">{caseFile.id}</dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">التبادل</dt>
-                <dd className="break-all font-mono text-xs text-stone-700">{caseFile.swapId}</dd>
+                <dt className="text-xs text-ink-2">التبادل</dt>
+                <dd className="break-all font-mono text-xs text-ink-2">{caseFile.swapId}</dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">فُتحت</dt>
-                <dd className="font-semibold text-stone-800">
+                <dt className="text-xs text-ink-2">فُتحت</dt>
+                <dd className="font-semibold text-ink">
                   {new Date(caseFile.openedAt).toLocaleString('ar-SY')}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">النسخة</dt>
-                <dd className="font-semibold text-stone-800">{caseFile.version}</dd>
+                <dt className="text-xs text-ink-2">النسخة</dt>
+                <dd className="font-semibold text-ink">{caseFile.version}</dd>
               </div>
             </dl>
           </section>
 
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-bold text-stone-900">الإفادات</h2>
+          <section className="panel p-5">
+            <h2 className="text-lg font-bold text-ink">الإفادات</h2>
             {(caseFile.submissions?.length ?? 0) === 0 ? (
-              <p className="mt-2 text-sm text-stone-500">
+              <p className="mt-2 text-sm text-ink-2">
                 لا توجد إفادات مرئية بعد. أضف إفادتك بصياغة لا تتضمن بيانات
                 حساسة غير لازمة.
               </p>
             ) : (
               <ul className="mt-3 space-y-2">
                 {caseFile.submissions?.map((submission) => (
-                  <li key={submission.id} className="rounded-2xl bg-stone-50 p-3 text-sm">
-                    <p className="whitespace-pre-wrap leading-6 text-stone-700">
+                  <li key={submission.id} className="rounded-2xl bg-low p-3 text-sm">
+                    <p className="whitespace-pre-wrap leading-6 text-ink-2">
                       {submission.redactedSummary || 'إفادة بلا ملخص مرئي.'}
                     </p>
-                    <p className="mt-1 text-[11px] text-stone-400">
+                    <p className="mt-1 text-[11px] text-ink-2">
                       {caseVisibilityLabel(submission.visibility)} ·{' '}
                       {new Date(submission.recordedAt).toLocaleString('ar-SY')}
                     </p>
@@ -270,22 +270,22 @@ export function DisputeView() {
             )}
 
             <form onSubmit={submitStatement} className="mt-4 space-y-3">
-              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
                 إفادتك (ملخص قابل للمشاركة)
                 <textarea
                   value={summary}
                   onChange={(event) => setSummary(event.target.value)}
                   required
-                  className="min-h-24 rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                  className="min-h-24 rounded-2xl border border-field-line px-4 py-2.5 text-sm"
                   placeholder="اكتب ما حدث دون إرفاق أسرار أو بيانات شخصية غير لازمة."
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+              <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
                 الظهور
                 <select
                   value={visibility}
                   onChange={(event) => setVisibility(event.target.value as 'SHARED' | 'RESTRICTED')}
-                  className="rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                  className="rounded-2xl border border-field-line px-4 py-2.5 text-sm"
                 >
                   <option value="SHARED">للأطراف</option>
                   <option value="RESTRICTED">مقيد للمراجعة المخولة فقط</option>
@@ -294,7 +294,7 @@ export function DisputeView() {
               <button
                 type="submit"
                 disabled={busy !== null}
-                className="rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                className="rounded-2xl bg-primary-fill px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
               >
                 {busy === 'statement' ? 'جارٍ التسجيل…' : 'تسجيل الإفادة'}
               </button>
@@ -302,16 +302,16 @@ export function DisputeView() {
           </section>
 
           {(caseFile.decisions?.length ?? 0) > 0 && (
-            <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-              <h2 className="text-lg font-bold text-stone-900">القرارات</h2>
+            <section className="panel p-5">
+              <h2 className="text-lg font-bold text-ink">القرارات</h2>
               <ul className="mt-3 space-y-2">
                 {caseFile.decisions?.map((decision) => (
-                  <li key={decision.id} className="rounded-2xl bg-stone-50 p-3 text-sm">
-                    <p className="font-bold text-stone-800">
+                  <li key={decision.id} className="rounded-2xl bg-low p-3 text-sm">
+                    <p className="font-bold text-ink">
                       {disputeOutcomeLabel(decision.outcome)}
                     </p>
-                    <p className="mt-1 leading-6 text-stone-600">{decision.reason}</p>
-                    <p className="mt-1 text-[11px] text-stone-400">
+                    <p className="mt-1 leading-6 text-ink-2">{decision.reason}</p>
+                    <p className="mt-1 text-[11px] text-ink-2">
                       نسخة {decision.version} · {new Date(decision.decidedAt).toLocaleString('ar-SY')}
                     </p>
                   </li>
@@ -320,19 +320,19 @@ export function DisputeView() {
 
               {canAppeal && (
                 <form onSubmit={submitAppeal} className="mt-4 space-y-2">
-                  <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
                     سبب الاستئناف
                     <textarea
                       value={appealReason}
                       onChange={(event) => setAppealReason(event.target.value)}
                       required
-                      className="min-h-20 rounded-2xl border border-stone-300 px-4 py-2.5 text-sm"
+                      className="min-h-20 rounded-2xl border border-field-line px-4 py-2.5 text-sm"
                     />
                   </label>
                   <button
                     type="submit"
                     disabled={busy !== null}
-                    className="rounded-2xl bg-stone-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                    className="rounded-2xl bg-high px-4 py-2.5 text-sm font-bold text-ink disabled:opacity-60"
                   >
                     {busy === 'appeal' ? 'جارٍ التسجيل…' : 'تقديم استئناف'}
                   </button>
@@ -341,18 +341,18 @@ export function DisputeView() {
             </section>
           )}
 
-          <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-bold text-stone-900">الأدلة</h2>
-            <p className="mt-1 text-xs leading-5 text-stone-500">
+          <section className="panel p-5">
+            <h2 className="text-lg font-bold text-ink">الأدلة</h2>
+            <p className="mt-1 text-xs leading-5 text-ink-2">
               تُحفظ الأدلة كملفات خاصة ولا تُقرأ إلا عبر القضية. العرض مؤقت داخل
               هذه الصفحة ولا يُخزَّن على جهازك.
             </p>
             {(caseFile.evidence?.length ?? 0) === 0 ? (
-              <p className="mt-3 text-sm text-stone-500">لا توجد أدلة مرفقة بعد.</p>
+              <p className="mt-3 text-sm text-ink-2">لا توجد أدلة مرفقة بعد.</p>
             ) : (
-              <ul className="mt-3 space-y-2 text-sm text-stone-600">
+              <ul className="mt-3 space-y-2 text-sm text-ink-2">
                 {caseFile.evidence?.map((evidence) => (
-                  <li key={evidence.id} className="rounded-xl bg-stone-50 px-3 py-2">
+                  <li key={evidence.id} className="rounded-xl bg-low px-3 py-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
                         {mediaTypeLabel(evidence.storedObject?.mediaType)}
@@ -371,12 +371,12 @@ export function DisputeView() {
                           type="button"
                           disabled={busy !== null}
                           onClick={() => void viewEvidence(evidence)}
-                          className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 disabled:opacity-50"
+                          className="rounded-xl border border-field-line bg-card px-3 py-1.5 text-xs font-bold text-ink-2 disabled:opacity-50"
                         >
                           {busy === `view:${evidence.id}` ? 'جارٍ الفتح…' : 'عرض الدليل'}
                         </button>
                       ) : (
-                        <span className="text-[11px] text-stone-400">
+                        <span className="text-[11px] text-ink-2">
                           النسخة الأصلية متاحة للمراجعة المخولة فقط
                         </span>
                       )}
@@ -387,10 +387,10 @@ export function DisputeView() {
                           <img
                             src={preview.url}
                             alt="معاينة الدليل"
-                            className="max-h-80 w-auto rounded-xl border border-stone-200"
+                            className="max-h-80 w-auto rounded-xl border border-line"
                           />
                         ) : (
-                          <p className="text-xs text-stone-500">
+                          <p className="text-xs text-ink-2">
                             لا يمكن معاينة هذا النوع داخل الصفحة.
                           </p>
                         )}
@@ -398,14 +398,14 @@ export function DisputeView() {
                           <a
                             href={preview.url}
                             download={`evidence-${evidence.id}`}
-                            className="rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-bold text-white"
+                            className="rounded-xl bg-high px-3 py-1.5 text-xs font-bold text-ink"
                           >
                             تنزيل
                           </a>
                           <button
                             type="button"
                             onClick={() => setPreview(null)}
-                            className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-700"
+                            className="rounded-xl border border-field-line px-3 py-1.5 text-xs font-bold text-ink-2"
                           >
                             إغلاق المعاينة
                           </button>
@@ -419,7 +419,7 @@ export function DisputeView() {
 
             {caseFile.phase !== 'CLOSED' && (
               <form onSubmit={submitEvidence} className="mt-4 space-y-2">
-                <label className="flex flex-col gap-1 text-sm font-semibold text-stone-700">
+                <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
                   إرفاق دليل (صورة JPEG أو PNG أو WebP حتى 5 ميغابايت)
                   <input
                     ref={fileInput}
@@ -427,13 +427,13 @@ export function DisputeView() {
                     accept={EVIDENCE_TYPES.join(',')}
                     data-testid="evidence-file"
                     onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)}
-                    className="rounded-2xl border border-stone-300 px-3 py-2 text-sm"
+                    className="rounded-2xl border border-field-line px-3 py-2 text-sm"
                   />
                 </label>
                 <button
                   type="submit"
                   disabled={busy !== null || !evidenceFile}
-                  className="rounded-2xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                  className="rounded-2xl bg-primary-fill px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
                 >
                   {busy === 'evidence' ? 'جارٍ الرفع…' : 'إرفاق الدليل'}
                 </button>

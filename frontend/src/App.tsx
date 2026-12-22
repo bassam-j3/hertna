@@ -10,7 +10,7 @@ import { AppLayout } from './components/layout/AppLayout';
 import { AddItemModal } from './components/modals/AddItemModal';
 import { LoginModal } from './components/modals/LoginModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { ToastProvider } from './contexts/ToastContext';
+import { ToastProvider, useToast } from './contexts/ToastContext';
 import { AdminDashboardView } from './views/AdminDashboardView';
 import { DisputeView } from './views/DisputeView';
 import { HomeFeed } from './views/HomeFeed';
@@ -21,16 +21,9 @@ import { SearchView } from './views/SearchView';
 
 function LoadingScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-stone-100 px-4" dir="rtl">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-800 text-white shadow-lg">
-          <span className="material-symbols-outlined text-3xl">diversity_3</span>
-        </span>
-        <p className="text-sm font-semibold text-stone-600">جارٍ التحقق من الجلسة…</p>
-        <p className="text-xs text-stone-400">
-          نستخدم كوكي HttpOnly؛ لا نقرأ رموز الدخول من المتصفح.
-        </p>
-      </div>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
+      <img src="/haretna_emblem.png" alt="" width={88} height={88} />
+      <p className="text-sm font-semibold text-ink-2">جارٍ التحقق من الجلسة…</p>
     </div>
   );
 }
@@ -47,12 +40,12 @@ function ExchangeDeepLink() {
 
 function DisputesLanding() {
   return (
-    <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
-      <span className="material-symbols-outlined mb-3 block text-4xl text-stone-300">
+    <div className="panel p-10 text-center">
+      <span className="material-symbols-outlined mb-3 block text-4xl text-ink-3">
         gavel
       </span>
-      <h1 className="text-xl font-bold text-stone-800">ملفات القضايا</h1>
-      <p className="mt-2 text-sm leading-6 text-stone-500">
+      <h1 className="text-xl font-bold text-ink">ملفات القضايا</h1>
+      <p className="mt-2 text-sm leading-6 text-ink-2">
         لا توجد قائمة عامة للقضايا. افتح ملف القضية من تبادل نشط أو من إشعار
         مخوّل يحمل رابط القضية.
       </p>
@@ -62,6 +55,7 @@ function DisputesLanding() {
 
 function AppContent() {
   const { currentUser, isLoading } = useAuth();
+  const { showSuccess } = useToast();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
 
@@ -95,14 +89,17 @@ function AppContent() {
         </Route>
       </Routes>
 
-      <AddItemModal
-        isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
-        onCreated={() => {
-          setDataVersion((value) => value + 1);
-          setIsAddOpen(false);
-        }}
-      />
+      {isAddOpen && (
+        <AddItemModal
+          onClose={() => setIsAddOpen(false)}
+          onCreated={() => {
+            setDataVersion((value) => value + 1);
+            setIsAddOpen(false);
+            // The default feed never lists the viewer's own requests.
+            showSuccess('نُشر طلبك. تجده في «طلباتي» على الصفحة الرئيسية.');
+          }}
+        />
+      )}
     </>
   );
 }
