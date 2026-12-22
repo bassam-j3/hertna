@@ -124,6 +124,8 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
         _submitting = false;
         _error = error;
       });
+      // The refused neighborhood may be gone; offer the current list.
+      ref.invalidate(neighborhoodsProvider);
     }
   }
 

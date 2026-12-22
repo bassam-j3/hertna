@@ -18,6 +18,8 @@ class JsonAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    // Read the body like a real adapter, so uploaded files are closed.
+    await requestStream?.drain<void>();
     requests.add(options);
     final result = handler(options);
     return ResponseBody.fromString(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/photo_part.dart';
 import '../../domain/entities/post.dart';
 import '../models/post_model.dart';
 
@@ -80,7 +81,7 @@ class PostsRemoteDataSource {
     final form = FormData.fromMap({
       'visibility': 'PUBLIC',
       'purpose': 'REQUEST_IMAGE',
-      'file': await MultipartFile.fromFile(filePath, filename: fileName),
+      'file': await photoPart(filePath),
     });
     final response = await _dio.post<Map<String, dynamic>>(
       '/uploads',

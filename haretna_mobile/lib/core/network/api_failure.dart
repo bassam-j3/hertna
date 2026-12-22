@@ -1,6 +1,44 @@
 import 'package:dio/dio.dart';
 
 import '../errors/failures.dart';
+import 'photo_part.dart';
+
+/// Arabic text for the server's closed list of refusal details (`detail`), and
+/// for the few `code`s that are specific enough on their own.
+const Map<String, String> _refusalMessages = {
+  'TITLE_REQUIRED': 'عنوان الطلب مطلوب.',
+  'CATEGORY_REQUIRED': 'اختر فئة الطلب.',
+  'DESCRIPTION_INVALID': 'وصف الطلب غير صالح. عدّل النص وأعد المحاولة.',
+  'NEIGHBORHOOD_INVALID':
+      'الحي المختار لم يعد متاحاً. اختر الحي من القائمة مجدداً.',
+  'ANONYMOUS_MEDIA_NOT_ALLOWED': 'لا يمكن إرفاق صورة بطلب مجهول.',
+  'PHOTO_TYPE_UNSUPPORTED': photoTypeMessage,
+  'PHOTO_TOO_LARGE': photoTooLargeMessage,
+  'APPLICATION_ALREADY_ACTIVE':
+      'لديك عرض قائم على هذا الطلب. تجده في "مبادلاتي".',
+  'REQUEST_NOT_OPEN':
+      'لم يعد هذا الطلب مفتوحاً لعروض جديدة. إذا أُلغي تبادل سابق عليه، فعلى صاحب الطلب إعادة فتحه أولاً.',
+  'VERSION_CHANGED':
+      'عدّل الطرف الآخر هذا التبادل قبل لحظات. راجع الحالة الجديدة ثم أعد المحاولة.',
+  // Servers that predate `detail`.
+  'POST_NEIGHBORHOOD_UNAVAILABLE':
+      'الحي المختار لم يعد متاحاً. اختر الحي من القائمة مجدداً.',
+  'POST_ANONYMOUS_UNAVAILABLE':
+      'لم يقبل الخادم هذا الطلب المجهول. قد تكون نسخة الخادم أقدم من التطبيق.',
+};
+
+/// The server's safe refusal detail, e.g. `TITLE_REQUIRED`; null if absent.
+String? refusalDetail(DioException error) {
+  final body = error.response?.data;
+  final detail = body is Map ? body['detail'] : null;
+  return detail is String ? detail : null;
+}
+
+String? _refusalMessage(DioException error) {
+  final body = error.response?.data;
+  final code = body is Map ? body['code'] : null;
+  return _refusalMessages[refusalDetail(error)] ?? _refusalMessages[code];
+}
 
 /// Maps transport failures to safe Arabic messages. Raw server codes/records
 /// are never displayed and no failure is ever treated as success.
@@ -28,7 +66,11 @@ Failure mapDioException(DioException error) {
   final status = error.response?.statusCode;
   switch (status) {
     case 400:
-      return const ServerFailure('بيانات الطلب غير صالحة. راجع الحقول وأعد المحاولة.');
+      return ServerFailure(
+        _refusalMessage(error) ??
+            'بيانات الطلب غير صالحة. راجع الحقول وأعد المحاولة.',
+        detail: refusalDetail(error),
+      );
     case 401:
       return const AuthFailure(
         'انتهت صلاحية الجلسة أو تم إلغاؤها. يرجى تسجيل الدخول مجدداً.',
@@ -40,8 +82,10 @@ Failure mapDioException(DioException error) {
     case 404:
       return const ServerFailure('العنصر غير متاح أو لم يعد مصرحاً بعرضه.');
     case 409:
-      return const ConflictFailure(
-        'تغيّرت البيانات على الخادم. أعد تحميل الحالة قبل المحاولة مجدداً.',
+      return ConflictFailure(
+        _refusalMessage(error) ??
+            'تغيّرت البيانات على الخادم. أعد تحميل الحالة قبل المحاولة مجدداً.',
+        refusalDetail(error),
       );
     case 429:
       return const ServerFailure('محاولات كثيرة. يرجى الانتظار ثم إعادة المحاولة.');

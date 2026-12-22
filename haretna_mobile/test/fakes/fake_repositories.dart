@@ -455,6 +455,9 @@ class FakeSwapsRepository implements SwapsRepository {
   String? lastReopenPostId;
   final List<String> appliedPostIds = [];
 
+  /// Thrown by the next [createApplication] calls when set.
+  Failure? applyFailure;
+
   SwapSnapshot _byId(String id) {
     if (id == completed.id) return completed;
     return swap;
@@ -477,6 +480,7 @@ class FakeSwapsRepository implements SwapsRepository {
     String? idempotencyKey,
   }) async {
     appliedPostIds.add(postId);
+    if (applyFailure != null) throw applyFailure!;
     return swap;
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/photo_part.dart';
 import '../models/swap_model.dart';
 
 final swapsRemoteDataSourceProvider = Provider<SwapsRemoteDataSource>((ref) {
@@ -305,7 +306,7 @@ class SwapsRemoteDataSource {
     final form = FormData.fromMap({
       'visibility': 'PRIVATE',
       'purpose': 'CASE_EVIDENCE',
-      'file': await MultipartFile.fromFile(filePath, filename: fileName),
+      'file': await photoPart(filePath),
     });
     final response = await _dio.post<Map<String, dynamic>>(
       '/uploads',

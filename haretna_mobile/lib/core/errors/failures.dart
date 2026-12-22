@@ -8,7 +8,10 @@ abstract class Failure {
 
 class ServerFailure extends Failure {
   final int? statusCode;
-  const ServerFailure(super.message, {this.statusCode});
+
+  /// The server's safe refusal detail, e.g. `NEIGHBORHOOD_INVALID`.
+  final String? detail;
+  const ServerFailure(super.message, {this.statusCode, this.detail});
 }
 
 class NetworkFailure extends Failure {
@@ -20,5 +23,10 @@ class AuthFailure extends Failure {
 }
 
 class ConflictFailure extends Failure {
-  const ConflictFailure([super.message = 'تغيّرت البيانات على الخادم.']);
+  /// The server's safe refusal detail, e.g. `REQUEST_NOT_OPEN`.
+  final String? detail;
+  const ConflictFailure([
+    super.message = 'تغيّرت البيانات على الخادم.',
+    this.detail,
+  ]);
 }

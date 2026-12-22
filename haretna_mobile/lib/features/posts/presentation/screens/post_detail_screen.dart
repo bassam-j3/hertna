@@ -87,16 +87,16 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
           );
       if (!mounted) return;
       await context.push('/exchanges/${swap.id}');
-      ref.invalidate(
-        postDetailProvider((
-          id: widget.postId,
-          originNeighborhoodId:
-              ref.read(authControllerProvider).user?.neighborhoodId,
-        )),
-      );
+      // The exchange may have been withdrawn, accepted or cancelled there.
+      if (mounted) _refreshPost();
     } on Failure catch (failure) {
       if (!mounted) return;
-      _showMessage(failure.message);
+      if (failure is ConflictFailure) _refreshPost();
+      _showMessage(
+        failure.message,
+        openExchanges: failure is ConflictFailure &&
+            failure.detail == 'APPLICATION_ALREADY_ACTIVE',
+      );
     } catch (_) {
       if (!mounted) return;
       _showMessage('تعذر تأكيد إنشاء العرض. لم يتم افتراض نجاح العملية.');
@@ -105,10 +105,32 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     }
   }
 
-  void _showMessage(String message) {
+  void _refreshPost() {
+    ref.invalidate(
+      postDetailProvider((
+        id: widget.postId,
+        originNeighborhoodId:
+            ref.read(authControllerProvider).user?.neighborhoodId,
+      )),
+    );
+  }
+
+  void _showMessage(String message, {bool openExchanges = false}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: openExchanges
+              ? SnackBarAction(
+                  label: 'مبادلاتي',
+                  onPressed: () {
+                    if (mounted) context.go('/swaps');
+                  },
+                )
+              : null,
+        ),
+      );
   }
 
   @override
@@ -265,7 +287,15 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       label: const Text('عرض مبادلاتي'),
                     ),
                   ],
-                ] else
+                ] else if (post.availability != null &&
+                    post.availability != PostAvailability.open)
+                  const HaretnaNotice(
+                    key: Key('request_not_open'),
+                    icon: Icons.lock_outline_rounded,
+                    text:
+                        'هذا الطلب غير مفتوح لعروض جديدة حالياً. إذا أُلغي تبادل سابق عليه، يمكن لصاحب الطلب إعادة فتحه.',
+                  )
+                else
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -290,7 +320,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                       ),
                     ),
                   ),
-                if (post.isAnonymous && !isOwner) ...[
+                if (post.isAnonymous &&
+                    !isOwner &&
+                    (post.availability == null ||
+                        post.availability == PostAvailability.open)) ...[
                   const SizedBox(height: 10),
                   const HaretnaNotice(
                     key: Key('anonymous_apply_note'),

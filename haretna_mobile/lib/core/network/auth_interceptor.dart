@@ -54,25 +54,39 @@ class AuthInterceptor extends Interceptor {
       return;
     }
 
+    final RequestOptions retryOptions;
     try {
       final rotated = await _sessions.refreshAccessToken();
       if (rotated == null) {
         handler.next(err);
         return;
       }
-      final retryOptions = options.copyWith(
+      final data = options.data;
+      retryOptions = options.copyWith(
+        // A sent form is finalized and cannot be sent again as is.
+        data: data is FormData ? data.clone() : data,
         headers: {
           ...options.headers,
           'Authorization': 'Bearer ${rotated.accessToken}',
         },
       );
       retryOptions.extra['authRetried'] = true;
-      final response = await _dio.fetch<dynamic>(retryOptions);
-      handler.resolve(response);
     } on DioException catch (refreshError) {
       err.requestOptions.extra['networkDuringRefresh'] = true;
       err.requestOptions.extra['refreshError'] = refreshError;
       handler.next(err);
+      return;
+    } catch (_) {
+      handler.next(err);
+      return;
+    }
+
+    // The session is fine from here on: a refused retry is reported as itself,
+    // not as a failed refresh.
+    try {
+      handler.resolve(await _dio.fetch<dynamic>(retryOptions));
+    } on DioException catch (retryError) {
+      handler.next(retryError);
     } catch (_) {
       handler.next(err);
     }

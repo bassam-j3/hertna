@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/photo_part.dart';
 import '../../domain/entities/auth_session.dart';
 import '../models/user_model.dart';
 
@@ -150,9 +151,8 @@ class AuthRemoteDataSource {
   }
 
   Future<UserModel> uploadAvatar(String filePath) async {
-    final fileName = filePath.split(RegExp(r'[/\\]')).last;
     final formData = FormData.fromMap({
-      'avatar': await MultipartFile.fromFile(filePath, filename: fileName),
+      'avatar': await photoPart(filePath),
     });
     final response = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.updateAvatar,
