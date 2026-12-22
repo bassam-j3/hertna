@@ -1,3 +1,9 @@
+> **قديم — وثيقة ما قبل التجربة التشغيلية (pilot)، استُبدلت بـ [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> لا تعتمد عليها في وصف السلوك الحالي؛ محفوظة للأرشيف الأكاديمي فقط.
+>
+> **OUTDATED — pre-pilot document, superseded by [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> Kept for historical/thesis reference only; it does not describe current behaviour. See [the archive README](README.md).
+
 # Haretna (حارتنا) - Project Architecture Mind Map
 
 This mind map visualizes the complete architectural structure, features, and technology stack of the Haretna Capstone Project.

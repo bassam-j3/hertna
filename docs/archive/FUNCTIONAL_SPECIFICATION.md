@@ -1,3 +1,9 @@
+> **قديم — وثيقة ما قبل التجربة التشغيلية (pilot)، استُبدلت بـ [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> لا تعتمد عليها في وصف السلوك الحالي؛ محفوظة للأرشيف الأكاديمي فقط.
+>
+> **OUTDATED — pre-pilot document, superseded by [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> Kept for historical/thesis reference only; it does not describe current behaviour. See [the archive README](README.md).
+
 # Functional Requirements Specification
 ## Chapter: System Functional Logic & Module Specifications
 **Project Name:** Haretna (حارتنا) - A Demand-Driven Community Takaful Platform
