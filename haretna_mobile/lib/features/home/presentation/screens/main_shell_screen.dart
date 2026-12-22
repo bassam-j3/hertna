@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,7 +13,10 @@ import '../../../posts/presentation/widgets/create_request_sheet.dart';
 /// surface/90 blurred bar with rounded top corners, a filled green pill for
 /// the active tab and a raised circular green "إضافة" CTA in the centre.
 /// Colours come from `context.haretna`, so the bar follows light/dark mode.
-class MainShellScreen extends ConsumerWidget {
+///
+/// System Back never closes the app by surprise: from another tab it returns
+/// to Home, and on Home it must be pressed twice within [exitWindow].
+class MainShellScreen extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;
 
   const MainShellScreen({
@@ -19,7 +24,48 @@ class MainShellScreen extends ConsumerWidget {
     required this.navigationShell,
   });
 
+  static const Duration exitWindow = Duration(seconds: 2);
+
+  @override
+  ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
+}
+
+class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+  StatefulNavigationShell get navigationShell => widget.navigationShell;
+
+  /// Running while a second Back press would exit.
+  Timer? _exitTimer;
+
+  void _onSystemBack(bool didPop, Object? _) {
+    if (didPop) return;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    if (navigationShell.currentIndex != 0) {
+      _exitTimer?.cancel();
+      navigationShell.goBranch(0);
+      return;
+    }
+    if (_exitTimer?.isActive ?? false) {
+      _exitTimer!.cancel();
+      SystemNavigator.pop();
+      return;
+    }
+    _exitTimer = Timer(MainShellScreen.exitWindow, () {});
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('اضغط مرة أخرى للخروج من التطبيق'),
+        duration: MainShellScreen.exitWindow,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _exitTimer?.cancel();
+    super.dispose();
+  }
+
   void _onTap(BuildContext context, int index) {
+    _exitTimer?.cancel();
     if (index == 2) {
       // Add request button.
       CreateRequestSheet.show(context);
@@ -35,14 +81,14 @@ class MainShellScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final c = context.haretna;
     // Current branch index
     final currentIndex = navigationShell.currentIndex;
     // Map branch index to bottom bar index
     final activeIndex = currentIndex >= 2 ? currentIndex + 1 : currentIndex;
 
-    return Scaffold(
+    final scaffold = Scaffold(
       body: navigationShell,
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
@@ -125,6 +171,11 @@ class MainShellScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _onSystemBack,
+      child: scaffold,
     );
   }
 }

@@ -12,6 +12,8 @@ import '../../features/auth/presentation/screens/sessions_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/home/presentation/screens/main_shell_screen.dart';
+import '../../features/initiatives/presentation/screens/initiative_detail_screen.dart';
+import '../../features/initiatives/presentation/screens/initiatives_screen.dart';
 import '../../features/map/presentation/screens/map_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/posts/presentation/screens/post_detail_screen.dart';
@@ -112,6 +114,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             SecondaryRouteScope(
               child: PostDetailScreen(postId: state.pathParameters['id']!),
             ),
+      ),
+      GoRoute(
+        path: '/initiatives',
+        builder: (context, state) =>
+            const SecondaryRouteScope(child: InitiativesScreen()),
+      ),
+      GoRoute(
+        path: '/initiatives/:id',
+        builder: (context, state) => SecondaryRouteScope(
+          child: InitiativeDetailScreen(
+            initiativeId: state.pathParameters['id']!,
+          ),
+        ),
       ),
       GoRoute(
         path: '/exchanges/:id',

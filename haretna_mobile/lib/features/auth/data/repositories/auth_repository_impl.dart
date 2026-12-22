@@ -73,6 +73,23 @@ class AuthRepositoryImpl implements AuthRepository {
   /// recoverable/unrecoverable phone. This method only reports accepted, never
   /// "account found", and no SMS is claimed.
   @override
+  Future<RecoveryReceipt> requestOwnRecovery({
+    required String mode,
+    String? newPhone,
+  }) async {
+    try {
+      return await _remote.requestOwnRecovery(
+        mode: mode,
+        newPhone: newPhone == null ? null : normalizeSyrianPhone(newPhone),
+      );
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    } on FormatException {
+      throw const ServerFailure('لم يؤكد الخادم تسجيل الطلب. حاول مجدداً.');
+    }
+  }
+
+  @override
   Future<void> requestRecovery({
     required String phone,
     required String mode,

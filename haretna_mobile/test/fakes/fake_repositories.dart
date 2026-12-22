@@ -9,6 +9,8 @@ import 'package:haretna_mobile/features/auth/domain/entities/user.dart';
 import 'package:haretna_mobile/features/auth/domain/repositories/auth_repository.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_state.dart';
+import 'package:haretna_mobile/features/initiatives/domain/entities/initiative.dart';
+import 'package:haretna_mobile/features/initiatives/domain/repositories/initiatives_repository.dart';
 import 'package:haretna_mobile/features/notifications/domain/entities/notification_item.dart';
 import 'package:haretna_mobile/features/notifications/domain/repositories/notifications_repository.dart';
 import 'package:haretna_mobile/features/posts/domain/entities/neighborhood.dart';
@@ -250,6 +252,21 @@ class FakeAuthRepository implements AuthRepository {
   }) async {
     if (loginError != null) _fail();
     return _session(currentUser);
+  }
+
+  RecoveryReceipt recoveryReceipt =
+      (reference: '1A2B3C4D', alreadyOpen: false);
+  Failure? recoveryFailure;
+  final List<({String mode, String? newPhone})> ownRecoveryRequests = [];
+
+  @override
+  Future<RecoveryReceipt> requestOwnRecovery({
+    required String mode,
+    String? newPhone,
+  }) async {
+    ownRecoveryRequests.add((mode: mode, newPhone: newPhone));
+    if (recoveryFailure != null) throw recoveryFailure!;
+    return recoveryReceipt;
   }
 
   @override
@@ -718,4 +735,65 @@ class FakeNotificationsRepository implements NotificationsRepository {
 
   @override
   Future<int> clearAllNotifications() async => 0;
+}
+
+/// Keeps membership like the server does, so reads reflect earlier actions.
+class FakeInitiativesRepository implements InitiativesRepository {
+  FakeInitiativesRepository(this.items);
+
+  List<Initiative> items;
+  Failure? listFailure;
+  Failure? joinFailure;
+  String? venue = 'حديقة الحي';
+  int listCount = 0;
+  final List<String> calls = [];
+
+  @override
+  Future<List<Initiative>> getInitiatives() async {
+    listCount++;
+    if (listFailure != null) throw listFailure!;
+    return items;
+  }
+
+  @override
+  Future<Initiative> getInitiative(String id) async =>
+      items.firstWhere((item) => item.id == id);
+
+  void _setJoined(String id, bool joined) {
+    items = [
+      for (final item in items)
+        if (item.id == id)
+          Initiative(
+            id: item.id,
+            title: item.title,
+            description: item.description,
+            categoryLabel: item.categoryLabel,
+            status: item.status,
+            neighborhoodId: item.neighborhoodId,
+            neighborhoodLabel: item.neighborhoodLabel,
+            participantCount: item.participantCount + (joined ? 1 : -1),
+            capacity: item.capacity,
+            isJoined: joined,
+            startsAt: item.startsAt,
+          )
+        else
+          item,
+    ];
+  }
+
+  @override
+  Future<void> join(String id) async {
+    calls.add('join:$id');
+    if (joinFailure != null) throw joinFailure!;
+    _setJoined(id, true);
+  }
+
+  @override
+  Future<void> leave(String id) async {
+    calls.add('leave:$id');
+    _setJoined(id, false);
+  }
+
+  @override
+  Future<String?> getVenue(String id) async => venue;
 }

@@ -14,6 +14,13 @@ abstract class AuthRepository {
     String? phone,
   });
 
+  /// Files a review request for the signed-in account.
+  Future<RecoveryReceipt> requestOwnRecovery({
+    required String mode,
+    String? newPhone,
+  });
+
+  /// Signed-out request; the server never tells if the phone is registered.
   Future<void> requestRecovery({
     required String phone,
     required String mode,
@@ -51,3 +58,7 @@ abstract class AuthRepository {
 
   Future<User> uploadAvatar(String filePath);
 }
+
+/// Outcome of a signed-in recovery request. [reference] is what the review
+/// dashboard shows for the same case.
+typedef RecoveryReceipt = ({String reference, bool alreadyOpen});

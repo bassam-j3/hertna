@@ -48,6 +48,24 @@ class AuthRemoteDataSource {
     return _parseSession(response.data);
   }
 
+  Future<({String reference, bool alreadyOpen})> requestOwnRecovery({
+    required String mode,
+    String? newPhone,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.ownRecoveryRequest,
+      data: {'mode': mode, if (newPhone != null) 'newPhone': newPhone},
+    );
+    final reference = response.data?['reference'];
+    if (reference is! String || reference.isEmpty) {
+      throw const FormatException('recovery reference missing');
+    }
+    return (
+      reference: reference,
+      alreadyOpen: response.data?['alreadyOpen'] == true,
+    );
+  }
+
   Future<void> requestRecovery({
     required String phone,
     required String mode,

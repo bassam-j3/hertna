@@ -45,7 +45,8 @@ String resolveApiBaseUrl({
 
 /// Backend `/api` routes used by the regular-user mobile client.
 ///
-/// The mobile app never calls admin, moderation or initiative routes.
+/// The mobile app never calls admin, moderation or initiative-curation
+/// routes; residents only read, join and leave initiatives.
 class ApiEndpoints {
   ApiEndpoints._();
 
@@ -95,6 +96,7 @@ class ApiEndpoints {
   static const String me = '/auth/me';
   static const String sessions = '/auth/sessions';
   static const String recoveryRequest = '/auth/recovery/request';
+  static const String ownRecoveryRequest = '/auth/recovery/request/mine';
   static const String credentialsSetup = '/auth/credentials/setup';
   static const String phoneChangeComplete = '/auth/phone-change/complete';
 
@@ -107,6 +109,13 @@ class ApiEndpoints {
   static const String posts = '/posts';
   static String postDetail(String id) => '/posts/$id';
   static String postReopen(String id) => '/posts/$id/reopen';
+
+  // Initiatives
+  static const String initiatives = '/initiatives';
+  static String initiative(String id) => '/initiatives/$id';
+  static String initiativeMembership(String id) =>
+      '/initiatives/$id/membership';
+  static String initiativeVenue(String id) => '/initiatives/$id/venue';
 
   // Exchanges
   static const String swaps = '/swaps';

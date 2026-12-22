@@ -160,6 +160,38 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// Files a review request for the signed-in account and reports its
+  /// reference, which the review dashboard shows too.
+  Future<bool> requestOwnRecovery({
+    required String mode,
+    String? newPhone,
+  }) async {
+    state = state.copyWith(
+      isSubmitting: true,
+      errorMessage: null,
+      noticeMessage: null,
+    );
+    try {
+      final receipt = await _repository.requestOwnRecovery(
+        mode: mode,
+        newPhone: newPhone,
+      );
+      state = state.copyWith(
+        isSubmitting: false,
+        noticeMessage: receipt.alreadyOpen
+            ? 'لديك طلب من هذا النوع قيد المراجعة بالمرجع ${receipt.reference}، ولم يُنشأ طلب جديد. لتعديل بياناته راجع لجنة حيك.'
+            : 'تم تسجيل طلبك بالمرجع ${receipt.reference}، وهو الآن في قائمة المراجعة. الخطوة التالية: راجع لجنة حيك واذكر المرجع لتستلم رمز الإعداد. لن تصلك رسالة SMS.',
+      );
+      return true;
+    } on Failure catch (failure) {
+      state = state.copyWith(
+        isSubmitting: false,
+        errorMessage: failure.message,
+      );
+      return false;
+    }
+  }
+
   Future<bool> requestRecovery({
     required String phone,
     required String mode,
@@ -180,7 +212,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(
         isSubmitting: false,
         noticeMessage:
-            'تم استلام الطلب. لا يوجد إرسال رسائل SMS في هذا الإصدار؛ تتم المراجعة عبر لجنة الحي وبإشراف.',
+            'تم إرسال الطلب. إن كان الرقم مسجّلاً، فطلبك الآن في قائمة المراجعة. الخطوة التالية: راجع لجنة حيك ومعك ما يثبت هويتك لتستلم رمز الإعداد. لن تصلك رسالة SMS.',
       );
       return true;
     } on Failure catch (failure) {

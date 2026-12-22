@@ -230,6 +230,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 text:
                     'وضع غير متصل: العرض من الذاكرة، والإجراءات المحمية معطّلة.',
               ),
+            const _InitiativesEntry(),
             const FeedFiltersBar(
               key: Key('home_filters'),
               searchFieldKey: Key('home_search'),
@@ -321,6 +322,58 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           onTap: () => context.push('/posts/${post.id}'),
         );
       },
+    );
+  }
+}
+
+/// Slim banner that opens the neighborhood initiatives. It stays above the
+/// feed, so it is reachable even when there are no requests.
+class _InitiativesEntry extends StatelessWidget {
+  const _InitiativesEntry();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Material(
+        color: c.primarySurface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('home_initiatives'),
+          onTap: () => context.push('/initiatives'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.volunteer_activism_outlined,
+                    size: 20, color: c.primary),
+                const SizedBox(width: 10),
+                Text(
+                  'مبادرات الحي',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: c.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'شارك جيرانك عملاً جماعياً',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                  ),
+                ),
+                Icon(Icons.arrow_forward_ios_rounded,
+                    size: 14, color: c.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

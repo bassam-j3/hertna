@@ -26,6 +26,7 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _newPhoneController = TextEditingController();
+  final _scrollController = ScrollController();
   String _mode = 'REGISTERED_PHONE';
 
   @override
@@ -45,18 +46,33 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
   void dispose() {
     _phoneController.dispose();
     _newPhoneController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final ok = await ref.read(authControllerProvider.notifier).requestRecovery(
-          phone: _phoneController.text,
-          mode: _mode,
-          newPhone: _mode == 'PHONE_CHANGE' ? _newPhoneController.text : null,
-        );
+    final controller = ref.read(authControllerProvider.notifier);
+    final newPhone = _mode == 'PHONE_CHANGE' ? _newPhoneController.text : null;
+    final signedIn = ref.read(authControllerProvider).isAuthenticated;
+    final ok = signedIn
+        ? await controller.requestOwnRecovery(mode: _mode, newPhone: newPhone)
+        : await controller.requestRecovery(
+            phone: _phoneController.text,
+            mode: _mode,
+            newPhone: newPhone,
+          );
     if (!mounted) return;
-    if (ok) _formKey.currentState?.reset();
+    if (ok) _newPhoneController.clear();
+    // The outcome is shown above the form; the button is far below it.
+    FocusScope.of(context).unfocus();
+    if (_scrollController.hasClients) {
+      await _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   /// Pushed so Back returns here; that screen's messages must not follow.
@@ -79,17 +95,22 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          controller: _scrollController,
           padding: const EdgeInsets.all(20),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AuthHeader(
+                AuthHeader(
                   icon: Icons.support_agent_rounded,
                   title: 'طلب مراجعة من لجنة الحي',
-                  subtitle: 'أدخل رقم هاتفك وأرسل الطلب. تراجعه لجنة الحي، ثم يسلّمك المشرف رمز إعداد لتعيين كلمة مرور جديدة.',
-                  note: 'لن تصلك رسالة SMS. تظهر عبارة «تم استلام الطلب» دائمًا، ولا تعني أن الرقم مسجّل.',
+                  subtitle: signedIn
+                      ? 'اختر نوع الطلب وأرسله. تتحقق لجنة الحي منه وتعتمده الإدارة، ثم يسلّمك المشرف رمز إعداد.'
+                      : 'أدخل رقم هاتفك وأرسل الطلب. تتحقق لجنة الحي منه وتعتمده الإدارة، ثم يسلّمك المشرف رمز إعداد لتعيين كلمة مرور جديدة.',
+                  note: signedIn
+                      ? 'لن تصلك رسالة SMS. احتفظ بمرجع الطلب الذي يظهر بعد الإرسال.'
+                      : 'لن تصلك رسالة SMS. تظهر عبارة «تم إرسال الطلب» دائمًا، ولا تعني أن الرقم مسجّل.',
                 ),
                 if (state.errorMessage != null)
                   AuthNotice(
@@ -126,6 +147,7 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                   fieldKey: const Key('recovery_phone'),
                   controller: _phoneController,
                   label: 'رقم الهاتف الحالي',
+                  readOnly: signedIn,
                   isRequired: true,
                   hint: '09xxxxxxxx',
                   prefixIcon: Icons.phone_outlined,

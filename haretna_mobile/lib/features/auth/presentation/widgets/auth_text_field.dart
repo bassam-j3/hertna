@@ -18,6 +18,8 @@ class AuthTextField extends StatelessWidget {
   /// Short guidance kept visible under the field.
   final String? helper;
 
+  final bool readOnly;
+
   const AuthTextField({
     super.key,
     required this.controller,
@@ -31,6 +33,7 @@ class AuthTextField extends StatelessWidget {
     this.fieldKey,
     this.isRequired,
     this.helper,
+    this.readOnly = false,
   });
 
   final Key? fieldKey;
@@ -68,6 +71,7 @@ class AuthTextField extends StatelessWidget {
         TextFormField(
           key: fieldKey,
           controller: controller,
+          readOnly: readOnly,
           obscureText: obscureText,
           keyboardType: keyboardType,
           textDirection: TextDirection.rtl,
