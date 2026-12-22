@@ -18,6 +18,7 @@ services:
     name: haretna
     runtime: node
     plan: free
+    region: frankfurt
     numInstances: 1
     # NODE_ENV=production would make `npm ci` skip build tooling (Vite, Nest CLI,
     # Prisma CLI), so dev dependencies are included explicitly.
