@@ -11,10 +11,20 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'w02_retention_executor') THEN
     CREATE ROLE w02_retention_executor NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
   END IF;
+  -- W14 (managed Postgres, e.g. Neon): a non-superuser installer that creates
+  -- a role is made a member of it (and PostgreSQL requires that membership to
+  -- transfer function ownership). Exactly that one transient membership is
+  -- tolerated here; it is removed before COMMIT and re-checked strictly below.
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'w02_retention_executor'
       AND (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r
-      ON r.oid IN (m.roleid, m.member) WHERE r.rolname = 'w02_retention_executor') THEN
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles r ON r.oid IN (m.roleid, m.member)
+      JOIN pg_catalog.pg_roles target ON target.oid = m.roleid
+      JOIN pg_catalog.pg_roles member ON member.oid = m.member
+      WHERE r.rolname = 'w02_retention_executor'
+        AND NOT (target.rolname = 'w02_retention_executor'
+          AND member.rolname = current_user
+          AND NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user))) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'W02_RETENTION_OWNER_NOT_ISOLATED';
   END IF;
 END $w02$;
@@ -405,8 +415,81 @@ GRANT DELETE ON public.dispute_decisions, public.decision_notices, public.appeal
   public.appeal_reviews, public.outbox_events, public.notification_deliveries, public.notifications TO w02_retention_executor;
 GRANT INSERT ON public.audit_events TO w02_retention_executor;
 REVOKE ALL ON FUNCTION public.w02_purge_decision_history(text, text, integer) FROM PUBLIC;
-ALTER FUNCTION public.w02_purge_decision_history(text, text, integer) OWNER TO w02_retention_executor;
--- W07/W12 grant EXECUTE only to the authenticated retention job's database role.
--- Deliberately grant no runtime role membership in w02_retention_executor.
+
+-- Ownership transfer that works for a superuser installer (CI/Docker) and for a
+-- non-superuser database owner (managed Postgres such as Neon), and ends with
+-- the same strict isolation either way.
+DO $w02$
+DECLARE
+  installer_is_super boolean;
+  installer name;
+  membership record;
+BEGIN
+  SELECT rolsuper INTO installer_is_super FROM pg_catalog.pg_roles WHERE rolname = current_user;
+
+  IF NOT installer_is_super THEN
+    -- A non-superuser may only give an object to a role it can SET ROLE to.
+    -- PostgreSQL 16+ records membership options and its automatic creator
+    -- grant carries ADMIN only, so grant SET (never INHERIT) explicitly;
+    -- PostgreSQL 15 membership always implies SET.
+    IF current_setting('server_version_num')::integer >= 160000 THEN
+      IF NOT pg_has_role(current_user, 'w02_retention_executor', 'SET') THEN
+        EXECUTE format('GRANT w02_retention_executor TO %I WITH SET TRUE, INHERIT FALSE', current_user);
+      END IF;
+    ELSIF NOT pg_has_role(current_user, 'w02_retention_executor', 'MEMBER') THEN
+      EXECUTE format('GRANT w02_retention_executor TO %I', current_user);
+    END IF;
+  END IF;
+
+  -- A non-superuser may only transfer ownership to a role that may create in
+  -- the schema. Grant it for the transfer alone and revoke it immediately.
+  GRANT CREATE ON SCHEMA public TO w02_retention_executor;
+  ALTER FUNCTION public.w02_purge_decision_history(text, text, integer) OWNER TO w02_retention_executor;
+  REVOKE CREATE ON SCHEMA public FROM w02_retention_executor;
+
+  IF NOT installer_is_super THEN
+    -- On managed Postgres the installing role is also the application's
+    -- runtime role. It receives only the narrow EXECUTE entry point (the W02
+    -- design's runtime grant), which cannot be granted once membership in the
+    -- owner role is gone; then the transient membership is removed.
+    -- The grant is made as the owner (membership has no INHERIT on PG16+).
+    installer := current_user;
+    EXECUTE 'SET LOCAL ROLE w02_retention_executor';
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION public.w02_purge_decision_history(text, text, integer) TO %I',
+      installer);
+    EXECUTE format('SET LOCAL ROLE %I', installer);
+    EXECUTE format('REVOKE w02_retention_executor FROM %I', installer);
+    -- PostgreSQL 16+ may keep a separate grant recorded by another grantor.
+    FOR membership IN
+      SELECT grantor.rolname AS grantor_name
+      FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles target ON target.oid = m.roleid
+      JOIN pg_catalog.pg_roles member ON member.oid = m.member
+      JOIN pg_catalog.pg_roles grantor ON grantor.oid = m.grantor
+      WHERE target.rolname = 'w02_retention_executor' AND member.rolname = current_user
+    LOOP
+      EXECUTE format('REVOKE w02_retention_executor FROM %I GRANTED BY %I',
+        current_user, membership.grantor_name);
+    END LOOP;
+  END IF;
+
+  -- Final invariant, identical for every installer: the owner role has no
+  -- members and no memberships, cannot create in the schema, and keeps all
+  -- dangerous attributes off. Otherwise the whole migration rolls back.
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r
+      ON r.oid IN (m.roleid, m.member) WHERE r.rolname = 'w02_retention_executor')
+    OR has_schema_privilege('w02_retention_executor', 'public', 'CREATE')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'w02_retention_executor'
+      AND (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+    OR (SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc p
+      WHERE p.oid = 'public.w02_purge_decision_history(text, text, integer)'::regprocedure)
+      <> 'w02_retention_executor' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'W02_RETENTION_OWNER_NOT_ISOLATED';
+  END IF;
+END $w02$;
+-- W07/W12: a superuser installation grants EXECUTE only to the authenticated
+-- retention job's database role at provisioning. No runtime role is ever a
+-- member of w02_retention_executor.
 
 COMMIT;

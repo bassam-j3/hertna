@@ -16,7 +16,18 @@ retry full transactions after a PostgreSQL deadlock victim outcome.
 
 An isolated NOLOGIN, non-member `w02_retention_executor` owns the fixed-path
 SECURITY DEFINER command. PUBLIC cannot execute it; runtime roles require a narrow
-explicit EXECUTE grant at W07/W12 provisioning, never role membership. The actor
+explicit EXECUTE grant, never role membership. With a superuser installer the grant
+is a W07/W12 provisioning step. With a non-superuser installer on managed Postgres
+(W14, e.g. Neon), the migration itself grants EXECUTE on this one function to the
+installing role, which is also the runtime role, and then removes the installer's
+transient membership. A non-member cannot grant on the executor's function later.
+
+W14 staging risk (accepted, single-role Neon deployment): the runtime role is the
+database owner with CREATEROLE, so isolation is a commit-time invariant, not a
+boundary against that role. It could re-grant itself membership or alter the
+W02 triggers on tables it owns. Before real-resident admission, production must
+use a separate non-owner, non-CREATEROLE runtime login role that receives only
+DML plus this EXECUTE grant. The actor
 argument must come from that command's authenticated context. GUC flags and actor
 IDs alone cannot authorize direct DELETE. Tests exercise independent untrusted and
 EXECUTE-only SQL principals without retaining W00's superuser session identity.

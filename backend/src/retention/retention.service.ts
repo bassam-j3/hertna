@@ -87,9 +87,10 @@ export class RetentionService {
     expectedVersion: number,
   ): Promise<DecisionHistoryPurgeRow[]> {
     // The SECURITY DEFINER function is owned by the retention executor and
-    // PUBLIC EXECUTE is revoked. Production deployments must grant EXECUTE to
-    // the application's database role as an operational step; the application
-    // must never grant privileges to itself at runtime.
+    // PUBLIC EXECUTE is revoked. The application's database role needs EXECUTE:
+    // granted at provisioning for a superuser installation, or by migration
+    // 20261102154930 itself when a non-superuser (managed Postgres) installs.
+    // The application never grants privileges to itself at runtime.
     return this.prisma.$queryRaw<DecisionHistoryPurgeRow[]>`
       SELECT * FROM public.w02_purge_decision_history(
         ${caseId}::text,
