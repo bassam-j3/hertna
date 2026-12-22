@@ -11,7 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, StoragePurpose } from '@prisma/client';
-import { SupabaseStorageService } from './storage/supabase-storage.service';
+import { S3StorageService } from './storage/s3-storage.service';
 import { LocalStorageService } from './storage/local-storage.service';
 import type { StrictUploadedFile } from './interfaces/uploaded-file.interface';
 import type { UploadResult } from './interfaces/upload-result.interface';
@@ -27,7 +27,7 @@ export class UploadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
-    private readonly supabase: SupabaseStorageService,
+    private readonly s3: S3StorageService,
     private readonly local: LocalStorageService,
   ) {}
 
@@ -35,12 +35,9 @@ export class UploadService {
     return crypto.createHash('sha256').update(buffer).digest('hex');
   }
 
-  private isSupabaseConfigured(): boolean {
-    const url = this.config.get<string>('SUPABASE_URL');
-    const key =
-      this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY') ||
-      this.config.get<string>('SUPABASE_KEY');
-    return !!url && !!key && this.supabase.isConfigured();
+  /** ADR-0003: R2 is the only store when configured (always in production). */
+  private isS3Configured(): boolean {
+    return this.s3.isConfigured();
   }
 
   private assertSafeKey(value: string) {
@@ -180,50 +177,20 @@ export class UploadService {
 
     const vis: Visibility = visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC';
 
-    let provider: 'SUPABASE' | 'LOCAL';
-    let url: string;
+    // ADR-0003: one store, no fallback. With R2 configured both public and
+    // private objects go to their private R2 bucket; a failure is reported,
+    // never silently written to an ephemeral disk. Local storage is used only
+    // when R2 is not configured (development/CI; production refuses to boot).
+    const provider: 'S3' | 'LOCAL' = this.isS3Configured() ? 'S3' : 'LOCAL';
 
     try {
-      if (vis === 'PRIVATE') {
-        url = await this.local.upload(
-          cleanedBuffer,
-          bucket,
-          destinationKey,
-          file.mimetype,
-          'PRIVATE',
-        );
-        provider = 'LOCAL';
-      } else if (this.isSupabaseConfigured()) {
-        try {
-          url = await this.supabase.upload(
-            cleanedBuffer,
-            bucket,
-            destinationKey,
-            file.mimetype,
-            'PUBLIC',
-          );
-          provider = 'SUPABASE';
-        } catch {
-          this.logger.warn('STORAGE_FALLBACK_USED');
-          url = await this.local.upload(
-            cleanedBuffer,
-            bucket,
-            destinationKey,
-            file.mimetype,
-            'PUBLIC',
-          );
-          provider = 'LOCAL';
-        }
-      } else {
-        url = await this.local.upload(
-          cleanedBuffer,
-          bucket,
-          destinationKey,
-          file.mimetype,
-          'PUBLIC',
-        );
-        provider = 'LOCAL';
-      }
+      await (provider === 'S3' ? this.s3 : this.local).upload(
+        cleanedBuffer,
+        bucket,
+        destinationKey,
+        file.mimetype,
+        vis,
+      );
     } catch {
       this.logger.error('UPLOAD_FAILED');
       throw new InternalServerErrorException('Could not upload file');
@@ -233,7 +200,7 @@ export class UploadService {
     try {
       const row = await this.prisma.storedObject.create({
         data: {
-          provider: provider === 'SUPABASE' ? 'SUPABASE' : 'LOCAL',
+          provider,
           bucket,
           key: destinationKey,
           visibility: vis === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
@@ -249,11 +216,11 @@ export class UploadService {
       storedObjectId = row.id;
     } catch {
       try {
-        if (provider === 'SUPABASE') {
-          await this.supabase.remove(bucket, destinationKey, vis);
-        } else {
-          await this.local.remove(bucket, destinationKey, vis);
-        }
+        await (provider === 'S3' ? this.s3 : this.local).remove(
+          bucket,
+          destinationKey,
+          vis,
+        );
       } catch {
         this.logger.error('ORPHAN_CLEANUP_FAILED');
       }
@@ -262,7 +229,8 @@ export class UploadService {
     }
 
     return {
-      url,
+      // Every object is served through the API, never a bucket/disk URL.
+      url: `/api/media/${storedObjectId}`,
       filename,
       mimetype: file.mimetype,
       size: cleanedBuffer.length,
@@ -340,10 +308,10 @@ export class UploadService {
     key: string,
     visibility: 'PUBLIC' | 'PRIVATE',
   ): Promise<Buffer> {
-    if (provider === 'SUPABASE') {
-      return this.supabase.read(bucket, key, visibility);
-    }
-    return this.local.read(bucket, key, visibility);
+    if (provider === 'S3') return this.s3.read(bucket, key, visibility);
+    if (provider === 'LOCAL') return this.local.read(bucket, key, visibility);
+    // Pre-W14 SUPABASE rows have no reachable provider any more.
+    throw new NotFoundException('Stored object not found');
   }
 
   async purgeObject(
@@ -405,10 +373,13 @@ export class UploadService {
     }
 
     try {
-      if (row.provider === 'SUPABASE') {
-        await this.supabase.remove(row.bucket, key, row.visibility);
-      } else {
+      if (row.provider === 'S3') {
+        // Succeeds only after DeleteObject + HeadObject 404 (ADR-0003).
+        await this.s3.remove(row.bucket, key, row.visibility);
+      } else if (row.provider === 'LOCAL') {
         await this.local.remove(row.bucket, key, row.visibility);
+      } else {
+        throw new Error('STORAGE_PROVIDER_UNAVAILABLE');
       }
     } catch {
       await this.recordPurgeFailure(dedupKey);
@@ -495,19 +466,11 @@ export class UploadService {
     });
   }
 
-  async healthCheck(): Promise<{
-    status: string;
-    local: boolean;
-    supabase: boolean;
-  }> {
-    const local = await this.local.healthCheck().catch(() => false);
-    const supabase = this.isSupabaseConfigured()
-      ? await this.supabase.healthCheck().catch(() => false)
-      : false;
-    return {
-      status: local ? 'ok' : 'degraded',
-      local,
-      supabase,
-    };
+  async healthCheck(): Promise<{ status: string; provider: 'S3' | 'LOCAL' }> {
+    const provider = this.isS3Configured() ? 'S3' : 'LOCAL';
+    const ok = await (provider === 'S3' ? this.s3 : this.local)
+      .healthCheck()
+      .catch(() => false);
+    return { status: ok ? 'ok' : 'degraded', provider };
   }
 }

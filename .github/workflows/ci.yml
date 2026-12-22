@@ -80,6 +80,19 @@ jobs:
       - name: Unit tests
         run: npm test -- --testPathIgnorePatterns "test/e2e" --runInBand
 
+      - name: S3/R2 storage contract (S3Mock emulator)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:19090
+          S3_ACCESS_KEY_ID: ci-only-not-a-secret
+          S3_SECRET_ACCESS_KEY: ci-only-not-a-secret
+          S3_PUBLIC_BUCKET: haretna-public
+          S3_PRIVATE_BUCKET: haretna-private
+        run: |
+          docker run -d --rm --name haretna-ci-s3mock -p 127.0.0.1:19090:9090 adobe/s3mock:3.12.0
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:19090/ >/dev/null && break; sleep 1; done
+          npm run test:s3-contract
+          docker stop haretna-ci-s3mock
+
       - name: Owned PostgreSQL full E2E
         run: node test/run-owned.cjs e2e
 

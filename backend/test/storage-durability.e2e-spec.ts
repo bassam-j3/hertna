@@ -41,9 +41,6 @@ describe('W05 durable provider-aware media and private read/delete', () => {
   }
 
   beforeAll(async () => {
-    process.env.SUPABASE_URL = 'http://127.0.0.1:54321';
-    process.env.SUPABASE_SERVICE_ROLE_KEY =
-      'local-supabase-service-role-key-placeholder';
     owned = await createOwnedApp();
     fixtures = await makePilotFixtures();
     await resetPilotFixtures(owned.prisma, fixtures);
@@ -108,12 +105,17 @@ describe('W05 durable provider-aware media and private read/delete', () => {
     const body = objectBody(up.body);
     requireCondition(typeof body.storedObjectId === 'string', 'W05_UPLOAD_ID');
     const id = String(body.storedObjectId);
+    // W14 (ADR-0003): the configured object store is S3/R2 and every object
+    // is addressed through the API, never a bucket or disk URL.
+    requireCondition(body.provider === 'S3', 'W14_S3_PROVIDER');
+    requireCondition(body.url === `/api/media/${id}`, 'W14_API_MEDIA_URL');
     const get = await http().get(`/api/media/${id}`);
     requireStatus(get, 200);
   });
 
-  it('forced primary failure falls back to durable local and retrieves', async () => {
+  it('W14: a primary store failure fails closed with no fallback and no record', async () => {
     const token = await login();
+    const before = await owned.prisma.storedObject.count();
     owned.storage.failNextUpload = true;
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const up = await http()
@@ -123,12 +125,11 @@ describe('W05 durable provider-aware media and private read/delete', () => {
         filename: 'fallback.png',
         contentType: 'image/png',
       });
-    requireStatus(up, 201);
-    const body = objectBody(up.body);
-    requireCondition(body.provider === 'LOCAL', 'W05_FALLBACK_PROVIDER');
-    const id = String(body.storedObjectId);
-    const get = await http().get(`/api/media/${id}`);
-    requireStatus(get, 200);
+    requireStatus(up, 500);
+    requireCondition(
+      (await owned.prisma.storedObject.count()) === before,
+      'W14_NO_FALSE_SUCCESS_RECORD',
+    );
   });
 
   it('explicit failure when both primary and fallback fail', async () => {

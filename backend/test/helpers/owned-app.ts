@@ -37,8 +37,8 @@ export async function createOwnedApp(
     await import('../../src/upload/storage/storage.interface');
   const { LocalStorageService } =
     await import('../../src/upload/storage/local-storage.service');
-  const { SupabaseStorageService } =
-    await import('../../src/upload/storage/supabase-storage.service');
+  const { S3StorageService } =
+    await import('../../src/upload/storage/s3-storage.service');
   const { applyHttpHardening } =
     await import('../../src/security/http-hardening');
   Logger.overrideLogger(false);
@@ -65,7 +65,7 @@ export async function createOwnedApp(
       .useValue(storage)
       .overrideProvider(LocalStorageService)
       .useValue(storage)
-      .overrideProvider(SupabaseStorageService)
+      .overrideProvider(S3StorageService)
       .useValue(storage);
     if (options.clock) {
       const { ClockService } = await import('../../src/common/clock.service');
