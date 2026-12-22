@@ -25,6 +25,13 @@ import crypto from 'crypto';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Arabic attendee notice. The curator's reason is quoted as given; a closing
+// full stop is added only when the reason does not already end a sentence.
+export function initiativeCancelledMessage(reason: string): string {
+  const text = `أُلغيت المبادرة، والسبب: ${reason}`;
+  return /[.!?؟]$/u.test(reason) ? text : `${text}.`;
+}
+
 function asText(value: unknown, fallback = ''): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean')
@@ -1246,8 +1253,8 @@ export class InitiativesService {
         const notification = await tx.notification.create({
           data: {
             userId: a.userId,
-            title: 'Initiative cancelled',
-            message: `Initiative cancelled: ${reason}`,
+            title: 'إلغاء المبادرة',
+            message: initiativeCancelledMessage(reason),
             type: 'SYSTEM',
             createdAt: now,
           },

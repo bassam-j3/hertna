@@ -179,7 +179,7 @@ describe('W09 notifications and reminders', () => {
         : []) as unknown as { title?: string; deepLink?: string }[];
       const notSelected = outsiderList.find(
         (r) =>
-          r.title === 'Application not selected' &&
+          r.title === 'اختيار مساعد آخر' &&
           r.deepLink === `/exchanges/${swapBId}`,
       );
       requireCondition(!!notSelected, 'W09_NOT_SELECTED_NOTICE');
