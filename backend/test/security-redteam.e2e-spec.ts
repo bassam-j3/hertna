@@ -607,7 +607,9 @@ describe('W13 Cyber Shield red-team (OWASP API Top 10)', () => {
     });
     expect(storedPost.userId).toBe(fx.outsider.id);
     expect(storedPost.availability).not.toBe('CLOSED');
-    expect(storedPost.availability).toBeNull();
+    // W14: availability is server-derived (a PILOT author's request is born
+    // OPEN); the caller-supplied 'CLOSED' is never honored.
+    expect(storedPost.availability).toBe('OPEN');
     expect(storedPost.isAnonymous).toBe(false);
     expect(storedPost.recordContract).not.toBe('LEGACY');
 

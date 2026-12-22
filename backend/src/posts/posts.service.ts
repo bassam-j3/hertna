@@ -7,6 +7,7 @@ import {
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { ClockService } from '../common/clock.service';
 import {
   PostType,
   Prisma,
@@ -64,6 +65,32 @@ const MAX_LIMIT = 50;
 const MAX_CATEGORY_LENGTH = 64;
 const MAX_SEARCH_LENGTH = 200;
 
+/** Contract fields every API-created request is born with (PILOT_SPEC §5). */
+const PILOT_OPEN_REQUEST = {
+  recordContract: 'PILOT',
+  availability: RequestAvailability.OPEN,
+  version: 1,
+} as const satisfies Pick<
+  Prisma.PostUncheckedCreateInput,
+  'recordContract' | 'availability' | 'version'
+>;
+
+type CreationPlacement =
+  | { neighborhoodId: string | null }
+  | ({ neighborhoodId: string } & typeof PILOT_OPEN_REQUEST);
+
+interface MutablePost {
+  id: string;
+  recordContract: 'PILOT' | 'QUARANTINED';
+  availability: RequestAvailability | null;
+}
+
+function prismaCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? (error as { code?: unknown }).code
+    : undefined;
+}
+
 function optionalString(value: unknown, code: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || value.length === 0) {
@@ -116,21 +143,25 @@ function postNeighborhoodPoint(
  * browse/detail query is audience-safe.
  */
 export class PostsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly clock: ClockService,
+  ) {}
 
   async create(createPostDto: CreatePostDto, userId: string) {
     this.rejectCallerAuthority(createPostDto);
-    const neighborhoodId = await this.resolveEnabledNeighborhoodId(
+    const placement = await this.resolveCreationPlacement(
       createPostDto.neighborhoodId,
+      userId,
     );
 
     if (createPostDto.isAnonymous) {
-      return this.createAnonymous(createPostDto, userId, neighborhoodId);
+      return this.createAnonymous(createPostDto, userId, placement);
     }
-    return this.createOrdinary(createPostDto, userId, neighborhoodId);
+    return this.createOrdinary(createPostDto, userId, placement);
   }
 
-  async findAll(query: FindPostsQuery) {
+  async findAll(query: FindPostsQuery, viewerId?: string) {
     this.rejectCoordinateQuery(query);
     const type = optionalString(query.type, 'POST_FILTER_UNAVAILABLE');
     if (type !== undefined && type !== PostType.REQUEST) {
@@ -154,6 +185,23 @@ export class PostsService {
     const and: Prisma.PostWhereInput[] = [
       REQUEST_AUDIENCE_WHERE,
       BROWSABLE_POST_NEIGHBORHOOD_WHERE,
+      // Default browse hides PILOT requests that can no longer take
+      // applications (matched/closed/fulfilled/archived); owners keep seeing
+      // their own in every state. Legacy rows (no availability) are unchanged.
+      {
+        OR: [
+          { availability: RequestAvailability.OPEN },
+          { availability: null },
+          ...(viewerId
+            ? [
+                {
+                  userId: viewerId,
+                  availability: { not: RequestAvailability.ARCHIVED },
+                },
+              ]
+            : []),
+        ],
+      },
     ];
     if (category !== undefined) and.push({ category });
     if (search) {
@@ -205,6 +253,7 @@ export class PostsService {
         userId: true,
         recordContract: true,
         legacyFrozen: true,
+        availability: true,
         type: true,
         isAnonymous: true,
         urgent: true,
@@ -233,11 +282,13 @@ export class PostsService {
       // Legacy OFFER rows are never editable or convertible into REQUEST.
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
-    // PILOT lifecycle mutations belong to a later workstream and are never
-    // silently downgraded here; W02 legacy snapshots stay read-only.
-    if (existing.recordContract !== 'QUARANTINED' || existing.legacyFrozen) {
+    // W02 legacy snapshots stay read-only. A PILOT request is editable by its
+    // owner only while it is OPEN; matched/closed/fulfilled requests are
+    // governed by their exchange and never edited here.
+    if (existing.legacyFrozen) {
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
+    this.requireOwnerMutable(existing);
     if (
       existing.neighborhoodId !== null &&
       (!existing.neighborhood ||
@@ -253,7 +304,7 @@ export class PostsService {
         throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
       }
       if (updatePostDto.isAnonymous === false) {
-        return this.toggleToOrdinary(existing.id, updatePostDto);
+        return this.toggleToOrdinary(existing, updatePostDto);
       }
       return this.updateAnonymous(existing, updatePostDto);
     }
@@ -273,6 +324,7 @@ export class PostsService {
         userId: true,
         recordContract: true,
         legacyFrozen: true,
+        availability: true,
         type: true,
       },
     });
@@ -280,16 +332,21 @@ export class PostsService {
     if (
       !post ||
       post.userId !== userId ||
-      post.recordContract !== 'QUARANTINED' ||
       post.legacyFrozen ||
       post.type !== PostType.REQUEST
     ) {
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     }
+    this.requireOwnerMutable(post);
+    if (post.recordContract === 'PILOT') {
+      // PILOT history is never deleted (W02_PILOT_HISTORY_RESTRICTED): the
+      // owner's delete archives the request (PILOT_SPEC §5 owner archival).
+      return this.archiveOpenRequest(post.id);
+    }
 
     try {
       return await this.prisma.post.delete({
-        where: { id },
+        where: { id, ...this.mutableGuard(post) },
         select: { id: true },
       });
     } catch (error) {
@@ -310,7 +367,7 @@ export class PostsService {
   private async createAnonymous(
     dto: CreatePostDto,
     userId: string,
-    neighborhoodId: string | null,
+    placement: CreationPlacement,
   ) {
     this.rejectAnonymousFreeContent(dto);
     const categoryCode = this.requireAnonymousCategoryCode(
@@ -337,11 +394,11 @@ export class PostsService {
         lng: null,
         distanceKm: null,
         isAnonymous: true,
-        neighborhoodId,
         anonymousCategoryCode: categoryCode,
         anonymousNeedCode: needCode,
         anonymousQuantity: quantity,
         userId,
+        ...placement,
       },
       select: POST_AUDIENCE_SELECT,
     });
@@ -351,7 +408,7 @@ export class PostsService {
   private async createOrdinary(
     dto: CreatePostDto,
     userId: string,
-    neighborhoodId: string | null,
+    placement: CreationPlacement,
   ) {
     if (
       dto.anonymousCategoryCode !== undefined ||
@@ -379,8 +436,8 @@ export class PostsService {
         lng: null,
         distanceKm: null,
         isAnonymous: false,
-        neighborhoodId,
         userId,
+        ...placement,
       },
       select: POST_AUDIENCE_SELECT,
     });
@@ -388,7 +445,7 @@ export class PostsService {
   }
 
   private async updateAnonymous(
-    existing: { id: string; urgent: boolean },
+    existing: MutablePost & { urgent: boolean },
     dto: UpdatePostDto,
   ) {
     if (
@@ -438,15 +495,10 @@ export class PostsService {
       throw new BadRequestException();
     }
 
-    const row = await this.prisma.post.update({
-      where: { id: existing.id },
-      data,
-      select: POST_AUDIENCE_SELECT,
-    });
-    return this.requireSerialized(row);
+    return this.persistOwnerUpdate(existing, data);
   }
 
-  private async toggleToOrdinary(id: string, dto: UpdatePostDto) {
+  private async toggleToOrdinary(existing: MutablePost, dto: UpdatePostDto) {
     const title = typeof dto.title === 'string' ? dto.title.trim() : '';
     const category =
       typeof dto.category === 'string' ? dto.category.trim() : '';
@@ -484,15 +536,10 @@ export class PostsService {
       }
     }
 
-    const row = await this.prisma.post.update({
-      where: { id },
-      data,
-      select: POST_AUDIENCE_SELECT,
-    });
-    return this.requireSerialized(row);
+    return this.persistOwnerUpdate(existing, data);
   }
 
-  private async updateOrdinary(existing: { id: string }, dto: UpdatePostDto) {
+  private async updateOrdinary(existing: MutablePost, dto: UpdatePostDto) {
     if (
       dto.anonymousCategoryCode !== undefined ||
       dto.anonymousNeedCode !== undefined ||
@@ -546,12 +593,126 @@ export class PostsService {
       throw new BadRequestException();
     }
 
-    const row = await this.prisma.post.update({
-      where: { id: existing.id },
-      data,
-      select: POST_AUDIENCE_SELECT,
+    return this.persistOwnerUpdate(existing, data);
+  }
+
+  /**
+   * A PILOT request can be edited or deleted by its owner only while OPEN.
+   * QUARANTINED rows keep their pre-W14 owner behavior.
+   */
+  private requireOwnerMutable(post: MutablePost): void {
+    if (
+      post.recordContract === 'PILOT' &&
+      post.availability !== RequestAvailability.OPEN
+    ) {
+      throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+    }
+  }
+
+  /**
+   * OPEN -> ARCHIVED. Refused while any application is still PENDING so no
+   * helper is left waiting on a request that can no longer match; the owner
+   * declines those first.
+   */
+  private async archiveOpenRequest(postId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId} FOR UPDATE`;
+      const current = await tx.post.findUnique({
+        where: { id: postId },
+        select: { availability: true, version: true },
+      });
+      if (
+        !current ||
+        current.availability !== RequestAvailability.OPEN ||
+        current.version === null
+      ) {
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      }
+      const pending = await tx.swapItem.count({
+        where: { postId, status: SwapStatus.PENDING },
+      });
+      if (pending > 0) throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      return tx.post.update({
+        where: { id: postId },
+        data: {
+          availability: RequestAvailability.ARCHIVED,
+          archivedAt: this.clock.now(),
+          version: current.version + 1,
+        },
+        select: { id: true },
+      });
     });
-    return this.requireSerialized(row);
+  }
+
+  /** Row-level guard so a concurrent accept cannot be overwritten. */
+  private mutableGuard(post: MutablePost): {
+    recordContract: 'PILOT' | 'QUARANTINED';
+    availability?: RequestAvailability;
+    legacyFrozen: false;
+  } {
+    return post.recordContract === 'PILOT'
+      ? {
+          recordContract: 'PILOT',
+          availability: RequestAvailability.OPEN,
+          legacyFrozen: false,
+        }
+      : { recordContract: 'QUARANTINED', legacyFrozen: false };
+  }
+
+  private async persistOwnerUpdate(
+    existing: MutablePost,
+    data: Prisma.PostUpdateInput,
+  ) {
+    try {
+      const versioned: Prisma.PostUpdateInput =
+        existing.recordContract === 'PILOT'
+          ? { ...data, version: { increment: 1 } }
+          : data;
+      const row = await this.prisma.post.update({
+        where: { id: existing.id, ...this.mutableGuard(existing) },
+        data: versioned,
+        select: POST_AUDIENCE_SELECT,
+      });
+      return this.requireSerialized(row);
+    } catch (error) {
+      if (prismaCode(error) === 'P2025') {
+        // The request left OPEN (or was removed) between read and write.
+        throw new ConflictException('POST_RESOURCE_UNAVAILABLE');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A PILOT author's request is born under the PILOT contract (OPEN, v1) in a
+   * canonical pilot-enabled neighborhood: the one they picked, otherwise their
+   * own admitted neighborhood; none is refused. Non-PILOT (legacy) authors
+   * keep the pre-W14 QUARANTINED behavior until the legacy transport is
+   * removed (W14 Stage 2).
+   */
+  private async resolveCreationPlacement(
+    value: string | undefined,
+    userId: string,
+  ): Promise<CreationPlacement> {
+    const explicit = await this.resolveEnabledNeighborhoodId(value);
+    const author = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { recordContract: true, neighborhoodId: true },
+    });
+    if (author?.recordContract !== 'PILOT') {
+      return { neighborhoodId: explicit };
+    }
+    if (explicit !== null) {
+      return { neighborhoodId: explicit, ...PILOT_OPEN_REQUEST };
+    }
+    const own = author.neighborhoodId
+      ? await this.prisma.neighborhood.findFirst({
+          where: { id: author.neighborhoodId, ...ENABLED_NEIGHBORHOOD_WHERE },
+          select: { id: true },
+        })
+      : null;
+    if (!own) throw new BadRequestException('POST_NEIGHBORHOOD_UNAVAILABLE');
+    return { neighborhoodId: own.id, ...PILOT_OPEN_REQUEST };
   }
 
   private rejectCallerAuthority(dto: CreatePostDto | UpdatePostDto): void {

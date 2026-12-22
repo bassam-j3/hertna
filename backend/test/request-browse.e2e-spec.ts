@@ -17,6 +17,7 @@ import {
 } from './helpers/privacy.cjs';
 import { anonymousPostContent } from '../src/common/projections/post.projections';
 import { PostsService } from '../src/posts/posts.service';
+import { ClockService } from '../src/common/clock.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
 interface SeededNeighborhoods {
@@ -600,7 +601,7 @@ describe('W04 REQUEST-only, structured anonymity and coarse geography', () => {
             }),
         },
       } as unknown as PrismaService;
-      const service = new PostsService(fakePrisma);
+      const service = new PostsService(fakePrisma, new ClockService());
       const expectUnavailable = async (run: Promise<unknown>) => {
         try {
           await run;
