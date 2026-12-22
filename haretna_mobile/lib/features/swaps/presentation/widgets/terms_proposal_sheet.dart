@@ -177,17 +177,18 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
               ),
             const SizedBox(height: 8),
             TextFormField(
+              key: const Key('terms_conditions'),
               controller: _conditions,
               maxLines: 4,
               maxLength: 4000,
               decoration: const InputDecoration(
-                labelText: 'الشروط والوصف',
+                labelText: 'الشروط والوصف (اختياري)',
                 hintText: 'مثال: الإعارة لمدة أسبوع، التسليم في مدخل البناء، الإرجاع بحالة سليمة.',
                 alignLabelWithHint: true,
               ),
+              // Optional: empty terms are sent as `conditions: ''`.
               validator: (value) {
                 final text = value?.trim() ?? '';
-                if (text.isEmpty) return 'اكتب الشروط بوضوح.';
                 if (text.length > 4000) return 'الشروط طويلة جداً.';
                 return null;
               },
