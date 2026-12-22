@@ -168,21 +168,29 @@ No password exists in the repository, CI or the deployment descriptors.
 ### 2.2 Demo seed (QA/defense data, laptop only)
 
 The QA/defense environment is populated by the W14 Arabic demo seed. It
-creates two pilot-enabled Damascus neighborhoods (الميدان and المزة, coarse
-centroids) plus one disabled neighborhood, two super_admins, one committee
-member assigned to الميدان, four users (three in الميدان, one in المزة), seven
-OPEN requests across six categories (one anonymous), requests in every other
-availability state (matched, active loan, fulfilled with ratings, closed
-unfulfilled, disputed with a decision and an appeal), and one approved and one
-pending initiative. The header comment of `backend/seed.ts` lists every
-account and fixture and what QA should see.
+creates seven pilot-enabled neighborhoods with coarse centroids — Damascus:
+الميدان، المزة، الشعلان، المالكي; Hama: الحاضر، القصور، النصر — plus one
+disabled neighborhood (exclusion demo), two super_admins, one committee member
+assigned to الميدان, six clean QA users (أبو خالد and أم سامر in الميدان، سامي
+in المزة، ليلى in الشعلان، رنا in الحاضر، نور in القصور), 12 OPEN requests
+spread over all seven neighborhoods (six categories, two urgent, two
+anonymous), and one approved and one pending initiative. The header comment
+of `backend/seed.ts` lists every account, request and centroid and what QA
+should see.
 
-- Every viewer sees the same default feed: the seven OPEN requests. Each
-  user's matched/closed/fulfilled requests appear only under
-  `GET /posts?scope=mine` (the "my requests" view).
-- Committed outbox events are delivered inside the seed after every step, so
-  the users' Arabic notifications are already there at first login; nothing is
-  left pending for the server.
+- The QA accounts start with **zero** exchanges, disputes, ratings and
+  notifications, and own only OPEN requests: every exchange a tester sees is
+  one they created. The seed checks this and fails otherwise.
+- Each user's Home feed (`GET /posts`) is every OPEN request except their own
+  (10 of 12 for each QA user); own requests are under `GET /posts?scope=mine`.
+  Bands: same neighborhood "نفس الحي", same city "قريب", Damascus ↔ Hama
+  "بعيد". The seed prints the feeds of أبو خالد and رنا and the per-neighborhood
+  counts.
+- Lifecycle fixtures for the defense demo (a completed exchange rated 5/5 both
+  ways, and a dispute with a committee decision and an appeal) exist only
+  between two separate accounts, "تجريبي — وليد" and "تجريبي — هالة" (phones
+  `+96399…`; QA and staff phones are `+96393…`). Never hand them to QA as
+  ordinary accounts.
 - Run it **manually from an operator laptop only**, never from Render's build
   or start command, never from CI.
 - It refuses to run unless **all** of these hold: `PILOT_DEMO_SEED=enabled`,
@@ -204,13 +212,14 @@ account and fixture and what QA should see.
   PowerShell (one line):
 
   ```powershell
-  Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue; $env:PILOT_DEMO_SEED='enabled'; $env:DEPLOYMENT_TIER='staging'; $env:DATABASE_URL='<Neon direct connection string>'; npx ts-node seed.ts; Remove-Item Env:PILOT_DEMO_SEED, Env:DATABASE_URL
+  Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue; $env:PILOT_DEMO_SEED='enabled'; $env:DEPLOYMENT_TIER='staging'; $env:DATABASE_URL='<Neon direct connection string>'; npx ts-node seed.ts; Remove-Item Env:PILOT_DEMO_SEED, Env:DEPLOYMENT_TIER, Env:DATABASE_URL
   ```
 
   It admits users through the real invitation/challenge/setup chain and creates
   everything else through the public HTTP API of a temporary in-process app,
-  so every business rule and trigger applies. It ends by printing the default
-  feed, each account's unread notification count, the credentials and a
+  so every business rule and trigger applies. It ends by printing two users'
+  Home feeds with distance bands, the OPEN requests per neighborhood, each
+  account's unread notification count, the credentials and a
   suggested `RETENTION_ACTOR_ID` (Super Admin 1); set it on Render.
 - A failed run leaves partial data and the zero-pilot-users guard then refuses
   a rerun: reset the staging database (§2.3) and run again.
@@ -274,9 +283,10 @@ ID and the staging branch name (Neon console), and the database name and owner
    the seed (the old IDs no longer exist), keep `PILOT_DEMO_SEED=disabled`,
    then resume the service. The connection strings do not change when the
    database is recreated on the same branch.
-7. Smoke: log in as two different users; both see the same seven OPEN
-   requests; each sees their own other requests under "my requests"; the
-   notification badge shows the seeded unread notifications.
+7. Smoke: log in as أبو خالد and as رنا; each Home feed shows 10 OPEN
+   requests (none of their own) with all three distance bands between them;
+   each sees their own two requests under "my requests"; the QA accounts have
+   no exchanges and no notifications.
 8. Delete the rollback branch once QA confirms the new data.
 
 ---

@@ -215,12 +215,14 @@ describe('A41 helpers apply to anonymous requests without de-anonymization', () 
         .set('Authorization', await fx.bearer(actor));
       requireStatus(feed, 200);
       const row = rows(feed.body).find((item) => item.id === postId);
+      // The Home feed never shows the caller's own requests.
+      if (actor === fx.requester) {
+        requireCondition(!row, 'A41_FEED_OWN_ROW_HIDDEN');
+        continue;
+      }
       requireCondition(!!row, 'A41_FEED_ROW');
-      requireCondition(
-        row?.viewerIsOwner === (actor === fx.requester),
-        'A41_FEED_VIEWER_OWNER',
-      );
-      if (actor !== fx.requester) probeValues(feed.body, requesterPrivate);
+      requireCondition(row?.viewerIsOwner === false, 'A41_FEED_VIEWER_OWNER');
+      probeValues(feed.body, requesterPrivate);
     }
 
     // The helper can apply; the snapshot carries only the alias and the

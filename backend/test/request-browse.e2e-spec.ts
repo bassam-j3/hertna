@@ -458,12 +458,14 @@ describe('W04 REQUEST-only, structured anonymity and coarse geography', () => {
         requireStatus(created, 201);
       }
 
+      // The Home feed omits the author's own requests; page as a neighbor.
+      const viewer = await login('helperTwo');
       const first = await http()
         .get('/api/posts?category=W04_PAGE&limit=2&offset=0')
-        .auth(token, { type: 'bearer' });
+        .auth(viewer, { type: 'bearer' });
       const second = await http()
         .get('/api/posts?category=W04_PAGE&limit=2&offset=2')
-        .auth(token, { type: 'bearer' });
+        .auth(viewer, { type: 'bearer' });
       requireStatus(first, 200);
       requireStatus(second, 200);
       const firstIds = listRows(first.body).map((row) => String(row.id));

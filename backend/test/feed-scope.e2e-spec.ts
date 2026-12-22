@@ -10,11 +10,11 @@ import {
 type Body = Record<string, unknown>;
 
 /**
- * The default request feed is identical for every viewer: only requests that
- * can still take applications. A viewer's own matched/closed requests live
- * under `scope=mine`, never in the shared feed.
+ * The default (Home) request feed holds only OPEN requests authored by other
+ * neighbors. The caller's own requests — in every state — live under
+ * `scope=mine`; matched/closed requests leave the Home feed for everyone.
  */
-describe('Request feed is viewer-independent; own requests under scope=mine', () => {
+describe('Home feed = OPEN requests from other neighbors; own requests under scope=mine', () => {
   let owned: OwnedApp;
   let fx: W06Fixture;
   let owner: W06Actor;
@@ -105,24 +105,36 @@ describe('Request feed is viewer-independent; own requests under scope=mine', ()
     await owned?.close();
   });
 
-  it('gives two different users in the same neighborhood the same ordered feed', async () => {
+  it("hides the caller's own OPEN request from their Home feed but shows it to others", async () => {
     const helperFeed = await list(helper, 'limit=50');
     const neighbourFeed = await list(neighbour, 'limit=50');
     const ownerFeed = await list(owner, 'limit=50');
     const ids = (rows: Body[]) => rows.map((row) => row.id);
-    expect(ids(helperFeed)).toEqual(ids(neighbourFeed));
-    expect(ids(ownerFeed)).toEqual(ids(helperFeed));
-    expect(ids(helperFeed)).toContain(openId);
 
-    // Every feed row is browsable; only viewerIsOwner differs per viewer.
-    for (const row of helperFeed) {
-      expect([null, 'OPEN']).toContain(row.availability);
-    }
-    const ownRow = ownerFeed.find((row) => row.id === openId);
+    // Other neighbors see the open request, flagged as not theirs.
+    expect(ids(helperFeed)).toContain(openId);
+    expect(ids(neighbourFeed)).toContain(openId);
     const othersRow = helperFeed.find((row) => row.id === openId);
-    expect(ownRow?.viewerIsOwner).toBe(true);
     expect(othersRow?.viewerIsOwner).toBe(false);
-    expect(ownRow?.availability).toBe('OPEN');
+    expect(othersRow?.availability).toBe('OPEN');
+
+    // The author never sees their own request in the Home feed.
+    expect(ids(ownerFeed)).not.toContain(openId);
+    for (const feed of [helperFeed, neighbourFeed, ownerFeed]) {
+      for (const row of feed) {
+        expect([null, 'OPEN']).toContain(row.availability);
+        expect(row.viewerIsOwner).toBe(false);
+      }
+    }
+    const authors = await owned.prisma.post.findMany({
+      where: { id: { in: ids(ownerFeed) as string[] } },
+      select: { userId: true },
+    });
+    expect(authors.every((row) => row.userId !== owner.id)).toBe(true);
+
+    // It is still in the author's own list.
+    const mine = await list(owner, 'scope=mine&limit=50');
+    expect(ids(mine)).toContain(openId);
   });
 
   it("keeps the owner's own matched and closed requests out of the default feed", async () => {
@@ -131,6 +143,42 @@ describe('Request feed is viewer-independent; own requests under scope=mine', ()
       expect(ids).not.toContain(matchedId);
       expect(ids).not.toContain(closedId);
     }
+  });
+
+  it('removes a request from every Home feed once terms are accepted and after both handovers', async () => {
+    const postId = await createRequest('Feed scope handover', 'ملابس');
+    for (const actor of [owner, helper, neighbour]) {
+      const ids = (await list(actor, 'limit=50')).map((row) => row.id);
+      if (actor === owner) expect(ids).not.toContain(postId);
+      else expect(ids).toContain(postId);
+    }
+
+    const swapId = await acceptedExchange(postId);
+    const absentEverywhere = async () => {
+      for (const actor of [owner, helper, neighbour]) {
+        const ids = (await list(actor, 'limit=50')).map((row) => row.id);
+        expect(ids).not.toContain(postId);
+      }
+    };
+    await absentEverywhere();
+    const mineAccepted = await list(owner, 'scope=mine&limit=50');
+    expect(mineAccepted.find((row) => row.id === postId)?.availability).toBe(
+      'MATCHED',
+    );
+
+    for (const actor of [owner, helper]) {
+      const response = await fx
+        .http()
+        .post(`/api/swaps/${swapId}/handover`)
+        .set(await bearer(actor))
+        .send({ termsVersion: 1, expectedVersion: 2 });
+      expect(response.status).toBe(201);
+    }
+    await absentEverywhere();
+    const mineHanded = await list(owner, 'scope=mine&limit=50');
+    expect(mineHanded.find((row) => row.id === postId)?.availability).toBe(
+      'MATCHED',
+    );
   });
 
   it('lists the caller own requests in every non-archived state under scope=mine', async () => {
@@ -144,10 +192,15 @@ describe('Request feed is viewer-independent; own requests under scope=mine', ()
 
     const mine = await list(owner, 'scope=mine&limit=50');
     // Newest first.
-    expect(mine.map((row) => row.id)).toEqual([closedId, matchedId, openId]);
+    const fixtureIds = new Set([openId, matchedId, closedId]);
+    expect(
+      mine.map((row) => row.id).filter((id) => fixtureIds.has(id as string)),
+    ).toEqual([closedId, matchedId, openId]);
     for (const row of mine) {
       expect(row.viewerIsOwner).toBe(true);
-      expect(row.availability).toBe(stored.get(row.id as string));
+      if (fixtureIds.has(row.id as string)) {
+        expect(row.availability).toBe(stored.get(row.id as string));
+      }
     }
 
     // Category filters apply to scope=mine too.

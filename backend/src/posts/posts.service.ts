@@ -55,8 +55,9 @@ export interface FindPostsQuery {
 }
 
 /**
- * Browse scopes. The default feed is viewer-independent: only requests that
- * can still take applications. `mine` is the caller's own requests in every
+ * Browse scopes. The default (Home) feed holds only requests that can still
+ * take applications (OPEN, or legacy rows without availability) authored by
+ * someone other than the caller. `mine` is the caller's own requests in every
  * state except ARCHIVED.
  */
 export const POST_SCOPES = ['mine'] as const;
@@ -217,10 +218,11 @@ export class PostsService {
               { availability: { not: RequestAvailability.ARCHIVED } },
             ],
           }
-        : // The default feed is identical for every viewer: only requests that
-          // can still take applications. Matched/closed/fulfilled/archived
-          // requests (the viewer's own included) live under `scope=mine`.
-          // Legacy rows (no availability) are unchanged.
+        : // The default (Home) feed: only requests other neighbors can still
+          // apply to — OPEN (or legacy rows without availability) and never
+          // authored by the caller. Matched/closed/fulfilled/archived
+          // requests leave it for everyone; the caller's own requests in any
+          // state live under `scope=mine`.
           {
             OR: [
               { availability: RequestAvailability.OPEN },
@@ -228,6 +230,7 @@ export class PostsService {
             ],
           },
     ];
+    if (!mine && viewerId) and.push({ userId: { not: viewerId } });
     if (category !== undefined) and.push({ category });
     if (search) {
       // Searches only publicly visible text: structured anonymous rows have
