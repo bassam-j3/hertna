@@ -67,7 +67,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Rating after completion | yes | yes | Only after `COMPLETED` |
 | Disputes, evidence, decision, appeal | yes | yes | Web evidence upload and Arabic phase labels are W14 stage 9 |
 | Notifications | yes | yes | |
-| Community initiatives | yes | **no** | Web only by design |
+| Community initiatives | yes | yes | Mobile: list, details, join and leave (A43). Create, review, start, complete and cancel stay on the web |
 | Admin / committee dashboard | yes | **no** | Web only by design |
 | Support ticket | yes | no | |
 
@@ -81,7 +81,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Counterparts appear as **aliases** in every exchange until the owner grants identity, phone or meeting-point consent. Each scope is separate. | Privacy by default (A24). Revoking consent cannot erase what was already seen, and the UI says so. |
 | No in-app chat ("coming soon"). | Out of scope. Coordination uses consented phone disclosure. |
 | No live GPS, no "near me" from device location. | Only a voluntarily shared meeting-point snapshot. Distance is coarse, between neighborhood centroids. |
-| Mobile has no initiatives and no admin screens. | Mobile is the regular-user client by design. |
+| Mobile has no admin screens, and no initiative curation. | Mobile is the regular-user client by design. |
 | The first request after idle takes **~30-60 s** (cold start). | Free-tier Render sleeps. It only happens if the keep-alive monitor stops. Report it only if it happens while the monitor is running, or if a request fails outright. |
 | There is no open sign-up. | Admission is by invitation plus a supervised phone check. |
 | No overdue auto-complete or auto-cancel. | Silence never closes an exchange. Reminders only. |

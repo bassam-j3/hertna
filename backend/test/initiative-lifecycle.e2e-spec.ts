@@ -387,6 +387,27 @@ describe('W08 initiative lifecycle', () => {
     expect(venueRes.status).toBe(404);
   });
 
+  it('cancels even when the app clock is ahead of the database clock', async () => {
+    const createRes = await fx
+      .http()
+      .post('/api/initiatives')
+      .set('Authorization', await fx.bearer(HOME_COMMITTEE))
+      .send(initBody({ neighborhoodId: fx.neighborhoodId }));
+    expect(createRes.status).toBe(201);
+    const auth = await fx.bearer(HOME_COMMITTEE);
+    jest.useFakeTimers({ advanceTimers: true, now: Date.now() + 2_000 });
+    try {
+      const cancelRes = await fx
+        .http()
+        .post(`/api/initiatives/${payload(createRes).id as string}/cancel`)
+        .set('Authorization', auth)
+        .send({ reason: 'clock skew' });
+      expect(cancelRes.status).toBe(200);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('deny COMPLETED venue retrieval 404', async () => {
     const body = initBody({ neighborhoodId: fx.neighborhoodId });
     const createRes = await fx

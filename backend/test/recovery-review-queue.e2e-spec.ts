@@ -1,0 +1,168 @@
+import { randomInt } from 'node:crypto';
+import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
+import { MutableUtcClock } from './helpers/test-adapters';
+import { makeW07Fixture, type W07Fixture } from './helpers/w07-fixtures';
+import { requireCondition, requireStatus } from './helpers/privacy.cjs';
+
+type Row = Record<string, unknown>;
+const body = (response: { body: unknown }) => response.body as Row;
+const freshPhone = () =>
+  `+96394${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
+
+describe('recovery and phone-change requests reach the review queue', () => {
+  let owned: OwnedApp;
+  let fx: W07Fixture;
+  let superAuth: string;
+  let committeeAuth: string;
+  let otherCommitteeAuth: string;
+
+  async function queue(auth: string): Promise<Row[]> {
+    const response = await fx
+      .http()
+      .get('/api/admin/recoveries')
+      .set('Authorization', auth);
+    requireStatus(response, 200);
+    return response.body as Row[];
+  }
+
+  const requestSignedOut = (payload: Row) =>
+    fx.http().post('/api/auth/recovery/request').send(payload);
+
+  const requestSignedIn = async (actor: W07Fixture['helper'], payload: Row) =>
+    fx
+      .http()
+      .post('/api/auth/recovery/request/mine')
+      .set('Authorization', await fx.bearer(actor))
+      .send(payload);
+
+  beforeAll(async () => {
+    const clock = new MutableUtcClock();
+    clock.set(Date.now());
+    owned = await createOwnedApp({ clock });
+    fx = await makeW07Fixture(owned.prisma, owned.app.getHttpServer(), clock);
+    superAuth = await fx.bearer(fx.superAdmin);
+    committeeAuth = await fx.bearer(fx.homeCommittee);
+    otherCommitteeAuth = await fx.bearer(fx.foreignCommittee);
+  });
+
+  afterAll(async () => {
+    await owned?.close();
+  });
+
+  it('shows a signed-out request to the admin with its real fields', async () => {
+    const newPhone = freshPhone();
+    const response = await requestSignedOut({
+      phone: fx.requester.phone,
+      mode: 'PHONE_CHANGE',
+      newPhone,
+    });
+    requireStatus(response, 201);
+    // Never more than this: the answer must not tell if a phone is registered.
+    expect(response.body).toEqual({ requested: true });
+
+    const row = (await queue(superAuth)).find(
+      (r) => r.subjectUserId === fx.requester.id && r.mode === 'PHONE_CHANGE',
+    );
+    expect(row?.status).toBe('OPEN');
+    expect(row?.neighborhoodId).toBe(fx.neighborhoodId);
+    requireCondition(
+      row?.normalizedPhone === fx.requester.phone &&
+        row?.newNormalizedPhone === newPhone,
+      'RECOVERY_QUEUE_PHONES',
+    );
+    expect(row).not.toHaveProperty('newPhoneInUse');
+  });
+
+  it('shows a signed-in request to the admin and gives its reference', async () => {
+    const response = await requestSignedIn(fx.helper, { mode: 'LOST_PHONE' });
+    requireStatus(response, 201);
+    expect(body(response).alreadyOpen).toBe(false);
+    const row = (await queue(superAuth)).find(
+      (r) => r.subjectUserId === fx.helper.id && r.mode === 'LOST_PHONE',
+    );
+    expect(String(row?.id).slice(0, 8).toUpperCase()).toBe(
+      body(response).reference,
+    );
+
+    const again = await requestSignedIn(fx.helper, { mode: 'LOST_PHONE' });
+    requireStatus(again, 201);
+    expect(body(again).alreadyOpen).toBe(true);
+    expect(body(again).reference).toBe(body(response).reference);
+  });
+
+  it('ignores a phone in the body: only the own account can be named', async () => {
+    const response = await requestSignedIn(fx.helper, {
+      mode: 'REGISTERED_PHONE',
+      phone: fx.requester.phone,
+    });
+    requireStatus(response, 201);
+    const rows = (await queue(superAuth)).filter(
+      (r) =>
+        r.mode === 'REGISTERED_PHONE' &&
+        // Other specs file requests in the same database.
+        [fx.helper.id, fx.requester.id].includes(String(r.subjectUserId)),
+    );
+    expect(rows.map((r) => r.subjectUserId)).toEqual([fx.helper.id]);
+  });
+
+  it('records a taken number, warns only the admin and refuses approval', async () => {
+    const response = await requestSignedIn(fx.helper, {
+      mode: 'PHONE_CHANGE',
+      newPhone: fx.requester.phone,
+    });
+    requireStatus(response, 201);
+    expect(Object.keys(body(response)).sort()).toEqual([
+      'alreadyOpen',
+      'expiresAt',
+      'reference',
+      'requested',
+    ]);
+    const mine = (r: Row) =>
+      r.subjectUserId === fx.helper.id && r.mode === 'PHONE_CHANGE';
+    const row = (await queue(superAuth)).find(mine);
+    expect(row?.newPhoneInUse).toBe(true);
+    expect((await queue(committeeAuth)).find(mine)).not.toHaveProperty(
+      'newPhoneInUse',
+    );
+    const approval = await fx
+      .http()
+      .post(`/api/admin/phone-changes/${String(row?.id)}/authorize`)
+      .set('Authorization', superAuth)
+      .send({ verificationReference: 'queue-test' });
+    requireStatus(approval, 409);
+    expect(body(approval).detail).toBe('NEW_PHONE_IN_USE');
+  });
+
+  it('limits a committee member to the assigned neighborhood', async () => {
+    expect((await queue(committeeAuth)).length).toBeGreaterThan(0);
+    expect(await queue(otherCommitteeAuth)).toEqual([]);
+    const denied = await fx
+      .http()
+      .get('/api/admin/recoveries')
+      .set('Authorization', await fx.bearer(fx.helper));
+    requireStatus(denied, 403);
+  });
+
+  it('tells signed-in staff and wrong numbers why nothing was filed', async () => {
+    const staff = await fx
+      .http()
+      .post('/api/auth/recovery/request/mine')
+      .set('Authorization', committeeAuth)
+      .send({ mode: 'REGISTERED_PHONE' });
+    requireStatus(staff, 409);
+    expect(body(staff).detail).toBe('STAFF_ACCOUNT_RECOVERY');
+    const same = await requestSignedIn(fx.helper, {
+      mode: 'PHONE_CHANGE',
+      newPhone: fx.helper.phone,
+    });
+    requireStatus(same, 400);
+    expect(body(same).detail).toBe('NEW_PHONE_INVALID');
+    requireStatus(
+      await fx
+        .http()
+        .post('/api/auth/recovery/request/mine')
+        .send({ mode: 'LOST_PHONE' }),
+      401,
+    );
+  });
+});

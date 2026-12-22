@@ -10,7 +10,7 @@ MUST/MUST NOT below are acceptance requirements. Names of new tables, fields, ro
 
 - Controlled admission in explicitly enabled pilot neighborhoods; no unrestricted launch. Prisma/PostgreSQL through NestJS is authoritative. Supabase is a storage adapter, not a parallel domain schema.
 - Every user-created post is `REQUEST`, including temporary loans, donations, and services. Use requester/helper; borrower/lender only describe loan participants. Matching-time terms determine return obligation, not a creation-form loan/gift selector. A legacy `OFFER` database enum may remain but cannot enable creation or pilot browsing of offers.
-- Mobile is a regular-user client: account, requests, coarse map, exchanges, grants, disputes/appeals, ratings, and real notifications. No admin, user management, initiative UI, privileged registration selector, preset login, or mock authentication.
+- Mobile is a regular-user client: account, requests, coarse map, exchanges, grants, disputes/appeals, ratings, and real notifications. It also reads, joins, and leaves initiatives (A43). No admin, user management, initiative curation, privileged registration selector, preset login, or mock authentication.
 - Web includes the regular-user experience plus role-scoped administration and initiatives. UI availability is not backend authorization. Unsupported mobile staff actions remain absent; declaring a client type is not a security control.
 - Chat is explicitly coming soon. No fabricated conversation, presence, delivery, campaign success, locations, or reputation. Coordination uses separately consented phone information.
 - Location sharing is a voluntarily chosen meeting-point snapshot only. No continuous GPS sharing, background tracking, automatic home-location disclosure, or arbitrary-point browse-distance probes.
@@ -149,7 +149,7 @@ Cases are exchange-linked, distinct from generic SupportTicket intake and swap l
 
 An `ExchangeObligation` tracks required return and actual verified return independently of terminal status. An unresolved obligation surviving cancellation/block remains visible only in authorized history/moderation; it does not automatically become returned, reopen the original request, or expose contacts. Open return handling preserves necessary evidence under a recorded hold. No retention job erases an outstanding supervised case as a side effect of account deletion.
 
-## 7. Initiatives: web-only, approval and lifecycle separated (A11, A27, A38, A39)
+## 7. Initiatives: web curation, resident participation on web and mobile (A43), approval and lifecycle separated (A11, A27, A38, A39)
 
 - Lifecycle API values `UPCOMING`, `ACTIVE`, `COMPLETED`, `CANCELLED` map explicitly to lowercase presentation. Moderation values `PENDING`, `APPROVED`, `REJECTED` are separate. Rejection never maps to completed; approval publishes UPCOMING, not ACTIVE.
 - Create/edit in assigned neighborhood by curator; independent assigned reviewer or uninvolved Super Admin approves the exact material revision. No self-approval, organizer-ID spoofing, foreign-neighborhood mutation, or unrestricted user curation.
@@ -228,6 +228,7 @@ Common mutation contract: actor from authenticated server context; validated whi
 | `GET /auth/me`, `GET /auth/sessions` | Current safe profile/capabilities or own device/session metadata, never refresh hashes |
 | `POST /auth/logout`, `POST /auth/logout-all` | Server revocation + cookie clearing/client invalidation; CSRF for cookie transport |
 | `POST /auth/register` | Retained only as invite-bound activation using invitation/proof/setup credentials and claimant-chosen password; reject old open registration/self-assigned roles |
+| `POST /auth/recovery/request/mine` | Signed-in resident, own account only (A44): returns the case reference and whether one was already open; staff accounts are refused; a new number already in use is recorded and flagged to Super Admin only, never disclosed to the caller, and cannot be authorized |
 | `POST /auth/recovery/request`, `POST /auth/credentials/setup` | Generic supervised intake, single-use authorized proof/reset completion; no account enumeration |
 | `POST /admin/invitations` | Super Admin only; normalized phone, neighborhood; secret delivered once through supervised process, audit redacted |
 | `POST /admin/phone-challenges`, `POST /admin/phone-challenges/:id/verify` | Authorized supervised delivery/verification; account/purpose binding, bounded attempts, no reusable verified flag |

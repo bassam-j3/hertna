@@ -20,6 +20,7 @@ import {
 } from '@prisma/client';
 import type { PhoneChallenge, RecoveryCase } from '@prisma/client';
 import type { AuthenticatedActor } from './auth-policy';
+import { withDetail } from '../common/error-detail';
 
 type VerifiedPhoneChallenge = PhoneChallenge & { verifiedAt: Date };
 
@@ -866,52 +867,49 @@ export class CredentialsService {
 
   // ---------- Recovery ----------
 
-  async requestRecovery(
-    body: Record<string, unknown>,
-  ): Promise<{ requested: true }> {
-    const phone = normalizePhone(getBody(body, ['phone', 'normalizedPhone']));
-    if (!phone) throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
+  private parseRecoveryMode(body: Record<string, unknown>): RecoveryMode {
     const modeRaw =
       typeof body.mode === 'string'
         ? body.mode.toUpperCase()
         : 'REGISTERED_PHONE';
-    let mode: RecoveryMode;
     if (modeRaw === 'REGISTERED_PHONE' || modeRaw === 'REGISTERED')
-      mode = RecoveryMode.REGISTERED_PHONE;
-    else if (modeRaw === 'LOST_PHONE' || modeRaw === 'LOST')
-      mode = RecoveryMode.LOST_PHONE;
-    else if (modeRaw === 'PHONE_CHANGE' || modeRaw === 'CHANGE')
-      mode = RecoveryMode.PHONE_CHANGE;
-    else throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
+      return RecoveryMode.REGISTERED_PHONE;
+    if (modeRaw === 'LOST_PHONE' || modeRaw === 'LOST')
+      return RecoveryMode.LOST_PHONE;
+    if (modeRaw === 'PHONE_CHANGE' || modeRaw === 'CHANGE')
+      return RecoveryMode.PHONE_CHANGE;
+    throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
+  }
 
-    let newPhone: string | null = null;
-    if (mode === RecoveryMode.PHONE_CHANGE) {
-      newPhone = normalizePhone(
-        getBody(body, ['newPhone', 'newNormalizedPhone']),
-      );
-      if (!newPhone || newPhone === phone)
-        throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
-    }
+  private readonly recoverySubjectSelect = {
+    id: true,
+    normalizedPhone: true,
+    phone: true,
+    neighborhoodId: true,
+    recordContract: true,
+    legacyFrozen: true,
+    status: true,
+    accountStatus: true,
+    admission: true,
+    role: true,
+    authVersion: true,
+  } as const;
 
-    const user = await this.prisma.user.findFirst({
-      where: { OR: [{ normalizedPhone: phone }, { phone }] },
-      select: {
-        id: true,
-        normalizedPhone: true,
-        neighborhoodId: true,
-        recordContract: true,
-        legacyFrozen: true,
-        status: true,
-        accountStatus: true,
-        admission: true,
-        role: true,
-        authVersion: true,
-        userType: true,
-      },
-    });
-
+  /**
+   * Opens a review case for an eligible resident, or returns the one already
+   * under review. Returns null when the account cannot use this process.
+   */
+  private async openRecoveryCase(
+    user: Prisma.UserGetPayload<{
+      select: CredentialsService['recoverySubjectSelect'];
+    }> | null,
+    mode: RecoveryMode,
+    newPhone: string | null,
+  ) {
+    const phone = user && (user.normalizedPhone ?? normalizePhone(user.phone));
     if (
       !user ||
+      !phone ||
       user.recordContract !== 'PILOT' ||
       user.legacyFrozen ||
       user.status !== 'active' ||
@@ -922,21 +920,16 @@ export class CredentialsService {
       user.authVersion <= 0 ||
       !user.neighborhoodId
     ) {
-      return { requested: true };
+      return null;
     }
-
-    if (mode === RecoveryMode.PHONE_CHANGE) {
-      const collision = await this.prisma.user.findFirst({
-        where: { OR: [{ normalizedPhone: newPhone! }, { phone: newPhone! }] },
-      });
-      if (collision) return { requested: true };
-    }
-
-    const existingCase = await this.prisma.recoveryCase.findFirst({
+    const authVersion = user.authVersion;
+    const neighborhoodId = user.neighborhoodId;
+    const now = this.now();
+    const existing = await this.prisma.recoveryCase.findFirst({
       where: {
         subjectUserId: user.id,
         mode,
-        subjectAuthVersion: user.authVersion,
+        subjectAuthVersion: authVersion,
         status: {
           in: [
             RecoveryStatus.OPEN,
@@ -944,31 +937,27 @@ export class CredentialsService {
             RecoveryStatus.AUTHORIZED,
           ],
         },
-        expiresAt: { gt: this.now() },
+        expiresAt: { gt: now },
       },
     });
-    if (existingCase) return { requested: true };
+    if (existing) return { recoveryCase: existing, alreadyOpen: true };
 
-    const now = this.now();
-    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const purpose =
-      mode === RecoveryMode.PHONE_CHANGE
-        ? CredentialPurpose.PHONE_CHANGE_NEW
-        : CredentialPurpose.RECOVERY;
-
-    await this.prisma.$transaction(async (tx) => {
+    const recoveryCase = await this.prisma.$transaction(async (tx) => {
       const created = await tx.recoveryCase.create({
         data: {
-          purpose,
+          purpose:
+            mode === RecoveryMode.PHONE_CHANGE
+              ? CredentialPurpose.PHONE_CHANGE_NEW
+              : CredentialPurpose.RECOVERY,
           mode,
           status: RecoveryStatus.OPEN,
           subjectUserId: user.id,
-          subjectAuthVersion: user.authVersion!,
-          normalizedPhone: user.normalizedPhone ?? phone,
+          subjectAuthVersion: authVersion,
+          normalizedPhone: phone,
           newNormalizedPhone: newPhone,
-          neighborhoodId: user.neighborhoodId!,
+          neighborhoodId,
           createdAt: now,
-          expiresAt,
+          expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
         },
       });
       await this.auditRecord({
@@ -980,9 +969,74 @@ export class CredentialsService {
         safeMetadata: { count: 1 },
         tx,
       });
+      return created;
     });
+    return { recoveryCase, alreadyOpen: false };
+  }
 
+  /**
+   * Signed-out request. The answer is always the same, so it never tells
+   * whether a phone is registered (docs/PILOT_SPEC.md, admission and recovery).
+   */
+  async requestRecovery(
+    body: Record<string, unknown>,
+  ): Promise<{ requested: true }> {
+    const phone = normalizePhone(getBody(body, ['phone', 'normalizedPhone']));
+    if (!phone) throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
+    const mode = this.parseRecoveryMode(body);
+    let newPhone: string | null = null;
+    if (mode === RecoveryMode.PHONE_CHANGE) {
+      newPhone = normalizePhone(
+        getBody(body, ['newPhone', 'newNormalizedPhone']),
+      );
+      if (!newPhone || newPhone === phone)
+        throw new BadRequestException('AUTH_REGISTRATION_UNAVAILABLE');
+    }
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ normalizedPhone: phone }, { phone }] },
+      select: this.recoverySubjectSelect,
+    });
+    await this.openRecoveryCase(user, mode, newPhone);
     return { requested: true };
+  }
+
+  /**
+   * Signed-in request for the caller's own account. The session identifies the
+   * account, so the caller gets a real outcome and a reference. A new number
+   * that is already taken is shown to the reviewer only, not to the caller.
+   */
+  async requestOwnRecovery(
+    actor: AuthenticatedActor,
+    body: Record<string, unknown>,
+  ) {
+    const mode = this.parseRecoveryMode(body);
+    const user = await this.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: this.recoverySubjectSelect,
+    });
+    let newPhone: string | null = null;
+    if (mode === RecoveryMode.PHONE_CHANGE) {
+      newPhone = normalizePhone(
+        getBody(body, ['newPhone', 'newNormalizedPhone']),
+      );
+      if (!newPhone || newPhone === user?.normalizedPhone)
+        throw new BadRequestException(
+          withDetail('AUTH_REGISTRATION_UNAVAILABLE', 'NEW_PHONE_INVALID'),
+        );
+    }
+    if (user && user.role !== 'user') {
+      throw new ConflictException(
+        withDetail('AUTH_REGISTRATION_UNAVAILABLE', 'STAFF_ACCOUNT_RECOVERY'),
+      );
+    }
+    const opened = await this.openRecoveryCase(user, mode, newPhone);
+    if (!opened) throw new ConflictException('AUTH_REGISTRATION_UNAVAILABLE');
+    return {
+      requested: true as const,
+      reference: opened.recoveryCase.id.slice(0, 8).toUpperCase(),
+      alreadyOpen: opened.alreadyOpen,
+      expiresAt: opened.recoveryCase.expiresAt,
+    };
   }
 
   async listRecoveries(
@@ -1031,7 +1085,33 @@ export class CredentialsService {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+    // Only system administration, which decides the change, learns that a
+    // requested new number already belongs to another account.
+    const takenPhones = new Set<string>();
+    if (scoped === null) {
+      const wanted = rows
+        .filter((r) => r.status === 'OPEN' || r.status === 'VERIFIED')
+        .flatMap((r) => r.newNormalizedPhone ?? []);
+      const owners = wanted.length
+        ? await this.prisma.user.findMany({
+            where: {
+              OR: [
+                { normalizedPhone: { in: wanted } },
+                { phone: { in: wanted } },
+              ],
+            },
+            select: { normalizedPhone: true, phone: true },
+          })
+        : [];
+      for (const owner of owners) {
+        if (owner.normalizedPhone) takenPhones.add(owner.normalizedPhone);
+        if (owner.phone) takenPhones.add(owner.phone);
+      }
+    }
     return rows.map((r) => ({
+      ...(r.newNormalizedPhone && takenPhones.has(r.newNormalizedPhone)
+        ? { newPhoneInUse: true }
+        : {}),
       id: r.id,
       purpose: r.purpose,
       mode: r.mode,
@@ -1176,6 +1256,23 @@ export class CredentialsService {
       rc.status !== RecoveryStatus.VERIFIED
     ) {
       throw new ConflictException('ADMIN_RESOURCE_UNAVAILABLE');
+    }
+
+    if (rc.newNormalizedPhone) {
+      const owner = await this.prisma.user.findFirst({
+        where: {
+          OR: [
+            { normalizedPhone: rc.newNormalizedPhone },
+            { phone: rc.newNormalizedPhone },
+          ],
+        },
+        select: { id: true },
+      });
+      if (owner) {
+        throw new ConflictException(
+          withDetail('ADMIN_RESOURCE_UNAVAILABLE', 'NEW_PHONE_IN_USE'),
+        );
+      }
     }
 
     const now = this.now();

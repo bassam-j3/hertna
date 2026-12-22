@@ -196,6 +196,14 @@ Decided by the product owner on 2026-12-22. Supersedes the "no anonymous linkage
 
 Decided by the product owner on 2026-12-22. Supersedes A31's ban on free text. Named and anonymous requests use the same form (title, description, category, neighborhood, urgency). Anonymity now means hiding the author: no name, phone, avatar, account ID, or address in any response, and exchanges stay alias-only (A41). Photos, tags, location strings, and coordinates remain refused because they can identify the author. The author's text is shown as written and is not scanned, so the form warns them not to write anything that identifies them. Older structured requests still work, and historic non-pilot anonymous text stays quarantined.
 
+### A43 — Residents take part in initiatives from the mobile app (2026-12-23)
+
+Requested by the product owner on 2026-12-23. Supersedes the "web-only" part of A11/A27: the mobile app lists approved initiatives, shows their details, and lets residents join or leave before the start. The meeting place is still shown to participants only. Creating, reviewing, starting, completing, and cancelling stay on the web.
+
+### A44 — Signed-in recovery requests report their real outcome (2026-12-23)
+
+The signed-out recovery form must answer the same way for every phone, so a request that cannot be filed looks like one that was. A signed-in resident has already proved the account, so their request returns a reference and the true outcome. Requests for a new number that is already in use are recorded and flagged to Super Admin; the caller is not told that the number is registered. Assigned committee members see their neighborhood's requests; only Super Admin authorizes.
+
 ## Previously confirmed scope
 
 - Mobile is a regular end-user client. Administration, user management, and community initiatives are web-only.

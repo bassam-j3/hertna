@@ -22,6 +22,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import type { AuthenticatedActor } from '../auth/auth-policy';
 import crypto from 'crypto';
+import { withDetail } from '../common/error-detail';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -944,7 +945,9 @@ export class InitiativesService {
         init.moderationStatus !== ModerationStatus.APPROVED ||
         init.status !== InitiativeStatus.UPCOMING
       ) {
-        throw new ConflictException('INITIATIVE_MEMBERSHIP_UNAVAILABLE');
+        throw new ConflictException(
+          withDetail('INITIATIVE_MEMBERSHIP_UNAVAILABLE', 'INITIATIVE_CLOSED'),
+        );
       }
 
       const now = this.clock.now();
@@ -968,7 +971,9 @@ export class InitiativesService {
         init.capacity !== undefined &&
         registrations >= init.capacity
       ) {
-        throw new ConflictException('INITIATIVE_CAPACITY_EXHAUSTED');
+        throw new ConflictException(
+          withDetail('INITIATIVE_CAPACITY_EXHAUSTED', 'INITIATIVE_FULL'),
+        );
       }
 
       // set material lock if null
@@ -1036,7 +1041,9 @@ export class InitiativesService {
         init.moderationStatus !== ModerationStatus.APPROVED ||
         init.status !== InitiativeStatus.UPCOMING
       ) {
-        throw new ConflictException('INITIATIVE_MEMBERSHIP_UNAVAILABLE');
+        throw new ConflictException(
+          withDetail('INITIATIVE_MEMBERSHIP_UNAVAILABLE', 'INITIATIVE_CLOSED'),
+        );
       }
 
       const now = this.clock.now();
@@ -1201,10 +1208,14 @@ export class InitiativesService {
     const reason = asText(body?.reason).trim().slice(0, 120);
     if (!reason)
       throw new BadRequestException('INITIATIVE_CANCEL_REASON_REQUIRED');
-    // Cancellation provenance is checked against the database's actual clock.
-    const now = new Date();
 
     return this.prisma.$transaction(async (tx) => {
+      // The database refuses a cancellation dated after its own transaction
+      // clock, so take the time from there: an app clock that is only
+      // milliseconds ahead would otherwise fail a valid cancellation.
+      const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`
+        SELECT date_trunc('milliseconds', transaction_timestamp()) AS now
+      `;
       await tx.$queryRaw`SELECT id FROM community_initiatives WHERE id = ${id} FOR UPDATE`;
       const init = await tx.communityInitiative.findUnique({ where: { id } });
       if (!init) throw new NotFoundException('INITIATIVE_RESOURCE_UNAVAILABLE');

@@ -219,6 +219,19 @@ export class AuthController {
     return this.credentials.requestRecovery(body);
   }
 
+  /** A signed-in resident's own request: honest outcome plus a reference. */
+  @UseGuards(JwtAuthGuard)
+  @Post('recovery/request/mine')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
+  requestOwnRecovery(
+    @Request() request: AuthenticatedRequest,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.credentials.requestOwnRecovery(request.user, body);
+  }
+
   @Post('credentials/setup')
   @Throttle({
     default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
