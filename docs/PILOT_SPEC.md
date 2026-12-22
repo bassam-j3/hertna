@@ -85,6 +85,8 @@ Use explicit Prisma `select` and audience-specific response constructors, includ
 
 Anonymous creation/edit accepts only controlled category/need codes, controlled quantity/urgency, and canonical neighborhood; render title/description from approved templates. Reject free text, arbitrary tags/location strings, or photo IDs for anonymous posts, including PATCH and toggle-to-anonymous. The controlled vocabulary/Arabic templates must be implemented and tested, not supplied through an unrestricted string fallback. Legacy identifying anonymous content is quarantined until safely structured, not silently published.
 
+Helpers may apply to a structurally safe anonymous request (A41). The exchange links the accounts server-side only: every projection the helper can reach (exchange snapshot, notifications, ratings and reputation, case view, evidence) names the requester only by exchange alias and shows the generated structured title. Identity, phone, and meeting point reach the helper only through the A24 consent grants; acceptance discloses nothing. Once any application exists, the requester cannot turn the request back into an ordinary (named) one.
+
 Browse is authenticated and restricted to enabled pilot neighborhoods. Manual selection of an enabled `originNeighborhoodId` works without GPS. Compute distance from canonical origin/destination centroids; return `<1`, `1-3`, `3-5`, `5-10`, `10+` km (lower bound inclusive, upper bound exclusive), not raw precise distances or personal coordinates. Missing centroid returns `distanceBand: null` with unknown presentation. Unknown legacy neighborhood is not invented or made browse-eligible. Reject arbitrary `lat/lng` origin queries and caller-authoritative distance. Maps show neighborhood centroids/coarse clusters, not random pins or coordinate offsets. Known-to-be-wrong stored default cities/neighborhoods need verified backfill, not blanket assignment to Damascus.
 
 ### Directional grants
@@ -105,7 +107,7 @@ No automatic promotion of a runner-up. Only requester-controlled reopening after
 
 ### Terms and confirmations
 
-Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and agreed conditions. Loan requires a return obligation and due date; donation/service forbid loan-return fields. This matching interface is not a post-creation kind selector. Do not infer assistance kind from category, urgency, or old required dates.
+Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and optional free-text conditions (empty when omitted, at most 4000 characters). Loan requires a return obligation and due date; donation/service forbid loan-return fields. This matching interface is not a post-creation kind selector. Do not infer assistance kind from category, urgency, or old required dates.
 
 Requester accepts an exact current proposal/version. Store accepted version immutably. Helper-proposed amendments require both participants' explicit agreement to that exact changed version before replacing the current accepted version. Existing terms remain in effect until both agree; historical handover/return evidence is never rewritten. Term amendments cannot retroactively invalidate an actual handover claim or create success. Reminders use the current agreed loan due date and cancel stale reminder work when an amendment takes effect.
 
@@ -279,7 +281,7 @@ Legacy `PATCH /swaps/:id/status` cannot remain a bypass: remove it with coordina
 Every gate in PILOT_IMPLEMENTATION_PLAN.md and REVIEW_CHECKLIST.md must have executed evidence against the release revision. Compilation, static inspection, model verdicts, or approval of this specification alone are not sign-off.
 
 - Real PostgreSQL concurrency/constraint tests: one winner/last seat, self/duplicate denial, accept/cancel/dispute/complete/refresh/retention races, retry isolation, no terminal resurrection.
-- Recursive privacy tests across all projections and linked endpoints; no hash/credential leakage, anonymous graph linkage, pending/unconsented contact access, global evidence bypass, or public private-media URL.
+- Recursive privacy tests across all projections and linked endpoints; no hash/credential leakage, anonymous author linkage (an exchange on an anonymous request stays alias-only, A41), pending/unconsented contact access, global evidence bypass, or public private-media URL.
 - Auth/admission/recovery tests: actual invitation/challenge/reset flow, exact expiry, per-device rotation/reuse/revocation, immediate blocking, CSRF/origin/cookie behavior, independent lost-phone proof, no shared/mock credentials.
 - Loans AND donation/service flows with both participants, accepted exact terms, amendments, partial handover, bilateral ordered completion, explicit reopening, disputes, blocked supervised return, consolidated seven-day appeals, and evidence-only ratings.
 - Initiative independent approval, last-seat locking, UPCOMING join/leave, ACTIVE freeze, venue privacy, cancellation and material replacement/fresh RSVP.

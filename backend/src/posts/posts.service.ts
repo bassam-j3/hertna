@@ -81,6 +81,7 @@ type CreationPlacement =
 
 interface MutablePost {
   id: string;
+  userId: string | null;
   recordContract: 'PILOT' | 'QUARANTINED';
   availability: RequestAvailability | null;
 }
@@ -223,12 +224,16 @@ export class PostsService {
       select: POST_AUDIENCE_SELECT,
     });
     return rows.flatMap((row) => {
-      const serialized = serializeBrowsePost(row, this.bandFor(row, origin));
+      const serialized = serializeBrowsePost(
+        row,
+        this.bandFor(row, origin),
+        viewerId ?? null,
+      );
       return serialized ? [serialized] : [];
     });
   }
 
-  async findOne(id: string, query: FindPostQuery = {}) {
+  async findOne(id: string, query: FindPostQuery = {}, viewerId?: string) {
     this.rejectCoordinateQuery(query);
     const origin = await this.resolveOrigin(query.originNeighborhoodId);
     const row = await this.prisma.post.findFirst({
@@ -239,7 +244,11 @@ export class PostsService {
     });
     if (!row) throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
 
-    const serialized = serializeBrowsePost(row, this.bandFor(row, origin));
+    const serialized = serializeBrowsePost(
+      row,
+      this.bandFor(row, origin),
+      viewerId ?? null,
+    );
     if (!serialized) throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
     return serialized;
   }
@@ -402,7 +411,7 @@ export class PostsService {
       },
       select: POST_AUDIENCE_SELECT,
     });
-    return this.requireSerialized(row);
+    return this.requireSerialized(row, userId);
   }
 
   private async createOrdinary(
@@ -441,7 +450,7 @@ export class PostsService {
       },
       select: POST_AUDIENCE_SELECT,
     });
-    return this.requireSerialized(row);
+    return this.requireSerialized(row, userId);
   }
 
   private async updateAnonymous(
@@ -536,7 +545,18 @@ export class PostsService {
       }
     }
 
-    return this.persistOwnerUpdate(existing, data);
+    // A41: once any helper has applied, the anonymous request is tied to an
+    // exchange; publishing its author would disclose the requester to that
+    // helper without a consent grant. The parent lock serializes this check
+    // with a concurrent application.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM posts WHERE id = ${existing.id} FOR UPDATE`;
+      const linked = await tx.swapItem.count({
+        where: { postId: existing.id },
+      });
+      if (linked > 0) throw new ConflictException('POST_ANONYMOUS_UNAVAILABLE');
+      return this.persistOwnerUpdate(existing, data, tx);
+    });
   }
 
   private async updateOrdinary(existing: MutablePost, dto: UpdatePostDto) {
@@ -662,18 +682,19 @@ export class PostsService {
   private async persistOwnerUpdate(
     existing: MutablePost,
     data: Prisma.PostUpdateInput,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     try {
       const versioned: Prisma.PostUpdateInput =
         existing.recordContract === 'PILOT'
           ? { ...data, version: { increment: 1 } }
           : data;
-      const row = await this.prisma.post.update({
+      const row = await db.post.update({
         where: { id: existing.id, ...this.mutableGuard(existing) },
         data: versioned,
         select: POST_AUDIENCE_SELECT,
       });
-      return this.requireSerialized(row);
+      return this.requireSerialized(row, existing.userId ?? '');
     } catch (error) {
       if (prismaCode(error) === 'P2025') {
         // The request left OPEN (or was removed) between read and write.
@@ -826,8 +847,13 @@ export class PostsService {
     return computeDistanceBand(origin, postNeighborhoodPoint(post));
   }
 
-  private requireSerialized(row: PostAudienceRow): Record<string, unknown> {
-    const serialized = serializeBrowsePost(row, 'UNKNOWN');
+  // Owner mutations (create/update): the caller is computed against the row,
+  // never assumed.
+  private requireSerialized(
+    row: PostAudienceRow,
+    viewerId: string,
+  ): Record<string, unknown> {
+    const serialized = serializeBrowsePost(row, 'UNKNOWN', viewerId);
     if (!serialized) {
       // A row that cannot satisfy the audience contract must never be returned.
       throw new NotFoundException('POST_RESOURCE_UNAVAILABLE');
@@ -911,6 +937,8 @@ export class PostsService {
         id: updated.id,
         availability: updated.availability,
         version: updated.version,
+        // Only the author can reopen (checked above).
+        viewerIsOwner: true,
       };
     });
   }

@@ -40,6 +40,12 @@ function lockCase(tx: Prisma.TransactionClient, caseId: string) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Arabic recipient copy for a dispute decision notice (human text only).
+export const DECISION_NOTICE_COPY = {
+  title: 'إشعار بقرار النزاع',
+  message: 'صدر قرار في النزاع وأصبح متاحًا للاطلاع.',
+} as const;
+
 function nowPlusDays(now: Date, days: number): Date {
   return new Date(now.getTime() + days * DAY_MS);
 }
@@ -47,6 +53,30 @@ function nowPlusDays(now: Date, days: number): Date {
 function omitFields(row: object, keys: string[]): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...row };
   for (const key of keys) delete copy[key];
+  return copy;
+}
+
+/**
+ * A41: a participant's view of a case on an anonymous request names both
+ * parties only by exchange alias. Every string equal to a participant's
+ * account ID, wherever it sits in the case graph (swap, opener, submission
+ * author/speaker, evidence submitter/creator, notice party), is replaced.
+ */
+function aliasParticipantIds(
+  value: unknown,
+  aliases: ReadonlyMap<string, string>,
+): unknown {
+  if (typeof value === 'string') return aliases.get(value) ?? value;
+  if (Array.isArray(value)) {
+    return value.map((item) => aliasParticipantIds(item, aliases));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    copy[key] = aliasParticipantIds(item, aliases);
+  }
   return copy;
 }
 
@@ -307,11 +337,24 @@ export class DisputesService {
     });
 
     const safeCase = omitFields(c, []);
-    return {
+    const view = {
       ...safeCase,
       submissions,
       evidence,
     };
+    if (!isParticipant || !swap.postId) return view;
+    const post = await this.prisma.post.findUnique({
+      where: { id: swap.postId },
+      select: { isAnonymous: true },
+    });
+    if (!post?.isAnonymous) return view;
+    return aliasParticipantIds(
+      view,
+      new Map([
+        [swap.borrowerId, 'requester'],
+        [swap.lenderId, 'helper'],
+      ]),
+    ) as typeof view;
   }
 
   async addSubmission(
@@ -1011,8 +1054,7 @@ export class DisputesService {
           const notification = await tx.notification.create({
             data: {
               userId: partyId,
-              title: 'Dispute decision notice',
-              message: 'A dispute decision is available for review.',
+              ...DECISION_NOTICE_COPY,
               type: 'SYSTEM',
               createdAt: now,
             },

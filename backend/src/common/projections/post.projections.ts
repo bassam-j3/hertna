@@ -215,12 +215,21 @@ function publicNeighborhood(
  * `userId`, `authorId`, free text, photos, tags or coordinates; owner and
  * non-owner audiences receive the same shape. Returns null when a row does not
  * satisfy the structural contract so callers can answer 404.
+ *
+ * `viewerIsOwner` answers only "is this mine?" for the authenticated caller:
+ * it is true solely for the author and false for every other viewer, so it
+ * reveals nothing about who the author is.
  */
 export function serializeBrowsePost(
   post: PostAudienceRow,
   distanceBand: DistanceBand,
+  viewerId: string | null,
 ): Record<string, unknown> | null {
   const neighborhood = publicNeighborhood(post.neighborhood);
+  const viewerIsOwner =
+    typeof viewerId === 'string' &&
+    viewerId.length > 0 &&
+    post.user?.id === viewerId;
 
   if (post.isAnonymous) {
     if (!isSerializableAnonymousPost(post)) return null;
@@ -248,6 +257,7 @@ export function serializeBrowsePost(
       anonymousQuantity: post.anonymousQuantity,
       neighborhood,
       distanceBand,
+      viewerIsOwner,
     };
   }
 
@@ -274,5 +284,6 @@ export function serializeBrowsePost(
       : null,
     neighborhood,
     distanceBand,
+    viewerIsOwner,
   };
 }

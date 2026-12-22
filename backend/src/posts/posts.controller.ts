@@ -50,8 +50,12 @@ export class PostsController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string, @Query() query: FindPostQuery) {
-    return this.postsService.findOne(id, query);
+  findOne(
+    @Param('id') id: string,
+    @Query() query: FindPostQuery,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.postsService.findOne(id, query, req.user.userId);
   }
 
   @UseGuards(JwtAuthGuard)

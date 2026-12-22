@@ -76,8 +76,8 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | --- | --- |
 | "Delete" on your own request **archives** it, and is refused while applications are pending. Decline them first. | Pilot records are kept for history and obligations. Archive is the deletion path. |
 | Matched and closed requests disappear from the public feed. The owner still sees them. | The feed shows only requests that can still take applications. |
-| **Nobody can apply to an anonymous request.** Both apps show an explanation instead of an Apply button. Anonymous requests show only generated, structured content. | By design (W04 privacy rule, PILOT_SPEC §11 "no anonymous graph linkage"): the author must never be linkable to an exchange. |
-| Counterparts appear as **aliases** in an exchange on an ordinary request until the owner grants identity, phone or meeting-point consent. Each scope is separate. | Privacy by default (A24). Revoking consent cannot erase what was already seen, and the UI says so. |
+| **Helpers can apply to an anonymous request**, but the requester stays anonymous. The helper sees only the generated, structured content and the alias "requester" (in the exchange, notifications, ratings and disputes), never a name, avatar, phone or account. Once it has an application, the request cannot be switched back to a named one. | A41 (supersedes the W04 "no linkage" rule for exchanges): the link exists only on the server. Identity, phone or meeting point reach the helper only if the requester grants that consent (A24). |
+| Counterparts appear as **aliases** in every exchange until the owner grants identity, phone or meeting-point consent. Each scope is separate. | Privacy by default (A24). Revoking consent cannot erase what was already seen, and the UI says so. |
 | No in-app chat ("coming soon"). | Out of scope. Coordination uses consented phone disclosure. |
 | No live GPS, no "near me" from device location. | Only a voluntarily shared meeting-point snapshot. Distance is coarse, between neighborhood centroids. |
 | Mobile has no initiatives and no admin screens. | Mobile is the regular-user client by design. |

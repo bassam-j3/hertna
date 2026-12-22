@@ -14,6 +14,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRatingDto } from './dto/create-rating.dto';
 import { RATING_BROWSE_SELECT } from '../common/projections/resource.projections';
+import { isStructurallySafeAnonymousPost } from '../common/projections/post.projections';
 import {
   VERIFIED_PILOT_COMPLETION,
   VERIFIED_PILOT_RATING,
@@ -95,13 +96,33 @@ export class RatingsService {
           lenderId: true,
           verifiedCompletedAt: true,
           currentAcceptedTermsId: true,
-          post: { select: { isAnonymous: true } },
+          post: {
+            select: {
+              isAnonymous: true,
+              category: true,
+              anonymousCategoryCode: true,
+              anonymousNeedCode: true,
+              anonymousQuantity: true,
+              title: true,
+              description: true,
+              location: true,
+              image: true,
+              tags: true,
+              lat: true,
+              lng: true,
+            },
+          },
         },
       });
+      // A41: a completed exchange on a safe anonymous request may be rated.
+      // The rating is stored but never surfaces in a projection that could
+      // tie it to the anonymous request (see findAll and reputationFor).
+      // Unsafe historic anonymous rows stay quarantined.
       if (
         !swap ||
         swap.legacyFrozen ||
-        swap.post?.isAnonymous === true ||
+        (swap.post?.isAnonymous === true &&
+          !isStructurallySafeAnonymousPost(swap.post)) ||
         swap.borrowerId === swap.lenderId
       ) {
         throw new NotFoundException(NOT_AVAILABLE);
@@ -174,7 +195,11 @@ export class RatingsService {
     });
   }
 
-  /** Only eligible evidence is listable; anonymous-linked history is absent. */
+  /**
+   * Only eligible evidence is listable; anonymous-linked history is absent in
+   * both directions, because a listed rating carries its author's name and
+   * avatar and could tie the anonymous requester to the exchange.
+   */
   findAll() {
     return this.prisma.rating.findMany({
       where: {
@@ -205,9 +230,14 @@ export class RatingsService {
         where: {
           ...VERIFIED_PILOT_RATING,
           targetUserId: userId,
+          // A41: a rating received as the anonymous requester never moves
+          // that requester's public aggregates (an observer could otherwise
+          // diff them to re-identify the author). A rating the helper
+          // received on an anonymous exchange counts for the helper, who is
+          // not anonymous; it reveals nothing about the requester.
           swapItem: {
             ...VERIFIED_PILOT_COMPLETION,
-            post: { isAnonymous: false },
+            OR: [{ post: { isAnonymous: false } }, { lenderId: userId }],
           },
         },
         _avg: { rating: true },

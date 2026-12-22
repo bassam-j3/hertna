@@ -39,96 +39,99 @@ export interface ReminderSweepSummary {
   skipped: number;
 }
 
-interface NoticeCopy {
+export interface NoticeCopy {
   title: string;
   message: string;
   type: NotificationType;
 }
 
-const NOTICE_COPY: Record<string, NoticeCopy> = {
+// Recipient-facing copy is Modern Standard Arabic; only this human text lives
+// here, while event and notification types stay machine codes. Exchange
+// events reach both participants, so the wording stays role-neutral. Rows
+// written before this change keep their original English text.
+export const NOTICE_COPY: Record<string, NoticeCopy> = {
   SWAP_APPLICATION_CREATED: {
-    title: 'New application',
-    message: 'A helper applied to your request.',
+    title: 'عرض مساعدة جديد',
+    message: 'قُدّم عرض مساعدة جديد في مبادلة تشارك فيها.',
     type: 'REQUEST',
   },
   TERMS_PROPOSED: {
-    title: 'Exchange terms proposed',
-    message: 'Terms were proposed for an exchange you participate in.',
+    title: 'اقتراح شروط المبادلة',
+    message: 'اقتُرحت شروط جديدة لمبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_ACCEPTED: {
-    title: 'Application accepted',
-    message: 'An exchange application was accepted.',
+    title: 'قبول عرض المساعدة',
+    message: 'قُبل عرض المساعدة في مبادلة تشارك فيها.',
     type: 'APPROVAL',
   },
   TERMS_ACKNOWLEDGED: {
-    title: 'Terms acknowledged',
-    message: 'Exchange terms were acknowledged by a participant.',
+    title: 'تأكيد شروط المبادلة',
+    message: 'أكّد أحد الطرفين شروط مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   HANDOVER_REPORTED: {
-    title: 'Handover reported',
-    message: 'A handover was reported for an exchange you participate in.',
+    title: 'الإبلاغ عن التسليم',
+    message: 'سُجّل بلاغ تسليم في مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   FULFILLMENT_REPORTED: {
-    title: 'Fulfillment reported',
-    message:
-      'A fulfillment statement was recorded for an exchange you participate in.',
+    title: 'الإبلاغ عن إتمام المساعدة',
+    message: 'سُجّل إقرار بإتمام المساعدة في مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_WITHDRAWN: {
-    title: 'Application withdrawn',
-    message: 'A helper withdrew an application.',
+    title: 'سحب عرض المساعدة',
+    message: 'سحب المساعد عرضه في مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_DECLINED: {
-    title: 'Application declined',
-    message: 'An application was declined.',
+    title: 'الاعتذار عن عرض المساعدة',
+    message: 'اعتذر صاحب الطلب عن قبول عرض المساعدة في مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_CANCELLED: {
-    title: 'Exchange cancelled',
-    message: 'An exchange you participate in was cancelled.',
+    title: 'إلغاء المبادلة',
+    message: 'أُلغيت مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_NOT_SELECTED: {
-    title: 'Application not selected',
+    title: 'اختيار مساعد آخر',
     message:
-      'Another helper was selected for this request. There is no penalty and no completed-help credit.',
+      'اختير مساعد آخر لهذا الطلب، دون أي عقوبة ودون احتساب مساعدة مكتملة.',
     type: 'SYSTEM',
   },
   CONSENT_GRANTED: {
-    title: 'Contact shared',
-    message: 'Your counterpart shared information with you for this exchange.',
+    title: 'مشاركة معلومات التواصل',
+    message: 'شارك الطرف الآخر معك معلومات خاصة بهذه المبادلة.',
     type: 'SYSTEM',
   },
   CONSENT_REVOKED: {
-    title: 'Shared contact withdrawn',
-    message: 'Your counterpart withdrew shared information for this exchange.',
+    title: 'سحب معلومات التواصل',
+    message: 'سحب الطرف الآخر المعلومات التي شاركها معك في هذه المبادلة.',
     type: 'SYSTEM',
   },
   LOAN_DUE_SOON: {
-    title: 'Loan return due within one day',
-    message: 'A loan return deadline is less than one day away.',
+    title: 'اقتراب موعد إرجاع الإعارة',
+    message: 'يحين موعد إرجاع الإعارة خلال أقل من يوم.',
     type: 'URGENT',
   },
   LOAN_DUE_DATE: {
-    title: 'Loan return due today',
-    message: 'A loan return deadline has been reached.',
+    title: 'موعد إرجاع الإعارة اليوم',
+    message: 'حلّ اليوم موعد إرجاع الإعارة.',
     type: 'URGENT',
   },
   LOAN_OVERDUE: {
-    title: 'Loan return overdue',
+    title: 'تأخّر إرجاع الإعارة',
     message:
-      'A loan return is overdue. No penalty, cancellation or completion was applied automatically.',
+      'تجاوزت الإعارة موعد إرجاعها، ولم تُطبَّق أي عقوبة أو إلغاء أو إتمام تلقائيًا.',
     type: 'URGENT',
   },
 };
 
-const FALLBACK_COPY: NoticeCopy = {
-  title: 'Exchange update',
-  message: 'An exchange you participate in was updated.',
+export const FALLBACK_COPY: NoticeCopy = {
+  title: 'تحديث على المبادلة',
+  message: 'طرأ تحديث على مبادلة تشارك فيها.',
   type: 'SYSTEM',
 };
 

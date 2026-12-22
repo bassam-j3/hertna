@@ -1,6 +1,6 @@
 # Haretna controlled-pilot decisions
 
-**Decision status:** A1-A40 are approved without exceptions; the design interview is complete. Approval is not evidence of implementation or permission for unrequested deployment/git operations.
+**Decision status:** A1-A40 are approved without exceptions; the design interview is complete. A41 (2026-12-22) is a later product-owner decision that supersedes part of A16. Approval is not evidence of implementation or permission for unrequested deployment/git operations.
 
 Read this record for decision provenance. The consolidated implementation target is [PILOT_SPEC.md](PILOT_SPEC.md); ordered work packages are in [PILOT_IMPLEMENTATION_PLAN.md](PILOT_IMPLEMENTATION_PLAN.md). Domain terminology lives in [CONTEXT.md](../CONTEXT.md); inspected code findings live in [PILOT_FIX_PLAN.md](PILOT_FIX_PLAN.md).
 
@@ -76,7 +76,7 @@ Defer in-app chat with an explicit coming-soon state; coordinate through consent
 
 ### A16 — Verifiable browse anonymity
 
-Retain real anonymity for anonymous requests across names, identifiers, avatars, and linkable responses. Enforce it in backend serialization and cross-endpoint access, not just the client display. A24/A31 settle separate identity consent and structured anonymous content; A36 settles purpose-scoped staff evidence access.
+Retain real anonymity for anonymous requests across names, identifiers, avatars, and linkable responses. Enforce it in backend serialization and cross-endpoint access, not just the client display. A24/A31 settle separate identity consent and structured anonymous content; A36 settles purpose-scoped staff evidence access. A41 supersedes the earlier reading that nobody may apply to an anonymous request.
 
 ## Confirmed Round 3 decisions
 
@@ -183,6 +183,12 @@ An independent assigned committee reviewer or uninvolved Super Admin approves pu
 ### A40 — Snapshot-only meeting points, no tracking
 
 Location disclosure is strictly a voluntarily selected meeting-point snapshot with separate consent. Absolutely no continuous live GPS sharing or background tracking is in pilot scope. This resolves the earlier live-location wording ambiguity; any future tracking proposal needs separate approval.
+
+## Later product decisions
+
+### A41 — Helpers may apply to anonymous requests (2026-12-22)
+
+Decided by the product owner on 2026-12-22. Supersedes the "no anonymous linkage" part of A16 for exchanges only; browse anonymity (A16/A31) is unchanged. Helpers may apply to a structurally safe anonymous request, and the exchange follows the normal lifecycle. The exchange links the two accounts on the server only. Everything the helper can reach (exchange snapshot, request title, notifications, ratings, reputation, case view, evidence) shows the requester only as the exchange alias "requester" and the generated structured content. Identity, phone, and meeting point are shared only through the explicit A24 consent grants; acceptance never discloses them. Ratings on such exchanges are kept but never listed, and a rating received as the anonymous requester does not move that requester's public aggregates. Once a request has any application, it cannot be turned back into an ordinary (named) request. Unsafe historic anonymous rows remain quarantined.
 
 ## Previously confirmed scope
 
