@@ -8,6 +8,8 @@ import 'package:haretna_mobile/features/auth/domain/entities/user.dart';
 import 'package:haretna_mobile/features/auth/domain/repositories/auth_repository.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:haretna_mobile/features/auth/presentation/controllers/auth_state.dart';
+import 'package:haretna_mobile/features/notifications/domain/entities/notification_item.dart';
+import 'package:haretna_mobile/features/notifications/domain/repositories/notifications_repository.dart';
 import 'package:haretna_mobile/features/posts/domain/entities/neighborhood.dart';
 import 'package:haretna_mobile/features/posts/domain/entities/post.dart';
 import 'package:haretna_mobile/features/posts/domain/repositories/posts_repository.dart';
@@ -435,6 +437,7 @@ class FakeSwapsRepository implements SwapsRepository {
   int statusMutationCount = 0;
   int disclosureCount = 0;
   String? lastReopenPostId;
+  final List<String> appliedPostIds = [];
 
   SwapSnapshot _byId(String id) {
     if (id == completed.id) return completed;
@@ -457,6 +460,7 @@ class FakeSwapsRepository implements SwapsRepository {
     DateTime? dueDate,
     String? idempotencyKey,
   }) async {
+    appliedPostIds.add(postId);
     return swap;
   }
 
@@ -630,4 +634,30 @@ class FakeSwapsRepository implements SwapsRepository {
     required String caseId,
     required String reason,
   }) async {}
+}
+
+class FakeNotificationsRepository implements NotificationsRepository {
+  FakeNotificationsRepository({this.items = const []});
+
+  List<NotificationItem> items;
+
+  @override
+  Future<List<NotificationItem>> getNotifications() async => items;
+
+  @override
+  Future<NotificationItem?> markAsRead(String id) async {
+    for (final item in items) {
+      if (item.id == id) return item.copyWith(isRead: true);
+    }
+    return null;
+  }
+
+  @override
+  Future<void> markAllAsRead() async {}
+
+  @override
+  Future<int> deleteNotification(String id) async => 0;
+
+  @override
+  Future<int> clearAllNotifications() async => 0;
 }
