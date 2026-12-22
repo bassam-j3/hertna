@@ -1,0 +1,125 @@
+# QA Handoff — Haretna W14 QA / Defense Release
+
+**ملخص:** هذه نسخة اختبار ومناقشة لمشروع "حارتنا"، وليست إطلاقاً للسكان. الانضمام الحقيقي مغلق. الحسابات التجريبية تُسلَّم خارج المستودع. اقرأ قسم "القيود المقصودة" قبل تسجيل أي خطأ.
+
+This is the hand-off for the QA team testing the W14 release. Terminology
+(Request, Requester, Helper, Exchange) is defined in [CONTEXT.md](../CONTEXT.md).
+Normative behaviour is in [PILOT_SPEC.md](PILOT_SPEC.md).
+
+---
+
+## 1. Environment
+
+| Item | Value |
+| --- | --- |
+| Web app + API (single origin) | `https://<render-service>.onrender.com` (**placeholder**, the operator sends the real URL) |
+| API base | `<origin>/api` |
+| Health check | `GET <origin>/api/health` |
+| Hosting | One Render web service (free tier, single instance), Neon PostgreSQL, Cloudflare R2 (private buckets, read only through the API). See [ADR-0002](adr/0002-single-origin-render-service.md) and [ADR-0003](adr/0003-private-r2-through-api-fail-closed.md). |
+| Data | Demo data from the W14 Arabic demo seed: one pilot neighborhood, requests in every availability state, a dispute with a decision and an appeal, and one approved and one pending initiative. |
+
+Real resident admission is **CLOSED**. Use only the demo accounts, and never
+enter real personal data.
+
+## 2. Android APK
+
+- Source: the **Pilot CI** workflow on GitHub Actions. Open the run for the
+  release commit and download the APK artifact. Use only an APK built by CI for
+  the release commit. Do not use locally built or shared copies.
+- The release APK is built with an `https://` `API_URL` pointing at the
+  Render origin. Release builds refuse non-HTTPS URLs.
+- Install it with "install unknown apps" enabled for your file manager. Uninstall
+  any older Haretna build first, so that stored sessions do not carry over.
+
+## 3. Test accounts
+
+- Accounts are created by the demo seed, which prints **random passwords
+  once**. The operator delivers them to each tester **out of band** (in person
+  or through the agreed private channel).
+- Credentials are **never** in git, tickets, bug reports, screenshots or group chats.
+  If one leaks, tell the operator; they re-seed rather than patch.
+- Do not change the phone number or run account recovery on shared demo
+  accounts unless the test case asks you to.
+
+| Role | Count | Where it works | What to test |
+| --- | --- | --- | --- |
+| `user` (مستخدم) | 3 | web + mobile | requests, applying, exchanges, consent, disputes, ratings, notifications |
+| `committee` (عضو لجنة) | 1, assigned to the pilot neighborhood | web | moderation of the assigned neighborhood only, initiative curation and review, dispute handling |
+| `super_admin` (مدير النظام) | 2 | web | invitations, roles, blocking, appeals, second-reviewer approvals |
+
+Two super_admins exist on purpose: appeals and initiative approval need a
+**different** reviewer from the original decision-maker or creator.
+
+## 4. In-scope features and client parity
+
+| Feature | Web | Mobile | Notes |
+| --- | --- | --- | --- |
+| Login / logout / session list | yes | yes | Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
+| Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
+| Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown" |
+| Map | yes | yes | Neighborhood centroids only, never people's locations |
+| Create / edit / archive own request | yes | yes | Edits allowed only while `OPEN` |
+| Anonymous request | yes | yes | Structured template content only (see §5) |
+| Apply as Helper, propose terms (loan/donation/service) | yes | yes | |
+| Accept terms, handover x2, fulfillment x2 | yes | yes | Each participant confirms for themselves |
+| Consent disclosure (identity / phone / meeting point) | yes | yes | Separate, one-directional, revocable |
+| Rating after completion | yes | yes | Only after `COMPLETED` |
+| Disputes, evidence, decision, appeal | yes | yes | Web evidence upload and Arabic phase labels are W14 stage 9 |
+| Notifications | yes | yes | |
+| Community initiatives | yes | **no** | Web only by design |
+| Admin / committee dashboard | yes | **no** | Web only by design |
+| Support ticket | yes | no | |
+
+## 5. Intentional limitations — do NOT file these as bugs
+
+| Behaviour | Why |
+| --- | --- |
+| "Delete" on your own request **archives** it, and is refused while applications are pending. Decline them first. | Pilot records are kept for history and obligations. Archive is the deletion path. |
+| Matched and closed requests disappear from the public feed. The owner still sees them. | The feed shows only requests that can still take applications. |
+| **Nobody can apply to an anonymous request.** Both apps show an explanation instead of an Apply button. Anonymous requests show only generated, structured content. | By design (W04 privacy rule, PILOT_SPEC §11 "no anonymous graph linkage"): the author must never be linkable to an exchange. |
+| Counterparts appear as **aliases** in an exchange on an ordinary request until the owner grants identity, phone or meeting-point consent. Each scope is separate. | Privacy by default (A24). Revoking consent cannot erase what was already seen, and the UI says so. |
+| No in-app chat ("coming soon"). | Out of scope. Coordination uses consented phone disclosure. |
+| No live GPS, no "near me" from device location. | Only a voluntarily shared meeting-point snapshot. Distance is coarse, between neighborhood centroids. |
+| Mobile has no initiatives and no admin screens. | Mobile is the regular-user client by design. |
+| The first request after idle takes **~30-60 s** (cold start). | Free-tier Render sleeps. It only happens if the keep-alive monitor stops. Report it only if it happens while the monitor is running, or if a request fails outright. |
+| There is no open sign-up. | Admission is by invitation plus a supervised phone check. |
+| No overdue auto-complete or auto-cancel. | Silence never closes an exchange. Reminders only. |
+| A session can't be revoked on its own; only "log out all" exists. | Deferred. |
+| Only the operator can open the pilot to real residents. | Admission stays CLOSED for this release. |
+
+Also deferred (documented, not bugs): staffing, incident contacts, external
+review, and the legacy identity-column drop.
+
+## 6. Reporting bugs
+
+Report each bug with:
+
+1. **Title:** short, client prefix, e.g. `[web] terms accept shows stale version`.
+2. **Client and build:** web browser and version, or the APK CI run ID and the
+   Android version and model.
+3. **Account role** (not the credentials), e.g. "user A as Requester, user B as Helper".
+4. **Steps to reproduce**, numbered from login.
+5. **Expected vs actual**, quoting the Arabic UI text exactly.
+6. **Time (UTC)** and, for API errors, the error code shown (e.g. `SWAP_RESOURCE_UNAVAILABLE`).
+7. **Screenshots** with phone numbers, names and tokens blurred.
+
+Severity: **blocker** (data leak, auth bypass, data loss, cannot complete an exchange),
+**major** (a feature is broken with no workaround), **minor** (a workaround exists), **cosmetic**.
+Report a suspected privacy or security issue privately to the operator first, not in a
+shared channel.
+
+Before you file, check §5. If the behaviour is listed there, it is not a bug.
+
+## 7. Known residual risks
+
+| Risk | Detail |
+| --- | --- |
+| Single instance | The rate limiter and scheduler are in-memory. Correct for one instance; horizontal scaling needs a shared store first. Limits reset on restart. |
+| Cold start / sleep | If the keep-alive monitor stops, the first request takes about 30-60 s and scheduled jobs pause until the next wake. Jobs catch up on boot. |
+| Shared rate-limit buckets | Testers behind one NAT/office IP share the per-IP login limit (10/min on sensitive auth routes). A burst of failed logins from one network can return `RATE_LIMITED` for a minute. |
+| npm advisories | Backend production audit: 3 high in the Prisma toolchain (`prisma`, `@prisma/config`, `effect` ReDoS `GHSA-7589-6fvf-x4pw`). The only fix offered is a breaking downgrade. Backend full audit: 19 moderate dev-only (Jest / `@nestjs/cli` tooling). Frontend: 0. See [SECURITY_AUDIT_REPORT.md](verification/SECURITY_AUDIT_REPORT.md). |
+| No external review | The security review so far is internal (W13 red-team suite and model judge). An independent external review is deferred. |
+| Free-tier limits | Neon and R2 free-tier quotas; Neon point-in-time history is short. Do not bulk-upload large files. |
+
+Operator procedures: [PILOT_RUNBOOK.md](PILOT_RUNBOOK.md). Release gates:
+[REVIEW_CHECKLIST.md](../REVIEW_CHECKLIST.md).
