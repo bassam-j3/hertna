@@ -168,34 +168,116 @@ No password exists in the repository, CI or the deployment descriptors.
 ### 2.2 Demo seed (QA/defense data, laptop only)
 
 The QA/defense environment is populated by the W14 Arabic demo seed. It
-creates one pilot neighborhood, two super_admins, one committee member assigned
-to that neighborhood, three users, requests in every availability state, a
-dispute with a decision and an appeal, and one approved and one pending
-initiative.
+creates two pilot-enabled Damascus neighborhoods (الميدان and المزة, coarse
+centroids) plus one disabled neighborhood, two super_admins, one committee
+member assigned to الميدان, four users (three in الميدان, one in المزة), seven
+OPEN requests across six categories (one anonymous), requests in every other
+availability state (matched, active loan, fulfilled with ratings, closed
+unfulfilled, disputed with a decision and an appeal), and one approved and one
+pending initiative. The header comment of `backend/seed.ts` lists every
+account and fixture and what QA should see.
 
+- Every viewer sees the same default feed: the seven OPEN requests. Each
+  user's matched/closed/fulfilled requests appear only under
+  `GET /posts?scope=mine` (the "my requests" view).
+- Committed outbox events are delivered inside the seed after every step, so
+  the users' Arabic notifications are already there at first login; nothing is
+  left pending for the server.
 - Run it **manually from an operator laptop only**, never from Render's build
   or start command, never from CI.
 - It refuses to run unless **all** of these hold: `PILOT_DEMO_SEED=enabled`,
-  `DEPLOYMENT_TIER=staging`, and **zero pilot users** in the target database.
+  `DEPLOYMENT_TIER=staging`, `NODE_ENV` is not `production`, and **zero pilot
+  users** in the target database. It is not idempotent by design: a second run
+  on a seeded database is refused (`DEMO_SEED_REQUIRES_EMPTY_PILOT_USERS`).
 - It prints **random passwords once**, to the terminal. Copy them straight into
   the out-of-band delivery channel for QA (see [QA_HANDOFF.md](QA_HANDOFF.md)).
   Never commit them, paste them into tickets or chat logs, or store them in
   the repository.
 - Command, from `backend/` with dev dependencies installed and `NODE_ENV`
-  unset (the seed refuses `NODE_ENV=production`):
+  unset. Use the Neon **direct** connection string: the seed does no DDL, but
+  it runs many interactive transactions and needs no pooler.
 
   ```bash
   PILOT_DEMO_SEED=enabled DEPLOYMENT_TIER=staging   DATABASE_URL='<Neon direct connection string>'   npx ts-node seed.ts
   ```
 
+  PowerShell (one line):
+
+  ```powershell
+  Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue; $env:PILOT_DEMO_SEED='enabled'; $env:DEPLOYMENT_TIER='staging'; $env:DATABASE_URL='<Neon direct connection string>'; npx ts-node seed.ts; Remove-Item Env:PILOT_DEMO_SEED, Env:DATABASE_URL
+  ```
+
   It admits users through the real invitation/challenge/setup chain and creates
   everything else through the public HTTP API of a temporary in-process app,
-  so every business rule and trigger applies. It ends by printing a suggested
-  `RETENTION_ACTOR_ID` (Super Admin 1); set it on Render.
+  so every business rule and trigger applies. It ends by printing the default
+  feed, each account's unread notification count, the credentials and a
+  suggested `RETENTION_ACTOR_ID` (Super Admin 1); set it on Render.
 - A failed run leaves partial data and the zero-pilot-users guard then refuses
-  a rerun: restore an empty Neon branch and run again.
-- Unset `PILOT_DEMO_SEED` afterwards. To re-seed, restore an empty Neon branch.
-  Never delete users by hand.
+  a rerun: reset the staging database (§2.3) and run again.
+- Unset `PILOT_DEMO_SEED` afterwards. Never delete users by hand: the W02
+  triggers forbid deleting PILOT rows.
+
+### 2.3 Staging reset and reseed (Neon)
+
+Use this only for the QA/defense **staging** database. `prisma migrate reset`
+does not work there: the W02 triggers refuse to delete PILOT rows, and the
+`w02_history_retention` migration creates the cluster-level role
+`w02_retention_executor`, which survives a schema or database drop. On Neon
+the database owner (`neondb_owner`) is not a superuser and, by the
+migration's design, keeps no membership or ADMIN option on that role. A second
+`migrate deploy` into a fresh database on the same branch therefore fails
+with `permission denied to grant role "w02_retention_executor"`, and the owner
+cannot `DROP ROLE` it from SQL either (both reproduced on PostgreSQL 16 with a
+non-superuser CREATEROLE owner). The role has to be removed through Neon's
+control plane together with the database.
+
+Prerequisites: `neonctl` (`npm i -g neonctl`, then `neonctl auth`), the project
+ID and the staging branch name (Neon console), and the database name and owner
+(normally `neondb` / `neondb_owner`).
+
+1. Suspend the Render service (Dashboard → Settings → Suspend) so nothing
+   holds connections or writes during the reset.
+2. Keep a rollback point (it costs nothing until it diverges):
+
+   ```bash
+   neonctl branches create --project-id <project> --parent <staging-branch> --name pre-reseed-$(date +%Y%m%d)
+   ```
+
+3. Drop the database, then the retention role (the role owns objects only in
+   that database, so delete the database first), then recreate the database:
+
+   ```bash
+   neonctl databases delete neondb --project-id <project> --branch <staging-branch>
+   neonctl roles list --project-id <project> --branch <staging-branch>          # expect w02_retention_executor listed
+   neonctl roles delete w02_retention_executor --project-id <project> --branch <staging-branch>
+   neonctl databases create --name neondb --owner-name neondb_owner --project-id <project> --branch <staging-branch>
+   ```
+
+   If `roles list` does not show `w02_retention_executor` or the delete is
+   refused, do not work around it in SQL. Instead start from a database that
+   never ran the migrations: a branch of the staging branch at a time before
+   the first migration (`neonctl branches create --project-id <project>
+   --parent <staging-branch>@<ISO timestamp> --name qa-empty`, only inside the
+   plan's history window) or a new Neon project. Point Render's
+   `DATABASE_URL` (pooled) and `DIRECT_DATABASE_URL` (direct) at it, then
+   continue with step 4.
+4. Apply the migrations through the **direct** endpoint (`backend/`):
+
+   ```bash
+   DIRECT_DATABASE_URL='<direct>' DATABASE_URL='<direct>' npx prisma migrate deploy
+   DIRECT_DATABASE_URL='<direct>' DATABASE_URL='<direct>' npx prisma migrate status   # 11 applied, none pending
+   ```
+
+   PowerShell: `$env:DIRECT_DATABASE_URL='<direct>'; $env:DATABASE_URL='<direct>'; npx prisma migrate deploy; npx prisma migrate status`
+5. Run the seed (§2.2, PowerShell one-liner) with the same direct string.
+6. On Render, set `RETENTION_ACTOR_ID` to the new Super Admin 1 ID printed by
+   the seed (the old IDs no longer exist), keep `PILOT_DEMO_SEED=disabled`,
+   then resume the service. The connection strings do not change when the
+   database is recreated on the same branch.
+7. Smoke: log in as two different users; both see the same seven OPEN
+   requests; each sees their own other requests under "my requests"; the
+   notification badge shows the seeded unread notifications.
+8. Delete the rollback branch once QA confirms the new data.
 
 ---
 
@@ -447,7 +529,7 @@ These are documented decisions, not bugs:
   Admin checks) needs the test authorizer fixtures moved to the provenance chain.
   Production rows are created and admitted in one transaction, and the demo seed
   admits every account, so no UNADMITTED account exists unless a seed run
-  crashes (then restore an empty Neon branch, §2.2).
+  crashes (then reset the staging database, §2.3).
 - Rotation of the TestSprite API key that was committed before W14 (removed
   from the scripts in W14; still present in git history).
 - Streaming storage interface, the legacy `userType`/`status` column drop, in-app chat,

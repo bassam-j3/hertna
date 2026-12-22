@@ -14,9 +14,47 @@
  * else is created through the PUBLIC HTTP API of an in-process app instance,
  * with mobile sessions, so every business rule and trigger applies.
  * Passwords are random and printed ONCE; nothing is written to disk.
+ * Committed outbox events are delivered inside the seed after every step, so
+ * QA sees the Arabic notifications immediately after logging in.
  *
  *   PILOT_DEMO_SEED=enabled DEPLOYMENT_TIER=staging \
- *   DATABASE_URL=<neon direct or pooled url> npx ts-node seed.ts
+ *   DATABASE_URL=<neon direct url> npx ts-node seed.ts
+ * Re-seeding a used database: docs/PILOT_RUNBOOK.md §2.2 (staging reseed).
+ *
+ * What QA should expect (phones are random +9639XXXXXXXX, printed at the end):
+ *
+ * Neighborhoods (Damascus, coarse centroids)
+ *   حي الميدان (تجريبي)        enabled   33.4975, 36.2985  (home of users 1-3)
+ *   حي المزة (تجريبي)          enabled   33.5030, 36.2550  (home of user 4)
+ *   حي غير مفعّل في التجربة      DISABLED  (exclusion demo; nothing listed)
+ *
+ * Accounts (all ADMITTED through invitation -> phone challenge -> setup)
+ *   super_admin  مدير النظام الأول      الميدان  (suggested RETENTION_ACTOR_ID)
+ *   super_admin  مديرة النظام الثانية   الميدان  (approves initiatives)
+ *   committee    عضو لجنة الحي         الميدان  (assigned; dispute adjudicator)
+ *   user         أبو خالد  (user1)     الميدان
+ *   user         أم سامر   (user2)     الميدان
+ *   user         رنا       (user3)     الميدان
+ *   user         سامي      (user4)     المزة
+ *
+ * OPEN requests: the default feed, identical for every viewer (newest first)
+ *   أبو خالد   سلم خشبي لمدة يومين             أدوات            الميدان
+ *   أم سامر    anonymous FOOD/ITEM x2         طعام (FOOD)      الميدان
+ *   رنا        معطف شتوي لطفل                  ملابس            الميدان
+ *   أم سامر    رف كتب صغير                     أثاث             الميدان
+ *   رنا        جهاز قياس ضغط لأسبوع            طبي              الميدان
+ *   سامي       مكواة ملابس ليوم واحد           مستلزمات منزلية  المزة
+ *   سامي       توصيل أغراض من السوق            نقل              المزة
+ *
+ * Lifecycle fixtures: never in the default feed; the owner sees each one under
+ * GET /posts?scope=mine with its availability
+ *   مثقب كهربائي (أبو خالد, أدوات)            MATCHED; helper أم سامر, exchange ACCEPTED
+ *   كرسي متحرك مؤقت (أم سامر, طبي)            MATCHED; LOAN ACTIVE, helper رنا, due in 7 days
+ *   مساعدة في نقل خزانة (رنا, أثاث)           FULFILLED; helper أبو خالد, COMPLETED, rated 5/5 both ways
+ *   بطانيات للشتاء (أبو خالد, ملابس)          CLOSED_UNFULFILLED; رنا cancelled before handover (reopenable)
+ *   غسالة صغيرة مستعملة (أم سامر, مستلزمات منزلية)  MATCHED; helper أبو خالد, dispute: committee
+ *                                             decision RESUME + notices, appeal by أم سامر
+ *   Initiatives: حملة تنظيف الحي (approved by SA2), ورشة إسعافات أولية (pending)
  */
 import 'dotenv/config';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
@@ -29,6 +67,7 @@ type Role = 'super_admin' | 'committee' | 'user';
 interface Actor {
   key: string;
   id: string;
+  hood: { id: string; city: string; name: string };
   name: string;
   role: Role;
   phone: string;
@@ -57,6 +96,8 @@ async function main() {
   assertSeedAllowed(process.env);
   // The in-process app is a seeding client only: no scheduler, no throttle.
   process.env.SCHEDULER_ENABLED = 'false';
+  // Delivery is driven explicitly after each step (below), not by the kick.
+  process.env.OUTBOX_KICK_ENABLED = 'false';
   process.env.THROTTLE_ENABLED = 'false';
   process.env.JWT_SECRET ||= secret();
   delete process.env.WEB_DIST_DIR;
@@ -69,7 +110,9 @@ async function main() {
     });
     if (pilotUsers > 0) refuse('DEMO_SEED_REQUIRES_EMPTY_PILOT_USERS');
 
-    // --- neighborhoods: one pilot-enabled, one NOT enabled (exclusion demo)
+    // --- neighborhoods: two pilot-enabled (so distance bands and the map show
+    // more than one place), one NOT enabled (exclusion demo). Centroids are
+    // coarse neighborhood estimates, never personal coordinates.
     const home = await prisma.neighborhood.create({
       data: {
         city: 'دمشق',
@@ -78,6 +121,16 @@ async function main() {
         pilotEnabled: true,
         centroidLat: 33.4975,
         centroidLng: 36.2985,
+      },
+    });
+    const mazzeh = await prisma.neighborhood.create({
+      data: {
+        city: 'دمشق',
+        name: 'حي المزة (تجريبي)',
+        slug: `mazzeh-demo-${randomUUID().slice(0, 8)}`,
+        pilotEnabled: true,
+        centroidLat: 33.503,
+        centroidLng: 36.255,
       },
     });
     await prisma.neighborhood.create({
@@ -94,10 +147,16 @@ async function main() {
     // --- accounts are created UNADMITTED, then admitted through the truthful
     // invitation -> phone challenge -> credential setup chain authorized by a
     // different Super Admin (W02 admission provenance triggers verify it).
-    const createUser = async (key: string, name: string, role: Role) => {
+    const createUser = async (
+      key: string,
+      name: string,
+      role: Role,
+      hood: Actor['hood'] = home,
+    ) => {
       const actor: Actor = {
         key,
         id: randomUUID(),
+        hood,
         name,
         role,
         phone: phone(),
@@ -110,9 +169,9 @@ async function main() {
           phone: actor.phone,
           normalizedPhone: actor.phone,
           passwordHash: await bcrypt.hash(actor.password, 12),
-          city: home.city,
-          neighborhood: home.name,
-          neighborhoodId: home.id,
+          city: hood.city,
+          neighborhood: hood.name,
+          neighborhoodId: hood.id,
           role,
           userType: role,
           status: 'active',
@@ -134,7 +193,7 @@ async function main() {
           secretHash: secret(),
           purpose: 'ADMISSION',
           normalizedPhone: actor.phone,
-          neighborhoodId: home.id,
+          neighborhoodId: actor.hood.id,
           authorizedById: authorizer.id,
           authorizedAt: new Date(t - 240_000),
           createdAt: new Date(t - 180_000),
@@ -148,7 +207,7 @@ async function main() {
           secretHash: secret(),
           purpose: 'ADMISSION',
           normalizedPhone: actor.phone,
-          neighborhoodId: home.id,
+          neighborhoodId: actor.hood.id,
           invitationId: invitation.id,
           authorizedById: authorizer.id,
           authorizedAt: new Date(t - 240_000),
@@ -168,7 +227,7 @@ async function main() {
           secretHash: secret(),
           purpose: 'ADMISSION',
           normalizedPhone: actor.phone,
-          neighborhoodId: home.id,
+          neighborhoodId: actor.hood.id,
           invitationId: invitation.id,
           phoneChallengeId: challenge.id,
           verificationReference: 'w14-demo-seed-proof',
@@ -199,8 +258,12 @@ async function main() {
       sa1,
     );
     await admitThrough(sa1, sa2);
-    const admit = async (key: string, name: string, role: Role) =>
-      admitThrough(await createUser(key, name, role), sa1);
+    const admit = async (
+      key: string,
+      name: string,
+      role: Role,
+      hood: Actor['hood'] = home,
+    ) => admitThrough(await createUser(key, name, role, hood), sa1);
 
     const committee = await admit('committee', 'عضو لجنة الحي', 'committee');
     await prisma.committeeAssignment.create({
@@ -215,7 +278,8 @@ async function main() {
     const u1 = await admit('user1', 'أبو خالد', 'user');
     const u2 = await admit('user2', 'أم سامر', 'user');
     const u3 = await admit('user3', 'رنا', 'user');
-    const actors = [sa1, sa2, committee, u1, u2, u3];
+    const u4 = await admit('user4', 'سامي', 'user', mazzeh);
+    const actors = [sa1, sa2, committee, u1, u2, u3, u4];
 
     // --- drive the real public API in-process
     // Loaded only after the guards and env overrides above (CommonJS require
@@ -231,6 +295,8 @@ async function main() {
       require('./src/http-exception.filter') as typeof import('./src/http-exception.filter');
     const { applyHttpHardening } =
       require('./src/security/http-hardening') as typeof import('./src/security/http-hardening');
+    const { JobsService } =
+      require('./src/jobs/jobs.service') as typeof import('./src/jobs/jobs.service');
     /* eslint-enable @typescript-eslint/no-require-imports */
     const app = await NestFactory.create<
       import('@nestjs/platform-express').NestExpressApplication
@@ -243,6 +309,7 @@ async function main() {
     app.setGlobalPrefix('api');
     await app.listen(0, '127.0.0.1');
     const base = `${await app.getUrl()}/api`.replace('[::1]', '127.0.0.1');
+    const jobs = app.get(JobsService);
 
     const call = async (
       actor: Actor | null,
@@ -265,6 +332,12 @@ async function main() {
           `SEED_STEP_FAILED ${method} ${path} ${response.status} ${text}`,
         );
       }
+      // Deliver this step's committed events now, as the server's outbox job
+      // would, before a later step bumps the exchange version and makes them
+      // stale (stale events are invalidated, not delivered).
+      if (method !== 'GET' && (await jobs.runJob('outbox')) !== 'ran') {
+        throw new Error('SEED_OUTBOX_DELIVERY_FAILED');
+      }
       return text ? (JSON.parse(text) as Record<string, unknown>) : {};
     };
 
@@ -277,18 +350,29 @@ async function main() {
         actor.token = String(login.token);
       }
 
+      // Categories are the Arabic labels the mobile app stores (NeedCategory)
+      // and both clients' filter chips recognise.
+      const CATEGORY = {
+        tools: 'أدوات',
+        furniture: 'أثاث',
+        clothing: 'ملابس',
+        medical: 'طبي',
+        household: 'مستلزمات منزلية',
+        transport: 'نقل',
+      } as const;
       const request = async (
         owner: Actor,
         title: string,
         description: string,
+        category: (typeof CATEGORY)[keyof typeof CATEGORY],
       ) =>
         String(
           (
             await call(owner, 'POST', '/posts', {
               title,
               description,
-              category: 'tools',
-              neighborhoodId: home.id,
+              category,
+              neighborhoodId: owner.hood.id,
             })
           ).id,
         );
@@ -329,8 +413,14 @@ async function main() {
         conditions: 'تسليم عند باب البناء مساءً',
       };
 
-      // OPEN ordinary + OPEN anonymous
-      await request(u1, 'سلم خشبي لمدة يومين', 'أحتاج سلماً لتركيب ستارة.');
+      // --- OPEN requests (the shared default feed), several categories,
+      // four owners and two neighborhoods, plus one anonymous request.
+      await request(
+        u1,
+        'سلم خشبي لمدة يومين',
+        'أحتاج سلماً لتركيب ستارة.',
+        CATEGORY.tools,
+      );
       await call(u2, 'POST', '/posts', {
         isAnonymous: true,
         anonymousCategoryCode: 'FOOD',
@@ -338,12 +428,42 @@ async function main() {
         anonymousQuantity: 2,
         neighborhoodId: home.id,
       });
+      await request(
+        u3,
+        'معطف شتوي لطفل',
+        'مقاس ست سنوات، لطفل في الحي.',
+        CATEGORY.clothing,
+      );
+      await request(
+        u2,
+        'رف كتب صغير',
+        'لترتيب كتب المدرسة في غرفة الأولاد.',
+        CATEGORY.furniture,
+      );
+      await request(
+        u3,
+        'جهاز قياس ضغط لأسبوع',
+        'لمتابعة ضغط والدتي بعد زيارة الطبيب.',
+        CATEGORY.medical,
+      );
+      await request(
+        u4,
+        'مكواة ملابس ليوم واحد',
+        'تعطلت المكواة قبل مناسبة عائلية.',
+        CATEGORY.household,
+      );
+      await request(
+        u4,
+        'توصيل أغراض من السوق',
+        'أكياس خضار من سوق الشيخ سعد إلى البيت.',
+        CATEGORY.transport,
+      );
 
       // MATCHED (accepted, before handover)
       await exchange(
         u1,
         u2,
-        await request(u1, 'مثقب كهربائي', 'لتعليق رفوف.'),
+        await request(u1, 'مثقب كهربائي', 'لتعليق رفوف.', CATEGORY.tools),
         donation,
       );
 
@@ -351,7 +471,12 @@ async function main() {
       const loanSwap = await exchange(
         u2,
         u3,
-        await request(u2, 'كرسي متحرك مؤقت', 'لأسبوع بعد عملية.'),
+        await request(
+          u2,
+          'كرسي متحرك مؤقت',
+          'لأسبوع بعد عملية.',
+          CATEGORY.medical,
+        ),
         {
           assistanceKind: 'LOAN',
           returnRequired: true,
@@ -365,7 +490,12 @@ async function main() {
       const doneSwap = await exchange(
         u3,
         u1,
-        await request(u3, 'مساعدة في نقل خزانة', 'الطابق الثالث بدون مصعد.'),
+        await request(
+          u3,
+          'مساعدة في نقل خزانة',
+          'الطابق الثالث بدون مصعد.',
+          CATEGORY.furniture,
+        ),
         {
           assistanceKind: 'SERVICE',
           returnRequired: false,
@@ -381,7 +511,12 @@ async function main() {
       const cancelSwap = await exchange(
         u1,
         u3,
-        await request(u1, 'بطانيات للشتاء', 'لعائلة نازحة في الحي.'),
+        await request(
+          u1,
+          'بطانيات للشتاء',
+          'لعائلة نازحة في الحي.',
+          CATEGORY.clothing,
+        ),
         donation,
       );
       await call(u3, 'POST', `/swaps/${cancelSwap}/cancel`, {
@@ -393,7 +528,12 @@ async function main() {
       const disputeSwap = await exchange(
         u2,
         u1,
-        await request(u2, 'غسالة صغيرة مستعملة', 'بحالة جيدة.'),
+        await request(
+          u2,
+          'غسالة صغيرة مستعملة',
+          'بحالة جيدة.',
+          CATEGORY.household,
+        ),
         donation,
       );
       const caseId = String(
@@ -462,6 +602,46 @@ async function main() {
         '/initiatives',
         initiative('ورشة إسعافات أولية'),
       );
+
+      // --- QA summary: the shared feed (same for every viewer) and the
+      // delivered, unread notifications per account.
+      interface FeedRow {
+        id: string;
+        title: string;
+        category: string;
+        availability: string | null;
+        isAnonymous: boolean;
+        distanceBand: string;
+        user?: { name: string } | null;
+        neighborhood: { name: string } | null;
+      }
+      const feedOf = async (actor: Actor) =>
+        (await call(
+          actor,
+          'GET',
+          `/posts?limit=50&originNeighborhoodId=${actor.hood.id}`,
+        )) as unknown as FeedRow[];
+      const feed = await feedOf(u1);
+      const feedIds = (rows: FeedRow[]) => rows.map((row) => row.id).join(',');
+      if (feedIds(await feedOf(u4)) !== feedIds(feed)) {
+        throw new Error('SEED_FEED_NOT_VIEWER_INDEPENDENT');
+      }
+      process.stdout.write('\nDefault feed (identical for every viewer):\n');
+      for (const row of feed) {
+        const owner = row.isAnonymous ? 'مجهول' : (row.user?.name ?? '-');
+        process.stdout.write(
+          `  ${row.availability ?? '-'}  ${row.category}  ${row.title}  | ${owner} | ${row.neighborhood?.name ?? '-'} | band from الميدان: ${row.distanceBand}\n`,
+        );
+      }
+      process.stdout.write('\nUnread notifications:\n');
+      for (const actor of actors) {
+        const { count } = (await call(
+          actor,
+          'GET',
+          '/notifications/unread-count',
+        )) as unknown as { count: number };
+        process.stdout.write(`  ${actor.name}: ${count}\n`);
+      }
     } finally {
       await app.close();
     }

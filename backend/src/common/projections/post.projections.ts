@@ -183,6 +183,7 @@ export const POST_AUDIENCE_SELECT = {
   anonymousCategoryCode: true,
   anonymousNeedCode: true,
   anonymousQuantity: true,
+  availability: true,
   neighborhood: { select: ENABLED_NEIGHBORHOOD_SELECT },
   user: { select: BROWSE_USER_SELECT },
 } satisfies Prisma.PostSelect;
@@ -255,6 +256,8 @@ export function serializeBrowsePost(
       anonymousCategoryCode: post.anonymousCategoryCode,
       anonymousNeedCode: post.anonymousNeedCode,
       anonymousQuantity: post.anonymousQuantity,
+      // Lifecycle state is not identifying; null only for legacy rows.
+      availability: post.availability,
       neighborhood,
       distanceBand,
       viewerIsOwner,
@@ -282,6 +285,7 @@ export function serializeBrowsePost(
           neighborhood: post.user.neighborhood,
         }
       : null,
+    availability: post.availability,
     neighborhood,
     distanceBand,
     viewerIsOwner,

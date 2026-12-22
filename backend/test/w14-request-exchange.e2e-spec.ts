@@ -136,9 +136,18 @@ describe('W14 API-created request through a full exchange', () => {
     expect(accepted.status).toBe(201);
     expect(payload(accepted).status).toBe('ACCEPTED');
 
-    // Matched requests leave default browse for others, not for the owner.
+    // Matched requests leave the default feed for everyone, the owner
+    // included; the owner finds them under scope=mine.
     expect(await browseIds(helper)).not.toContain(postId);
-    expect(await browseIds(requester)).toContain(postId);
+    expect(await browseIds(requester)).not.toContain(postId);
+    const mine = await fx
+      .http()
+      .get('/api/posts?scope=mine&limit=50')
+      .set(await bearer(requester));
+    expect(mine.status).toBe(200);
+    const mineRow = (mine.body as Body[]).find((row) => row.id === postId);
+    expect(mineRow?.availability).toBe('MATCHED');
+    expect(mineRow?.viewerIsOwner).toBe(true);
 
     // A matched request is no longer owner-editable or deletable.
     const edit = await fx

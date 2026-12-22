@@ -50,7 +50,15 @@ export interface FindPostsQuery {
   originNeighborhoodId?: unknown;
   limit?: unknown;
   offset?: unknown;
+  scope?: unknown;
 }
+
+/**
+ * Browse scopes. The default feed is viewer-independent: only requests that
+ * can still take applications. `mine` is the caller's own requests in every
+ * state except ARCHIVED.
+ */
+export const POST_SCOPES = ['mine'] as const;
 
 export interface FindPostQuery {
   lat?: unknown;
@@ -183,26 +191,41 @@ export class PostsService {
     const skip = boundedInteger(query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
     const origin = await this.resolveOrigin(query.originNeighborhoodId);
 
+    const scope = optionalString(query.scope, 'POST_FILTER_UNAVAILABLE');
+    if (
+      scope !== undefined &&
+      !(POST_SCOPES as readonly string[]).includes(scope)
+    ) {
+      throw new BadRequestException('POST_FILTER_UNAVAILABLE');
+    }
+    const mine = scope === 'mine';
+    if (mine && !viewerId) {
+      throw new BadRequestException('POST_FILTER_UNAVAILABLE');
+    }
+
     const and: Prisma.PostWhereInput[] = [
       REQUEST_AUDIENCE_WHERE,
       BROWSABLE_POST_NEIGHBORHOOD_WHERE,
-      // Default browse hides PILOT requests that can no longer take
-      // applications (matched/closed/fulfilled/archived); owners keep seeing
-      // their own in every state. Legacy rows (no availability) are unchanged.
-      {
-        OR: [
-          { availability: RequestAvailability.OPEN },
-          { availability: null },
-          ...(viewerId
-            ? [
-                {
-                  userId: viewerId,
-                  availability: { not: RequestAvailability.ARCHIVED },
-                },
-              ]
-            : []),
-        ],
-      },
+      mine
+        ? // The caller's own requests in every state but ARCHIVED (legacy
+          // rows without availability included).
+          {
+            userId: viewerId,
+            OR: [
+              { availability: null },
+              { availability: { not: RequestAvailability.ARCHIVED } },
+            ],
+          }
+        : // The default feed is identical for every viewer: only requests that
+          // can still take applications. Matched/closed/fulfilled/archived
+          // requests (the viewer's own included) live under `scope=mine`.
+          // Legacy rows (no availability) are unchanged.
+          {
+            OR: [
+              { availability: RequestAvailability.OPEN },
+              { availability: null },
+            ],
+          },
     ];
     if (category !== undefined) and.push({ category });
     if (search) {
