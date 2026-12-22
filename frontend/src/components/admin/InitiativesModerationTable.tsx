@@ -9,7 +9,7 @@ import {
 } from '../../types';
 
 export function InitiativesModerationTable() {
-  const { canReviewNeighborhood, currentUser } = useAuth();
+  const { canReviewNeighborhood, currentUser, ensureCsrf } = useAuth();
   const [rows, setRows] = useState<CommunityInitiative[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +69,7 @@ export function InitiativesModerationTable() {
       setBusyId(row.id);
       setRowError((current) => ({ ...current, [row.id]: '' }));
       try {
+        await ensureCsrf();
         await InitiativeService.reject(
           row.id,
           row.materialRevision,
@@ -86,6 +87,7 @@ export function InitiativesModerationTable() {
     setBusyId(row.id);
     setRowError((current) => ({ ...current, [row.id]: '' }));
     try {
+      await ensureCsrf();
       await InitiativeService.approve(
         row.id,
         row.materialRevision,

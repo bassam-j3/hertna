@@ -1,5 +1,6 @@
-import { apiFetch } from './apiClient';
+import apiClient, { apiFetch } from './apiClient';
 import type {
+  CaseEvidence,
   DisputeCase,
   NotificationItem,
   Rating,
@@ -62,7 +63,7 @@ export const DisputeService = {
   submit: (
     id: string,
     redactedSummary: string,
-    visibility: 'PARTIES' | 'RESTRICTED' = 'PARTIES',
+    visibility: 'SHARED' | 'RESTRICTED' = 'SHARED',
     statementReference = 'party-statement',
   ) =>
     apiFetch<unknown>(`/disputes/${encodeURIComponent(id)}/submissions`, {
@@ -73,6 +74,61 @@ export const DisputeService = {
         statementReference,
       }),
     }),
+
+  /**
+   * Upload a private case-evidence object (mirrors the mobile client): the
+   * file is stored PRIVATE with purpose CASE_EVIDENCE and only its id returns.
+   */
+  uploadEvidenceFile: async (file: File): Promise<string> => {
+    const form = new FormData();
+    form.append('visibility', 'PRIVATE');
+    form.append('purpose', 'CASE_EVIDENCE');
+    form.append('file', file, file.name);
+    // The instance default is JSON; axios would serialize FormData to JSON
+    // under that header. A multipart type lets the browser add the boundary.
+    const response = await apiClient.post<{ storedObjectId?: unknown }>(
+      '/uploads',
+      form,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    const storedObjectId = response.data?.storedObjectId;
+    if (typeof storedObjectId !== 'string' || !storedObjectId) {
+      throw new Error('EVIDENCE_UPLOAD_EMPTY');
+    }
+    return storedObjectId;
+  },
+
+  linkEvidence: (id: string, storedObjectId: string) =>
+    apiFetch<CaseEvidence>(`/disputes/${encodeURIComponent(id)}/evidence`, {
+      method: 'POST',
+      body: JSON.stringify({
+        storedObjectId,
+        variant: 'ORIGINAL',
+        visibility: 'REDACTED',
+        purpose: 'EVIDENCE_REVIEW',
+        readPurpose: 'EVIDENCE_REVIEW',
+      }),
+    }),
+
+  /**
+   * Evidence bytes are served no-store through the API only. They are read
+   * into memory and shown through a short-lived blob URL; never cached.
+   */
+  readEvidence: async (
+    id: string,
+    evidenceId: string,
+  ): Promise<{ blob: Blob; mediaType: string }> => {
+    const response = await apiClient.get<Blob>(
+      `/disputes/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`,
+      { responseType: 'blob' },
+    );
+    const header = response.headers['content-type'];
+    const mediaType =
+      typeof header === 'string' && header
+        ? header.split(';')[0].trim()
+        : response.data.type || 'application/octet-stream';
+    return { blob: response.data, mediaType };
+  },
 
   appeal: (id: string, reason: string) =>
     apiFetch<unknown>(`/disputes/${encodeURIComponent(id)}/appeal`, {

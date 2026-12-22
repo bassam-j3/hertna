@@ -3,11 +3,29 @@ import { useAuth } from '../../contexts/AuthContext';
 import { AdminService } from '../../services/adminService';
 import { errorMessage } from '../../services/apiClient';
 import { roleLabel } from '../../utils/roles';
-import { statusLabel } from '../../utils/labels';
+import { accountStatusLabel, statusLabel } from '../../utils/labels';
 import type { AccountRole, AdminUser, NeighborhoodAssignment } from '../../types';
 
+// ADR-0001: role/accountStatus are the authority for PILOT users. The legacy
+// userType/status pair is shown only for rows where the pilot field is null.
+function effectiveRole(user: AdminUser): string {
+  return user.role ?? user.userType;
+}
+
+function isActive(user: AdminUser): boolean {
+  return user.accountStatus != null
+    ? user.accountStatus === 'ACTIVE'
+    : user.status === 'active';
+}
+
+function effectiveStatusLabel(user: AdminUser): string {
+  return user.accountStatus != null
+    ? accountStatusLabel(user.accountStatus)
+    : statusLabel(user.status);
+}
+
 export function UserManagementTable() {
-  const { currentUser, neighborhoods } = useAuth();
+  const { currentUser, neighborhoods, ensureCsrf } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,6 +70,7 @@ export function UserManagementTable() {
     setBusyId(id);
     setError(null);
     try {
+      await ensureCsrf();
       await action();
       setVersion((value) => value + 1);
     } catch (err) {
@@ -84,6 +103,7 @@ export function UserManagementTable() {
     setAssignmentsBusy(true);
     setAssignmentsError(null);
     try {
+      await ensureCsrf();
       await AdminService.setAssignments(assignmentsFor, selectedNeighborhoods);
       setAssignmentsFor(null);
       setVersion((value) => value + 1);
@@ -134,6 +154,8 @@ export function UserManagementTable() {
       <div className="grid gap-2">
         {visible.map((user) => {
           const isSelf = user.id === currentUser?.id;
+          const role = effectiveRole(user);
+          const active = isActive(user);
           return (
             <article key={user.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -146,16 +168,16 @@ export function UserManagementTable() {
                       </span>
                     )}
                     <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-600">
-                      {roleLabel(user.userType as AccountRole)}
+                      {roleLabel(role as AccountRole)}
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        user.status === 'active'
+                        active
                           ? 'bg-emerald-50 text-emerald-800'
                           : 'bg-rose-50 text-rose-800'
                       }`}
                     >
-                      {statusLabel(user.status)}
+                      {effectiveStatusLabel(user)}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-stone-500">
@@ -170,15 +192,15 @@ export function UserManagementTable() {
                       <select
                         aria-label={`دور ${user.name}`}
                         value={
-                          user.userType === 'committee' || user.userType === 'super_admin'
-                            ? user.userType
+                          role === 'committee' || role === 'super_admin'
+                            ? role
                             : 'user'
                         }
                         disabled={busyId !== null}
                         onChange={(event) => {
-                          const role = event.target.value as AccountRole;
-                          if (!window.confirm(`تغيير دور ${user.name} إلى ${roleLabel(role)}؟`)) return;
-                          void run(user.id, () => AdminService.changeRole(user.id, role));
+                          const nextRole = event.target.value as AccountRole;
+                          if (!window.confirm(`تغيير دور ${user.name} إلى ${roleLabel(nextRole)}؟`)) return;
+                          void run(user.id, () => AdminService.changeRole(user.id, nextRole));
                         }}
                         className="rounded-xl border border-stone-300 px-2 py-1.5 text-xs"
                       >
@@ -186,7 +208,7 @@ export function UserManagementTable() {
                         <option value="committee">لجنة الحي</option>
                         <option value="super_admin">إدارة النظام</option>
                       </select>
-                      {user.userType === 'committee' && (
+                      {role === 'committee' && (
                         <button
                           type="button"
                           disabled={busyId !== null}
@@ -196,7 +218,7 @@ export function UserManagementTable() {
                           الأحياء المسندة
                         </button>
                       )}
-                      {user.status === 'active' ? (
+                      {active ? (
                         <button
                           type="button"
                           disabled={busyId !== null}

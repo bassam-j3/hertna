@@ -64,39 +64,6 @@ export const ItemService = {
     }),
 };
 
-/**
- * The live my-swaps snapshot intentionally omits postId. Reopen still needs
- * the cancelled request's post id. Resolve only the caller's own request by
- * its snapshot title through the authenticated browse endpoint; never guess a
- * foreign post and never expose another user's row.
- */
-export async function findOwnRequestForReopen(
-  title: string,
-  userId: string,
-  originNeighborhoodId?: string,
-): Promise<RequestPost | null> {
-  const matches: RequestPost[] = [];
-  for (const offset of [0, 50, 100]) {
-    const page = await ItemService.posts({
-      originNeighborhoodId,
-      limit: 50,
-      offset,
-    });
-    for (const post of page) {
-      if (!post.isAnonymous && post.user?.id === userId && post.title === title) {
-        matches.push(post);
-      }
-    }
-    if (page.length < 50) break;
-  }
-  if (matches.length === 0) return null;
-  matches.sort(
-    (a, b) =>
-      new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-  );
-  return matches[0];
-}
-
 export const DISTANCE_BAND_ORDER: DistanceBand[] = [
   'SAME_NEIGHBORHOOD',
   'NEARBY',

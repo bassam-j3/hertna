@@ -174,12 +174,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const logout = useCallback(async () => {
+    // Fresh CSRF token per mutation; logout still resets locally on failure.
+    await AuthService.issueCsrf().catch(() => undefined);
     await AuthService.logout();
     setAuthNotice('تم تسجيل الخروج.');
     resetUserScopedState();
   }, [resetUserScopedState]);
 
   const logoutAllDevices = useCallback(async () => {
+    await AuthService.issueCsrf();
     await AuthService.logoutAll();
     setAuthNotice('تم إنهاء كل الجلسات.');
     resetUserScopedState();

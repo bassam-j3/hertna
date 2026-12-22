@@ -5,6 +5,57 @@ import {
   resetPilotFixtures,
   browserFixtureInfo,
 } from './pilot-fixtures';
+import { makeAdmittedActor, makePilotAuthorizer } from './w06-fixtures';
+import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+
+/**
+ * Real PILOT/ADMITTED browser actors. The shared W00 aliases stay schema-
+ * default QUARANTINED (and are asserted to be rejected at the web login wall);
+ * these two are admitted through the same truthful invitation -> phone
+ * challenge -> credential setup chain the W06/W14 e2e suites use, in their own
+ * pilot-enabled neighborhood. No auth rule or trigger is bypassed.
+ */
+async function makeBrowserPilotActors(prisma: PrismaClient) {
+  const neighborhood = await prisma.neighborhood.create({
+    data: {
+      city: 'W14 browser synthetic city',
+      name: 'W14 browser synthetic neighborhood',
+      slug: `w14-browser-${randomUUID()}`,
+      pilotEnabled: true,
+      centroidLat: 11.1,
+      centroidLng: -21.9,
+    },
+  });
+  const authorizer = await makePilotAuthorizer(prisma, neighborhood.id);
+  const requester = await makeAdmittedActor(
+    prisma,
+    neighborhood.id,
+    'browser-requester',
+    authorizer.id,
+  );
+  const helper = await makeAdmittedActor(
+    prisma,
+    neighborhood.id,
+    'browser-helper',
+    authorizer.id,
+  );
+  const describe = (
+    actor: { id: string; phone: string; password: string },
+    label: string,
+  ) => ({
+    id: actor.id,
+    name: `W06 admitted ${label}`,
+    phone: actor.phone,
+    password: actor.password,
+  });
+  return {
+    neighborhoodId: neighborhood.id,
+    neighborhoodName: neighborhood.name,
+    requester: describe(requester, 'browser-requester'),
+    helper: describe(helper, 'browser-helper'),
+  };
+}
 
 export async function startOwnedServer() {
   assertOwnedDatabase();
@@ -48,6 +99,7 @@ export async function startOwnedServer() {
     await app.init();
     const fixtures = await makePilotFixtures();
     await resetPilotFixtures(prisma, fixtures);
+    const pilot = await makeBrowserPilotActors(prisma);
     if (process.env.HARETNA_W00_FAIL_API_START === '1') {
       throw new Error('W00_INJECTED_API_STARTUP_FAILURE');
     }
@@ -57,7 +109,7 @@ export async function startOwnedServer() {
       throw new Error('W00_API_BINDING_FAILED');
     return {
       apiUrl: `${apiUrl}/api`,
-      fixtures: browserFixtureInfo(fixtures),
+      fixtures: { ...browserFixtureInfo(fixtures), pilot },
       close,
     };
   } catch (error) {

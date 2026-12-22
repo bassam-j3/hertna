@@ -3,12 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { AuthService } from '../services/authService';
+import { RatingService } from '../services/communityService';
 import { errorMessage } from '../services/apiClient';
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { SupportTicketModal } from '../components/profile/SupportTicketModal';
 import { roleLabel } from '../utils/roles';
 import { clientClassLabel, transportLabel } from '../utils/labels';
-import type { AuthSession } from '../types';
+import type { AuthSession, Reputation } from '../types';
 
 export function ProfileView() {
   const {
@@ -34,6 +35,8 @@ export function ProfileView() {
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
+  const [reputation, setReputation] = useState<Reputation | null>(null);
+  const [reputationError, setReputationError] = useState<string | null>(null);
 
   const loadSessions = useCallback(async () => {
     setSessionsLoading(true);
@@ -51,6 +54,26 @@ export function ProfileView() {
   useEffect(() => {
     void loadSessions();
   }, [loadSessions, currentUser?.id]);
+
+  // Reputation comes from the dedicated ratings projection (verified PILOT
+  // completions only), not from client-side arithmetic.
+  useEffect(() => {
+    const userId = currentUser?.id;
+    setReputation(null);
+    setReputationError(null);
+    if (!userId) return;
+    let active = true;
+    RatingService.reputation(userId)
+      .then((row) => {
+        if (active) setReputation(row);
+      })
+      .catch((err) => {
+        if (active) setReputationError(errorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
 
   if (!currentUser) return null;
 
@@ -102,10 +125,13 @@ export function ProfileView() {
     }
   };
 
-  const ratingText =
-    currentUser.ratingCount === 0
+  const ratingText = !reputation
+    ? reputationError
+      ? 'غير متاح'
+      : '…'
+    : reputation.ratingCount === 0 || reputation.ratingAverage === null
       ? 'لا توجد تقييمات بعد'
-      : `${currentUser.ratingAverage ?? '—'} من 5`;
+      : `${reputation.ratingAverage.toLocaleString('ar-SY')} من 5`;
 
   return (
     <div className="space-y-5">
@@ -181,11 +207,13 @@ export function ProfileView() {
             <div className="rounded-2xl bg-stone-50 p-3">
               <p className="text-xs text-stone-500">التقييم الموثّق</p>
               <p className="mt-1 text-lg font-extrabold text-stone-900">{ratingText}</p>
-              <p className="text-[11px] text-stone-400">{currentUser.ratingCount} تقييم</p>
+              <p className="text-[11px] text-stone-400" data-testid="reputation-count">
+                {reputation ? `${reputation.ratingCount} تقييم` : reputationError ?? 'جارٍ التحميل'}
+              </p>
             </div>
             <div className="rounded-2xl bg-stone-50 p-3">
               <p className="text-xs text-stone-500">مساعدات مكتملة</p>
-              <p className="mt-1 text-lg font-extrabold text-stone-900">{currentUser.completedHelpCount}</p>
+              <p className="mt-1 text-lg font-extrabold text-stone-900">{reputation ? reputation.completedHelpCount : '…'}</p>
               <p className="text-[11px] text-stone-400">إتمام ثنائي فقط</p>
             </div>
             <div className="rounded-2xl bg-stone-50 p-3">
