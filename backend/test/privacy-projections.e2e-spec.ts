@@ -305,10 +305,29 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
       ],
     });
 
+    // viewerIsOwner is false for every non-author row in the feed.
+    const feedRows = listRows(feed.body);
+    requireCondition(
+      feedRows.every((row) => row.viewerIsOwner === false),
+      'W04_PRIVACY_FEED_VIEWER_OWNER',
+    );
+
     const detail = await http()
       .get(`/api/posts/${seeds.ordinaryId}`)
       .auth(foreign, { type: 'bearer' });
     requireStatus(detail, 200);
+    requireCondition(
+      objectBody(detail.body).viewerIsOwner === false,
+      'W04_PRIVACY_DETAIL_VIEWER_OWNER',
+    );
+    const ownDetail = await http()
+      .get(`/api/posts/${seeds.ordinaryId}`)
+      .auth(requester, { type: 'bearer' });
+    requireStatus(ownDetail, 200);
+    requireCondition(
+      objectBody(ownDetail.body).viewerIsOwner === true,
+      'W04_PRIVACY_OWN_DETAIL_VIEWER_OWNER',
+    );
     assertNoPrivateData(detail.body, {
       privateValues: fixtures.privateValues,
       forbiddenKeys: [
@@ -392,6 +411,11 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
       requireCondition(
         body.title === anonymousPostContent('FOOD', 'ITEM', 2).title,
         'W04_PRIVACY_ANON_CONTENT',
+      );
+      // Only the author learns the request is theirs; nobody else can tell.
+      requireCondition(
+        body.viewerIsOwner === (alias === 'helperTwo'),
+        'W04_PRIVACY_ANON_VIEWER_OWNER',
       );
       for (const key of forbidden) {
         requireCondition(!(key in body), 'W04_PRIVACY_ANON_AUTHOR');

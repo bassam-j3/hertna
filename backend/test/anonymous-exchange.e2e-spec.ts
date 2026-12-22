@@ -102,6 +102,7 @@ describe('A41 helpers apply to anonymous requests without de-anonymization', () 
         neighborhoodId: fx.neighborhoodId,
       });
     requireStatus(created, 201);
+    requireCondition(body(created).viewerIsOwner === true, 'A41_CREATE_OWNER');
     return body(created).id as string;
   }
 
@@ -187,7 +188,40 @@ describe('A41 helpers apply to anonymous requests without de-anonymization', () 
       .set('Authorization', await fx.bearer(fx.helper));
     requireStatus(detail, 200);
     requireCondition(body(detail).title === generatedTitle, 'A41_POST_TITLE');
+    requireCondition(
+      body(detail).viewerIsOwner === false,
+      'A41_HELPER_NOT_OWNER',
+    );
     probe(detail.body);
+
+    // The author recognises their own anonymous request, in detail and feed,
+    // without any author field being added.
+    const ownDetail = await fx
+      .http()
+      .get(`/api/posts/${postId}`)
+      .set('Authorization', await fx.bearer(fx.requester));
+    requireStatus(ownDetail, 200);
+    requireCondition(
+      body(ownDetail).viewerIsOwner === true,
+      'A41_OWNER_DETAIL',
+    );
+    for (const key of ['user', 'userId', 'author', 'authorId']) {
+      requireCondition(!(key in body(ownDetail)), 'A41_OWNER_NO_AUTHOR_KEY');
+    }
+    for (const actor of [fx.requester, fx.helper, fx.outsider]) {
+      const feed = await fx
+        .http()
+        .get('/api/posts?category=FOOD')
+        .set('Authorization', await fx.bearer(actor));
+      requireStatus(feed, 200);
+      const row = rows(feed.body).find((item) => item.id === postId);
+      requireCondition(!!row, 'A41_FEED_ROW');
+      requireCondition(
+        row?.viewerIsOwner === (actor === fx.requester),
+        'A41_FEED_VIEWER_OWNER',
+      );
+      if (actor !== fx.requester) probeValues(feed.body, requesterPrivate);
+    }
 
     // The helper can apply; the snapshot carries only the alias and the
     // generated title.
