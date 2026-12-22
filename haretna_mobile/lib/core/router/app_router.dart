@@ -21,11 +21,14 @@ import '../../features/swaps/presentation/screens/my_swaps_screen.dart';
 import '../../features/swaps/presentation/screens/swap_detail_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  // read + listen, never watch: watching would rebuild the GoRouter (back at
+  // /splash, re-running the session check) on every auth state change.
   final authNotifier =
-      ValueNotifier<AuthState>(ref.watch(authControllerProvider));
+      ValueNotifier<AuthState>(ref.read(authControllerProvider));
   ref.listen<AuthState>(authControllerProvider, (_, next) {
     authNotifier.value = next;
   });
+  ref.onDispose(authNotifier.dispose);
 
   bool isPublic(String location) {
     return location == '/login' ||
@@ -47,10 +50,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
 
       if (!authState.isAuthenticated) {
-        if (isPublic(location) || isSplash) {
-          return null;
-        }
-        return '/login';
+        // Splash only waits for the session check; once it settles as
+        // unauthenticated (e.g. fresh install) it must move on to login.
+        return isPublic(location) ? null : '/login';
       }
 
       if (isSplash || isPublic(location)) {
