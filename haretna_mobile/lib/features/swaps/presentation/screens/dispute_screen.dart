@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+
 import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/swap.dart';
 import '../controllers/dispute_controller.dart';
+import '../widgets/swap_ui.dart';
 import '../../../../shared/widgets/back_navigation.dart';
 
 /// Participant-facing dispute view.
@@ -160,7 +162,7 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                   onRetry: () => ref.read(provider.notifier).load(),
                 )
               : RefreshIndicator(
-                  color: AppColors.primary,
+                  color: context.haretna.primary,
                   onRefresh: () => ref.read(provider.notifier).load(),
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -168,22 +170,22 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                     children: [
                       if (state.errorMessage != null)
                         _Banner(
-                          color: AppColors.errorContainer,
+                          color: context.haretna.errorContainer,
                           icon: Icons.error_outline,
                           text: state.errorMessage!,
-                          textColor: AppColors.onErrorContainer,
+                          textColor: context.haretna.onErrorContainer,
                         ),
                       if (state.noticeMessage != null)
                         _Banner(
-                          color: AppColors.primarySurface,
+                          color: context.haretna.primarySurface,
                           icon: Icons.check_circle_outline,
                           text: state.noticeMessage!,
                         ),
                       _CaseCard(dispute: dispute),
                       if (dispute.held) ...[
                         const SizedBox(height: 10),
-                        const _Banner(
-                          color: AppColors.urgentHeroBg,
+                        _Banner(
+                          color: context.haretna.urgentHeroBg,
                           icon: Icons.pause_circle_outline,
                           text:
                               'التبادل مجمّد أثناء مراجعة النزاع. لا يمكن تنفيذ إلغاء أو إكمال عادي حتى يصدر قرار نهائي.',
@@ -196,11 +198,11 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (dispute.submissions.isEmpty)
-                              const Text(
+                              Text(
                                 'لا توجد إفادات مسجّلة بعد.',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.textSecondary,
+                                  color: context.haretna.textSecondary,
                                 ),
                               ),
                             for (final submission in dispute.submissions)
@@ -248,29 +250,29 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'تُرفع الأدلة كملفات خاصة وتُربط بالنزاع كنسخة مقيّدة. لا تُخزَّن نسخة محلية على الجهاز، وتُعرض مؤقتاً عند الطلب فقط.',
                               style: TextStyle(
                                 fontSize: 12,
                                 height: 1.5,
-                                color: AppColors.textSecondary,
+                                color: context.haretna.textSecondary,
                               ),
                             ),
                             const SizedBox(height: 10),
                             if (dispute.evidence.isEmpty)
-                              const Text(
+                              Text(
                                 'لا توجد أدلة مرفوعة.',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.textMuted,
+                                  color: context.haretna.textMuted,
                                 ),
                               ),
                             for (final evidence in dispute.evidence)
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: const Icon(
+                                leading: Icon(
                                   Icons.attach_file_rounded,
-                                  color: AppColors.textSecondary,
+                                  color: context.haretna.textSecondary,
                                 ),
                                 title: Text(
                                   evidence.variant == 'REDACTED'
@@ -357,10 +359,10 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                                     children: [
                                       Text(
                                         'يمكنك تقديم استئناف واحد قبل ${formatDateTime(notice.deadlineAt)}. يتحقق الخادم من الأهلية والمدة.',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12.5,
                                           height: 1.5,
-                                          color: AppColors.textSecondary,
+                                          color: context.haretna.textSecondary,
                                         ),
                                       ),
                                       const SizedBox(height: 10),
@@ -396,8 +398,8 @@ class _DisputeScreenState extends ConsumerState<DisputeScreen> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      const _Banner(
-                        color: AppColors.surfaceLow,
+                      _Banner(
+                        color: context.haretna.surfaceLow,
                         icon: Icons.info_outline,
                         text:
                             'لا يوجد في التطبيق أي إجراء إداري أو تعديل لقرار المراجعة. تُعرض لك بياناتك المشاركة في هذه الحالة فقط.',
@@ -416,15 +418,27 @@ class _CaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return SwapSurface(
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  margin: const EdgeInsetsDirectional.only(end: 10),
+                  decoration: BoxDecoration(
+                    color: context.haretna.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.gavel_rounded,
+                    size: 20,
+                    color: context.haretna.error,
+                  ),
+                ),
                 Expanded(
                   child: Text(
                     dispute.phase?.label ?? 'حالة غير معروفة',
@@ -436,9 +450,9 @@ class _CaseCard extends StatelessWidget {
                 ),
                 Text(
                   'النسخة ${dispute.version}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
-                    color: AppColors.textMuted,
+                    color: context.haretna.textMuted,
                   ),
                 ),
               ],
@@ -446,9 +460,9 @@ class _CaseCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'فُتح ${formatDateTime(dispute.openedAt)}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
-                color: AppColors.textSecondary,
+                color: context.haretna.textSecondary,
               ),
             ),
             if (dispute.finalOutcome != null) ...[
@@ -464,14 +478,13 @@ class _CaseCard extends StatelessWidget {
             if (dispute.isClosed && dispute.finalClosedAt != null)
               Text(
                 'أُغلق ${formatDateTime(dispute.finalClosedAt)}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
-                  color: AppColors.textMuted,
+                  color: context.haretna.textMuted,
                 ),
               ),
           ],
         ),
-      ),
     );
   }
 }
@@ -489,8 +502,8 @@ class _SubmissionTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isMine ? AppColors.primarySurface : AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
+        color: isMine ? context.haretna.primarySurface : context.haretna.surfaceLow,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -508,9 +521,9 @@ class _SubmissionTile extends StatelessWidget {
               ),
               Text(
                 relativeTime(submission.submittedAt),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
-                  color: AppColors.textMuted,
+                  color: context.haretna.textMuted,
                 ),
               ),
             ],
@@ -542,8 +555,8 @@ class _DecisionTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
+        color: context.haretna.surfaceLow,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -561,9 +574,9 @@ class _DecisionTile extends StatelessWidget {
               ),
               Text(
                 'النسخة ${decision.version}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
-                  color: AppColors.textMuted,
+                  color: context.haretna.textMuted,
                 ),
               ),
             ],
@@ -578,18 +591,18 @@ class _DecisionTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             formatDateTime(decision.decidedAt),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10.5,
-              color: AppColors.textMuted,
+              color: context.haretna.textMuted,
             ),
           ),
           if (notice != null) ...[
             const SizedBox(height: 6),
             Text(
               'إشعار لك: ${notice.transport ?? 'داخل التطبيق'} • الموعد النهائي ${formatDateTime(notice.deadlineAt)}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textSecondary,
+                color: context.haretna.textSecondary,
                 height: 1.4,
               ),
             ),
@@ -618,8 +631,8 @@ class _EvidencePreview extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
+        color: context.haretna.surfaceLow,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -668,27 +681,19 @@ class _Section extends StatelessWidget {
 
   const _Section({required this.title, required this.child});
 
+  static const Map<String, IconData> _icons = {
+    'الإفادات': Icons.record_voice_over_outlined,
+    'الأدلة': Icons.attach_file_rounded,
+    'القرارات والإشعارات': Icons.gavel_outlined,
+    'الاستئناف': Icons.balance_outlined,
+  };
+
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
+    return SwapSection(
+      title: title,
+      icon: _icons[title] ?? Icons.info_outline_rounded,
+      child: child,
     );
   }
 }
@@ -714,12 +719,12 @@ class _Banner extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: textColor),
+          Icon(icon, size: 18, color: textColor ?? context.haretna.textSecondary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -747,7 +752,7 @@ class _LoadError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.gavel_outlined, color: AppColors.error, size: 46),
+            Icon(Icons.gavel_outlined, color: context.haretna.error, size: 46),
             const SizedBox(height: 10),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),

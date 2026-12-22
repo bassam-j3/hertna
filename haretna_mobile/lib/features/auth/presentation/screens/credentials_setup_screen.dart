@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+
 import '../../../../shared/widgets/app_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
+import '../widgets/auth_ui.dart';
 
 class CredentialsSetupScreen extends ConsumerStatefulWidget {
   final bool phoneChange;
@@ -76,36 +77,22 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Text(
-                    widget.phoneChange
+                AuthHeader(
+                  icon: widget.phoneChange ? Icons.phone_iphone_rounded : Icons.password_rounded,
+                  title: widget.phoneChange ? 'رمز تغيير الهاتف' : 'رمز الإعداد من المشرف',
+                  subtitle: widget.phoneChange
                         ? 'أدخل رمز تغيير الهاتف الذي سلّمه المشرف بعد التحقق من الرقم الجديد. لا يتم تغيير الهاتف من الملف الشخصي مباشرة.'
                         : 'أدخل رمز الإعداد الذي سلّمه المشرف ثم اختر كلمة مرور. بعد النجاح سجّل الدخول بالهاتف المرتبط وكلمة المرور الجديدة.',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.6,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
                 ),
-                const SizedBox(height: 18),
                 if (state.errorMessage != null)
-                  _Banner(
+                  AuthNotice(
                     text: state.errorMessage!,
-                    color: AppColors.error,
-                    background: AppColors.errorContainer,
+                    tone: AuthTone.error,
                   ),
                 if (state.noticeMessage != null)
-                  _Banner(
+                  AuthNotice(
                     text: state.noticeMessage!,
-                    color: AppColors.primary,
-                    background: AppColors.primarySurface,
+                    tone: AuthTone.success,
                   ),
                 AuthTextField(
                   controller: _tokenController,
@@ -167,30 +154,6 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Banner extends StatelessWidget {
-  final String text;
-  final Color color;
-  final Color background;
-  const _Banner({
-    required this.text,
-    required this.color,
-    required this.background,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(text, style: TextStyle(color: color, fontSize: 13, height: 1.5)),
     );
   }
 }

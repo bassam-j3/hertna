@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+
 
 class RatingResult {
   final int rating;
@@ -17,7 +18,7 @@ class RatingSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.surfaceLowest,
+      backgroundColor: context.haretna.surfaceLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -48,17 +49,28 @@ class _RatingSheetState extends State<RatingSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: context.haretna.border,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
           const Text(
             'تقييم الطرف الآخر',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'تقييم واحد لكل طرف بعد اكتمال موثّق ثنائياً. لا يمكن تقييم تبادل ملغى أو غير مكتمل.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.textSecondary,
+              color: context.haretna.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
@@ -70,7 +82,7 @@ class _RatingSheetState extends State<RatingSheet> {
                 onPressed: () => setState(() => _rating = value),
                 icon: Icon(
                   value <= _rating ? Icons.star_rounded : Icons.star_outline,
-                  color: AppColors.accent,
+                  color: context.haretna.brandGold,
                   size: 34,
                 ),
               );

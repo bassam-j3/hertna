@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../../core/constants/app_colors.dart';
 import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/theme/theme_mode_controller.dart';
 import '../../../../core/utils/display.dart';
@@ -29,7 +28,7 @@ class ProfileScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.surfaceLowest,
+      backgroundColor: context.haretna.surfaceLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -52,12 +51,12 @@ class ProfileScreen extends ConsumerWidget {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'لا يمكن تغيير رقم الهاتف من هنا. تغيير الهاتف يحتاج مساراً مشرفاً عبر لجنة الحي.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.5,
-                    color: AppColors.textSecondary,
+                    color: context.haretna.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -133,7 +132,7 @@ class ProfileScreen extends ConsumerWidget {
   void _showAvatarSheet(BuildContext context, WidgetRef ref) {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surfaceLowest,
+      backgroundColor: context.haretna.surfaceLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -151,10 +150,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(
-                  Icons.photo_library_rounded,
-                  color: AppColors.primary,
-                ),
+                leading: const _IconChip(Icons.photo_library_rounded),
                 title: const Text('المعرض'),
                 onTap: () => _pickAvatar(
                   sheetContext,
@@ -163,10 +159,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(
-                  Icons.camera_alt_rounded,
-                  color: AppColors.primary,
-                ),
+                leading: const _IconChip(Icons.camera_alt_rounded),
                 title: const Text('الكاميرا'),
                 onTap: () => _pickAvatar(
                   sheetContext,
@@ -208,7 +201,7 @@ class ProfileScreen extends ConsumerWidget {
       body: user == null
           ? const Center(child: Text('لا توجد جلسة نشطة.'))
           : RefreshIndicator(
-              color: AppColors.primary,
+              color: context.haretna.primary,
               onRefresh: () =>
                   ref.read(authControllerProvider.notifier).refreshUser(),
               child: ListView(
@@ -216,21 +209,21 @@ class ProfileScreen extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                 children: [
                   if (auth.isOffline)
-                    const _Banner(
-                      color: AppColors.urgentHeroBg,
+                    _Banner(
+                      color: context.haretna.urgentHeroBg,
                       icon: Icons.wifi_off_rounded,
                       text:
                           'وضع غير متصل: هذه نسخة محفوظة من ملفك. لا يمكن تعديل الملف أو الصورة أو فتح الجلسات.',
                     ),
                   if (auth.errorMessage != null)
                     _Banner(
-                      color: AppColors.errorContainer,
+                      color: context.haretna.errorContainer,
                       icon: Icons.error_outline,
                       text: auth.errorMessage!,
                     ),
                   if (auth.noticeMessage != null)
                     _Banner(
-                      color: AppColors.primarySurface,
+                      color: context.haretna.primarySurface,
                       icon: Icons.info_outline,
                       text: auth.noticeMessage!,
                     ),
@@ -246,15 +239,11 @@ class ProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   const _AppearanceCard(),
                   const SizedBox(height: 12),
-                  Card(
-                    margin: EdgeInsets.zero,
+                  _ProfileCard(
                     child: Column(
                       children: [
                         ListTile(
-                          leading: const Icon(
-                            Icons.devices_rounded,
-                            color: AppColors.primary,
-                          ),
+                          leading: const _IconChip(Icons.devices_rounded),
                           title: const Text('الجلسات والأجهزة'),
                           subtitle: const Text(
                             'راجع الجلسات النشطة وألغِ الأخرى.',
@@ -266,10 +255,7 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                         const Divider(height: 1),
                         ListTile(
-                          leading: const Icon(
-                            Icons.lock_reset_rounded,
-                            color: AppColors.primary,
-                          ),
+                          leading: const _IconChip(Icons.lock_reset_rounded),
                           title: const Text('استعادة الحساب أو تغيير الهاتف'),
                           subtitle: const Text(
                             'يُصدر الرمز عبر لجنة الحي فقط. لا يوجد إرسال SMS في هذا الإصدار.',
@@ -284,6 +270,13 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 18),
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: context.haretna.error,
+                      side: BorderSide(
+                        color: context.haretna.error.withValues(alpha: 0.6),
+                      ),
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     onPressed: auth.isSubmitting
                         ? null
                         : () => ref
@@ -293,13 +286,13 @@ class ProfileScreen extends ConsumerWidget {
                     label: const Text('تسجيل الخروج'),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'تسجيل الخروج يمسح رموز الجلسة والملف المحفوظ وخريطة التبادلات من هذا الجهاز.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
                       height: 1.5,
-                      color: AppColors.textMuted,
+                      color: context.haretna.textMuted,
                     ),
                   ),
                 ],
@@ -317,104 +310,163 @@ class _HeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
     final user = auth.user!;
     final avatar = resolveMediaUrl(user.avatar);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                CircleAvatar(
-                  radius: 44,
-                  backgroundColor: AppColors.primarySurface,
-                  backgroundImage: avatar == null ? null : NetworkImage(avatar),
-                  child: avatar == null
-                      ? Text(
-                          user.name.trim().isEmpty
-                              ? 'ح'
-                              : user.name.trim().substring(0, 1),
-                          style: const TextStyle(
-                            fontSize: 30,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        )
-                      : null,
+    return _ProfileCard(
+      child: Stack(
+        children: [
+          // Decorative tinted band, as in the Stitch user header.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 72,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                  colors: [
+                    c.primary.withValues(alpha: context.isDarkMode ? 0.22 : 0.12),
+                    c.brandGold.withValues(alpha: context.isDarkMode ? 0.12 : 0.08),
+                  ],
                 ),
-                if (onAvatarTap != null)
-                  PositionedDirectional(
-                    bottom: 0,
-                    end: 0,
-                    child: GestureDetector(
-                      onTap: onAvatarTap,
-                      child: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(19)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: c.card,
                           shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
                         ),
-                        child: const Icon(
-                          Icons.camera_alt_rounded,
-                          size: 16,
-                          color: Colors.white,
+                        child: CircleAvatar(
+                          radius: 44,
+                          backgroundColor: c.primarySurface,
+                          backgroundImage:
+                              avatar == null ? null : NetworkImage(avatar),
+                          child: avatar == null
+                              ? Text(
+                                  user.name.trim().isEmpty
+                                      ? 'ح'
+                                      : user.name.trim().substring(0, 1),
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.bold,
+                                    color: c.primary,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                      if (onAvatarTap != null)
+                        PositionedDirectional(
+                          bottom: 0,
+                          end: 0,
+                          child: Semantics(
+                            button: true,
+                            label: 'تغيير الصورة',
+                            child: GestureDetector(
+                              onTap: onAvatarTap,
+                              child: Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: c.primaryFill,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c.card, width: 2),
+                                ),
+                                child: Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 16,
+                                  color: c.onPrimaryFill,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  user.name,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.place_outlined, size: 15, color: c.textSecondary),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        user.neighborhood?.trim().isNotEmpty == true
+                            ? '${user.neighborhood}${user.city?.trim().isNotEmpty == true ? '، ${user.city}' : ''}'
+                            : 'الحي غير محدد',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: c.textSecondary,
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              user.name,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              alignment: WrapAlignment.center,
-              children: [
-                if (user.phoneVerified)
-                  const _Badge(
-                    icon: Icons.phone_android_rounded,
-                    label: 'هاتف موثّق',
-                    color: AppColors.primary,
-                  ),
-                if (user.admission == 'ADMITTED')
-                  const _Badge(
-                    icon: Icons.verified_user_outlined,
-                    label: 'عضوية معتمدة',
-                    color: AppColors.success,
-                  ),
-                _Badge(
-                  icon: Icons.badge_outlined,
-                  label: user.userType == 'user'
-                      ? 'مستخدم عادي'
-                      : user.userType,
-                  color: AppColors.textSecondary,
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (user.phoneVerified)
+                      _Badge(
+                        icon: Icons.phone_android_rounded,
+                        label: 'هاتف موثّق',
+                        color: c.primary,
+                      ),
+                    if (user.admission == 'ADMITTED')
+                      _Badge(
+                        icon: Icons.verified_user_outlined,
+                        label: 'عضوية معتمدة',
+                        color: c.success,
+                      ),
+                    _Badge(
+                      icon: Icons.badge_outlined,
+                      label: user.userType == 'user'
+                          ? 'مستخدم عادي'
+                          : user.userType,
+                      color: c.textSecondary,
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              user.neighborhood?.trim().isNotEmpty == true
-                  ? '${user.neighborhood}${user.city?.trim().isNotEmpty == true ? '، ${user.city}' : ''}'
-                  : 'الحي غير محدد',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -466,23 +518,34 @@ class _ReputationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = auth.user!;
-    return Card(
-      margin: EdgeInsets.zero,
+    return _ProfileCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'السمعة الموثّقة',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                const _IconChip(Icons.workspace_premium_outlined),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'السمعة الموثّقة',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: context.haretna.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'تأتي التقييمات من تبادلات مكتملة بتحقق ثنائي فقط.',
               style: TextStyle(
                 fontSize: 11.5,
-                color: AppColors.textMuted,
+                color: context.haretna.textMuted,
               ),
             ),
             const SizedBox(height: 12),
@@ -494,6 +557,8 @@ class _ReputationCard extends StatelessWidget {
                         ? '—'
                         : user.ratingAverage!.toStringAsFixed(1),
                     label: 'متوسط التقييم',
+                    icon: Icons.star_rounded,
+                    color: context.haretna.brandGold,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -501,6 +566,7 @@ class _ReputationCard extends StatelessWidget {
                   child: _Metric(
                     value: '${user.ratingCount}',
                     label: 'تقييمات موثّقة',
+                    icon: Icons.reviews_outlined,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -508,6 +574,7 @@ class _ReputationCard extends StatelessWidget {
                   child: _Metric(
                     value: '${user.completedHelpCount}',
                     label: 'مساعدة مكتملة',
+                    icon: Icons.task_alt_rounded,
                   ),
                 ),
               ],
@@ -522,34 +589,48 @@ class _ReputationCard extends StatelessWidget {
 class _Metric extends StatelessWidget {
   final String value;
   final String label;
+  final IconData icon;
+  final Color? color;
 
-  const _Metric({required this.value, required this.label});
+  const _Metric({
+    required this.value,
+    required this.label,
+    required this.icon,
+    this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
+    final tone = color ?? c.primary;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
       decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
+        color: c.surfaceLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         children: [
+          Icon(icon, size: 20, color: tone),
+          const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: AppColors.primaryDeep,
+              color: c.primaryDeep,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10.5,
-              color: AppColors.textSecondary,
+              color: c.textSecondary,
             ),
           ),
         ],
@@ -565,12 +646,11 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
+    return _ProfileCard(
       child: Column(
         children: [
           ListTile(
-            leading: const Icon(Icons.place_outlined, color: AppColors.primary),
+            leading: const _IconChip(Icons.place_outlined),
             title: const Text('الحي'),
             subtitle: Text(
               user.neighborhood?.trim().isNotEmpty == true
@@ -580,10 +660,7 @@ class _InfoCard extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: const Icon(
-              Icons.location_city_outlined,
-              color: AppColors.primary,
-            ),
+            leading: const _IconChip(Icons.location_city_outlined),
             title: const Text('المدينة'),
             subtitle: Text(
               user.city?.trim().isNotEmpty == true ? user.city! : 'غير محددة',
@@ -591,10 +668,7 @@ class _InfoCard extends StatelessWidget {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: const Icon(
-              Icons.calendar_today_outlined,
-              color: AppColors.primary,
-            ),
+            leading: const _IconChip(Icons.calendar_today_outlined),
             title: const Text('تاريخ الانضمام'),
             subtitle: Text(formatDate(user.joinedDate)),
           ),
@@ -628,7 +702,7 @@ class _Banner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 17, color: AppColors.textSecondary),
+          Icon(icon, size: 17, color: context.haretna.textSecondary),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
@@ -651,8 +725,7 @@ class _AppearanceCard extends ConsumerWidget {
     final c = context.haretna;
     final mode = ref.watch(themeModeProvider);
 
-    return Card(
-      margin: EdgeInsets.zero,
+    return _ProfileCard(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
@@ -660,7 +733,7 @@ class _AppearanceCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.palette_outlined, color: c.primary),
+                const _IconChip(Icons.palette_outlined),
                 const SizedBox(width: 12),
                 Text(
                   'المظهر',
@@ -700,6 +773,61 @@ class _AppearanceCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Rounded (20dp) bordered surface used for every profile section.
+class _ProfileCard extends StatelessWidget {
+  final Widget child;
+
+  const _ProfileCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: context.isDarkMode ? c.border : c.border.withValues(alpha: 0.45),
+        ),
+        boxShadow: context.isDarkMode
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.035),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+/// Tinted rounded square holding a section/list icon.
+class _IconChip extends StatelessWidget {
+  final IconData icon;
+
+  const _IconChip(this.icon);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: c.primary.withValues(alpha: context.isDarkMode ? 0.18 : 0.1),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 19, color: c.primary),
     );
   }
 }

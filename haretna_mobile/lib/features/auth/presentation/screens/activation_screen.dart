@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+
 import '../../../../shared/widgets/app_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
+import '../widgets/auth_ui.dart';
 
 class ActivationScreen extends ConsumerStatefulWidget {
   const ActivationScreen({super.key});
@@ -58,24 +59,13 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySurface,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'رمز الإعداد يُسلّم لك حضوريًا أو عبر مسار اللجنة المشرف. لا تشاركه مع أي شخص آخر، ولا توجد رسائل SMS في هذه النسخة.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.6,
-                      color: AppColors.onPrimaryContainer,
-                    ),
-                  ),
+                const AuthHeader(
+                  icon: Icons.vpn_key_outlined,
+                  title: 'أهلاً بك في حارتنا',
+                  subtitle: 'رمز الإعداد يُسلّم لك حضوريًا أو عبر مسار اللجنة المشرف. لا تشاركه مع أي شخص آخر، ولا توجد رسائل SMS في هذه النسخة.',
                 ),
-                const SizedBox(height: 20),
                 if (state.errorMessage != null)
-                  _InlineError(text: state.errorMessage!),
+                  AuthNotice(text: state.errorMessage!, tone: AuthTone.error),
                 AuthTextField(
                   fieldKey: const Key('activation_token'),
                   controller: _tokenController,
@@ -157,28 +147,6 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _InlineError extends StatelessWidget {
-  final String text;
-
-  const _InlineError({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.errorContainer,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(color: AppColors.onErrorContainer, fontSize: 13),
       ),
     );
   }

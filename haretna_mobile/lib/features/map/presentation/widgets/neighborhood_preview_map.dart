@@ -3,7 +3,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../map_tiles.dart';
 
@@ -47,7 +48,7 @@ class NeighborhoodPreviewMap extends ConsumerWidget {
               options: MapOptions(
                 initialCenter: point,
                 initialZoom: 14,
-                backgroundColor: AppColors.surfaceContainer,
+                backgroundColor: context.haretna.surfaceContainer,
                 interactionOptions: const InteractionOptions(
                   flags: InteractiveFlag.none,
                 ),
@@ -62,8 +63,8 @@ class NeighborhoodPreviewMap extends ConsumerWidget {
                       point: point,
                       radius: 400,
                       useRadiusInMeter: true,
-                      color: AppColors.primary.withValues(alpha: 0.18),
-                      borderColor: AppColors.primary,
+                      color: context.haretna.primary.withValues(alpha: 0.18),
+                      borderColor: context.haretna.primary,
                       borderStrokeWidth: 2,
                     ),
                   ],

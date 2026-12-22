@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/haretna_logo.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
+import '../widgets/auth_ui.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -43,187 +44,204 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
+    final c = context.haretna;
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 16),
-                    // The official logo already carries the حارتنا wordmark.
-                    const Center(child: HaretnaLogo.full(size: 168)),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'تطبيق الجيران للطلبات والمساعدة',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.textSecondary),
+      backgroundColor: c.background,
+      body: Stack(
+        children: [
+          // Soft branded band behind the logo.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 260,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    c.primarySurface.withValues(
+                      alpha: context.isDarkMode ? 0.8 : 0.55,
                     ),
-                    const SizedBox(height: 28),
-                    if (state.errorMessage != null)
-                      _MessageCard(
-                        text: state.errorMessage!,
-                        icon: Icons.error_outline,
-                        color: AppColors.error,
-                        background: AppColors.errorContainer,
-                      ),
-                    if (state.noticeMessage != null)
-                      _MessageCard(
-                        text: state.noticeMessage!,
-                        icon: Icons.info_outline,
-                        color: AppColors.primary,
-                        background: AppColors.primarySurface,
-                      ),
-                    AuthTextField(
-                      fieldKey: const Key('login_phone'),
-                      controller: _phoneController,
-                      label: 'رقم الهاتف',
-                      hint: 'مثال: 09xxxxxxxx',
-                      prefixIcon: Icons.phone_outlined,
-                      keyboardType: TextInputType.phone,
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'أدخل رقم الهاتف';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    AuthTextField(
-                      fieldKey: const Key('login_password'),
-                      controller: _passwordController,
-                      label: 'كلمة المرور',
-                      hint: 'كلمة المرور الخاصة بحسابك',
-                      prefixIcon: Icons.lock_outline,
-                      obscureText: _obscure,
-                      suffixIcon: IconButton(
-                        tooltip: _obscure ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور',
-                        onPressed: () => setState(() => _obscure = !_obscure),
-                        icon: Icon(
-                          _obscure
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'أدخل كلمة المرور';
-                        }
-                        if (value.length < 6) return 'كلمة المرور 6 أحرف على الأقل';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    AppButton(
-                      text: 'تسجيل الدخول',
-                      icon: Icons.login_rounded,
-                      isLoading: state.isSubmitting,
-                      onPressed: state.isSubmitting ? null : _submit,
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: state.isSubmitting
-                          ? null
-                          : () {
-                              ref
-                                  .read(authControllerProvider.notifier)
-                                  .clearMessages();
-                              context.go('/activate');
-                            },
-                      icon: const Icon(Icons.vpn_key_outlined),
-                      label: const Text('تفعيل حساب برمز إعداد'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: state.isSubmitting
-                          ? null
-                          : () {
-                              ref
-                                  .read(authControllerProvider.notifier)
-                                  .clearMessages();
-                              context.go('/recover');
-                            },
-                      icon: const Icon(Icons.support_agent_rounded),
-                      label: const Text('استعادة الوصول أو تغيير الهاتف'),
-                    ),
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceLow,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.shield_outlined,
-                            size: 20,
-                            color: AppColors.primary,
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'لا يوجد تسجيل ذاتي عام. تُصدر رموز التفعيل والاستعادة عبر المسار المشرف للجنة الحي، ولا تُرسل رسائل SMS في هذه النسخة التجريبية.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.6,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    c.background,
                   ],
                 ),
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MessageCard extends StatelessWidget {
-  final String text;
-  final IconData icon;
-  final Color color;
-  final Color background;
-
-  const _MessageCard({
-    required this.text,
-    required this.icon,
-    required this.color,
-    required this.background,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(color: color, fontSize: 13, height: 1.5),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // The official logo already carries the حارتنا wordmark.
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: context.isDarkMode
+                                  ? Colors.transparent
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(36),
+                              boxShadow: context.isDarkMode
+                                  ? null
+                                  : [
+                                      BoxShadow(
+                                        color: c.primary.withValues(alpha: 0.1),
+                                        blurRadius: 24,
+                                        offset: const Offset(0, 8),
+                                      ),
+                                    ],
+                            ),
+                            child: const HaretnaLogo.full(size: 148),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'تطبيق الجيران للطلبات والمساعدة',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        if (state.errorMessage != null)
+                          AuthNotice(
+                            text: state.errorMessage!,
+                            tone: AuthTone.error,
+                          ),
+                        if (state.noticeMessage != null)
+                          AuthNotice(
+                            text: state.noticeMessage!,
+                            tone: AuthTone.info,
+                          ),
+                        AuthCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'أهلاً بك من جديد',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'ادخل برقم هاتفك وكلمة المرور.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              AuthTextField(
+                                fieldKey: const Key('login_phone'),
+                                controller: _phoneController,
+                                label: 'رقم الهاتف',
+                                hint: 'مثال: 09xxxxxxxx',
+                                prefixIcon: Icons.phone_outlined,
+                                keyboardType: TextInputType.phone,
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'أدخل رقم الهاتف';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              AuthTextField(
+                                fieldKey: const Key('login_password'),
+                                controller: _passwordController,
+                                label: 'كلمة المرور',
+                                hint: 'كلمة المرور الخاصة بحسابك',
+                                prefixIcon: Icons.lock_outline,
+                                obscureText: _obscure,
+                                suffixIcon: IconButton(
+                                  tooltip: _obscure
+                                      ? 'إظهار كلمة المرور'
+                                      : 'إخفاء كلمة المرور',
+                                  onPressed: () =>
+                                      setState(() => _obscure = !_obscure),
+                                  icon: Icon(
+                                    _obscure
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                ),
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return 'أدخل كلمة المرور';
+                                  }
+                                  if (value.length < 6) {
+                                    return 'كلمة المرور 6 أحرف على الأقل';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 20),
+                              AppButton(
+                                text: 'تسجيل الدخول',
+                                icon: Icons.login_rounded,
+                                isLoading: state.isSubmitting,
+                                onPressed: state.isSubmitting ? null : _submit,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const AuthDivider(label: 'أو'),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            backgroundColor: c.card,
+                          ),
+                          onPressed: state.isSubmitting
+                              ? null
+                              : () {
+                                  ref
+                                      .read(authControllerProvider.notifier)
+                                      .clearMessages();
+                                  context.go('/activate');
+                                },
+                          icon: const Icon(Icons.vpn_key_outlined),
+                          label: const Text('تفعيل حساب برمز إعداد'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: state.isSubmitting
+                              ? null
+                              : () {
+                                  ref
+                                      .read(authControllerProvider.notifier)
+                                      .clearMessages();
+                                  context.go('/recover');
+                                },
+                          icon: const Icon(Icons.support_agent_rounded),
+                          label: const Text('استعادة الوصول أو تغيير الهاتف'),
+                        ),
+                        const SizedBox(height: 16),
+                        const AuthNotice(
+                          icon: Icons.shield_outlined,
+                          margin: EdgeInsets.zero,
+                          text:
+                              'لا يوجد تسجيل ذاتي عام. تُصدر رموز التفعيل والاستعادة عبر المسار المشرف للجنة الحي، ولا تُرسل رسائل SMS في هذه النسخة التجريبية.',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ],
