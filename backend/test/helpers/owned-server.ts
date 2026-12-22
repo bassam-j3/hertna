@@ -60,6 +60,17 @@ async function makeBrowserPilotActors(prisma: PrismaClient) {
 export async function startOwnedServer() {
   assertOwnedDatabase();
   installOwnedPools();
+  // W14: allow exactly the harness web origin, as production allows exactly
+  // the deployed origin. The browser's real Origin header reaches the CSRF
+  // guard unmodified (no proxy rewrite), including none on same-origin GETs.
+  const webUrl = process.env.HARETNA_WEB_URL;
+  if (webUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(webUrl)) {
+    const configured = (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    process.env.CORS_ORIGINS = [...new Set([...configured, webUrl])].join(',');
+  }
   const { NestFactory } = await import('@nestjs/core');
   const { ValidationPipe, Logger } = await import('@nestjs/common');
   const { AppModule } = await import('../../src/app.module');

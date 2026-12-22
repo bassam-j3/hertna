@@ -466,11 +466,18 @@ export class UploadService {
     });
   }
 
+  private healthCache: { at: number; ok: boolean } | null = null;
+
+  /** Cached for 60s: the public probe never fans out to R2 per request. */
   async healthCheck(): Promise<{ status: string; provider: 'S3' | 'LOCAL' }> {
     const provider = this.isS3Configured() ? 'S3' : 'LOCAL';
-    const ok = await (provider === 'S3' ? this.s3 : this.local)
-      .healthCheck()
-      .catch(() => false);
-    return { status: ok ? 'ok' : 'degraded', provider };
+    const now = Date.now();
+    if (!this.healthCache || now - this.healthCache.at > 60_000) {
+      const ok = await (provider === 'S3' ? this.s3 : this.local)
+        .healthCheck()
+        .catch(() => false);
+      this.healthCache = { at: now, ok };
+    }
+    return { status: this.healthCache.ok ? 'ok' : 'degraded', provider };
   }
 }

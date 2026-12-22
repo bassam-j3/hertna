@@ -28,7 +28,7 @@ only encodes the safe defaults.
 
 | Component | Provider | Notes |
 | --- | --- | --- |
-| Web + API | **One Render web service** (free tier, single instance) | NestJS serves `frontend/dist` and `/api/*` on one HTTPS origin. Cookies stay `HttpOnly; Secure; SameSite=Strict`, with CSRF double-submit. `trust proxy = 1` matches Render's single edge hop. |
+| Web + API | **One Render web service** (free tier, single instance) | NestJS serves `frontend/dist` and `/api/*` on one HTTPS origin. Cookies stay `HttpOnly; Secure; SameSite=Strict`, with CSRF double-submit. `trust proxy = 1` assumes Render's single edge hop: verify it in the live smoke (§7.2, client IP row). |
 | Database | **Neon PostgreSQL** | Runtime uses the pooled (`-pooler`) connection string. Migrations use the direct string. Ten migrations: nine W02 plus the additive `w14_s3_provider`. |
 | Object storage | **Cloudflare R2** (storage only) | Two private buckets, `haretna-public` and `haretna-private`, both with public access disabled. Every read goes through the API. No `r2.dev` URL, no presigned URL. Cloudflare is **not** used for hosting, proxying or DNS. |
 | Keep-alive | External uptime monitor | Pings `GET /api/health` (cheap, with no DB-heavy or storage calls) often enough to stop the free instance from sleeping. |
@@ -61,7 +61,7 @@ Never commit them.
 | `S3_REGION` | yes | `auto` |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | yes | R2 API token scoped to the two buckets only, Object Read & Write |
 | `S3_PUBLIC_BUCKET` | yes | `haretna-public` |
-| `S3_PRIVATE_BUCKET` | yes | `haretna-private` |
+| `S3_PRIVATE_BUCKET` | yes | `haretna-private`. **Bucket names are immutable once objects exist**: rows store the logical key, and a purge proves absence only in the currently configured bucket. Never repoint `S3_*_BUCKET` to a different bucket. |
 | `PILOT_DEMO_SEED` | yes | `disabled` on Render. The demo seed runs only from an operator laptop (§2.2). |
 | `DEPLOYMENT_TIER` | yes | `staging` for the QA/defense service |
 | `WEB_DIST_DIR` | yes | `../frontend/dist` (relative to `backend/`): enables same-origin web serving |
@@ -389,6 +389,8 @@ itself a gate.
 | Check | Pass condition |
 | --- | --- |
 | HTTPS | the Render origin serves `/` and `/api/health` over valid TLS; HTTP redirects to HTTPS |
+| Client IP (`trust proxy = 1`) | from two different networks, trip the login throttle on one (repeated wrong passwords): the other network must still log in. If both are locked together, Render added a hop; stop and fix `trust proxy` before QA |
+| Same-origin cookie GETs | after web login, the app loads the feed and swaps (browsers send no `Origin` on same-origin GETs; the CSRF guard accepts that only without a cross-site `Sec-Fetch-Site`) |
 | Cookies | web login sets access and refresh cookies `HttpOnly; Secure; SameSite=Strict`; refresh is scoped to `Path=/api/auth` |
 | CSRF | a cookie-authenticated unsafe request without or with a mismatched `X-CSRF-Token`, or with a foreign `Origin`, is refused with 403 |
 | CSP | `/api/*` responses carry `default-src 'none'`; static pages carry the page CSP; unknown `/api/*` returns JSON 404, not the SPA |
@@ -438,6 +440,12 @@ These are documented decisions, not bugs:
 - **Single-session revoke** (revoke-all exists).
 - A provenance-correct **first Super Admin bootstrap** for a fresh real-pilot
   database (§2.1 known issue).
+- Admission wall hardening: today the session wall refuses `admission` null or
+  `REVOKED`; requiring exactly `ADMITTED` (and the same in initiative Super
+  Admin checks) needs the test authorizer fixtures moved to the provenance chain.
+  Production rows are created and admitted in one transaction, and the demo seed
+  admits every account, so no UNADMITTED account exists unless a seed run
+  crashes (then restore an empty Neon branch, §2.2).
 - Rotation of the TestSprite API key that was committed before W14 (removed
   from the scripts in W14; still present in git history).
 - Streaming storage interface, the legacy `userType`/`status` column drop, in-app chat,

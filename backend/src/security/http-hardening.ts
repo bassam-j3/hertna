@@ -3,6 +3,7 @@ import helmet, { type HelmetOptions } from 'helmet';
 import { json, urlencoded } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { applyWebApp } from './web-app';
+import { isApiPath } from './api-path';
 
 export const JSON_BODY_LIMIT = '1mb';
 export const URLENCODED_BODY_LIMIT = '1mb';
@@ -89,9 +90,7 @@ export function buildPageHelmetOptions(
   };
 }
 
-export function isApiPath(path: string): boolean {
-  return path === '/api' || path.startsWith('/api/');
-}
+export { isApiPath } from './api-path';
 
 /**
  * `/api/*` keeps the default-deny API policy; every other path (the web app)

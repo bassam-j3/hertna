@@ -78,7 +78,7 @@ Use the seeded dispute.
 - **W13 red-team suite:** 13 OWASP API Top 10 attack tests run in CI against real PostgreSQL:
   BOLA on others' exchanges and evidence, `alg:none` and tampered JWTs, refresh-token replay
   (revokes the whole family), mass assignment, 1 MB body cap, rate limiting, CSRF/origin.
-  247/247 E2E pass. See [SECURITY_AUDIT_REPORT.md](verification/SECURITY_AUDIT_REPORT.md).
+  The full suite (W00-W14) passes on the release revision: 267/267 E2E. See [SECURITY_AUDIT_REPORT.md](verification/SECURITY_AUDIT_REPORT.md).
 - Web sessions use `HttpOnly; Secure; SameSite=Strict` cookies plus a CSRF token. Nothing is stored in `localStorage`.
 - Mobile uses bearer tokens in secure storage. Logout clears all private cached data.
 - **ADRs**, one sentence each:
@@ -96,7 +96,7 @@ Use the seeded dispute.
 | **Why REQUEST-only?** | Demand-driven mutual aid: a need is published, and help is matched to it. Offers would turn it into a marketplace and expose what people own. The kind of help (loan, donation, service) is agreed in the terms, which is where the return obligation actually comes from. |
 | **Why no chat?** | Moderating private messages needs staffing and retention policy we don't have in a pilot. Coordination uses the consented phone disclosure instead. Chat is "coming soon". |
 | **Why no GPS?** | Continuous location is sensitive and isn't needed: neighborhood-centroid bands are enough to judge whether help is nearby. A meeting point is a voluntary one-time snapshot under explicit consent. |
-| **Why two identity fields (`userType`/`status` and `role`/`accountStatus`/`admission`) in the DB?** | Expand/contract migration. The legacy columns stay but are never read or written (ADR-0001). Dropping columns is a separate reviewed post-pilot migration, so a rollback can't lose data. |
+| **Why two identity fields (`userType`/`status` and `role`/`accountStatus`/`admission`) in the DB?** | Expand/contract migration. For pilot accounts, authority comes only from `role`/`accountStatus`/`admission` (ADR-0001); the legacy columns are kept as deny-only mirrors (`status` mirrors block/activate, `userType` mirrors promote) and are never used to grant access. Dropping columns is a separate reviewed post-pilot migration, so a rollback can't lose data. |
 | **Why can't helpers apply to anonymous requests?** | An exchange links two accounts. Allowing it would reveal who the anonymous author is. |
 | **What happens if someone never returns a loan?** | Nothing happens automatically. Silence never completes or cancels an exchange. There are reminders, then a dispute; the return obligation survives cancellation and blocking. |
 | **Can it scale?** | Not as deployed: one instance, with an in-memory rate limiter and scheduler, by decision. Scaling needs a shared throttle store and a job lock first. |

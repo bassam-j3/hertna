@@ -3,6 +3,7 @@ import * as path from 'path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import { isApiPath } from './api-path';
 
 /**
  * W14 (ADR-0002): serve the built React app from the same origin as the API.
@@ -23,7 +24,7 @@ export function applyWebApp(app: NestExpressApplication): void {
   const root = resolveWebDist();
   if (!root) return;
   const indexHtml = path.join(root, 'index.html');
-  const isApi = (p: string) => p === '/api' || p.startsWith('/api/');
+  const isApi = isApiPath;
 
   const assets = express.static(root, {
     index: false,

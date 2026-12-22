@@ -16,19 +16,15 @@ export default defineConfig(() => {
     },
     server: {
       // The owned-browser harness starts the API on a random loopback port.
-      // Proxy same-origin /api requests there and normalize the Origin header so
-      // the real CSRF origin guard can be exercised without weakening it.
+      // Proxy same-origin /api requests there. The browser's own Origin
+      // (http://localhost:5173, or none on same-origin GETs) is forwarded
+      // untouched, so the CSRF guard sees exactly what production sees (W14).
       ...(apiProxyTarget
         ? {
             proxy: {
               '/api': {
                 target: apiProxyTarget,
                 changeOrigin: true,
-                configure: (proxy) => {
-                  proxy.on('proxyReq', (proxyReq) => {
-                    proxyReq.setHeader('origin', 'http://localhost:5173');
-                  });
-                },
               },
             },
           }

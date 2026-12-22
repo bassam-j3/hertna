@@ -7,10 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Prisma } from '@prisma/client';
-import {
-  hasEffectiveRole,
-  type AuthenticatedActor,
-} from '../auth/auth-policy';
+import { hasEffectiveRole, type AuthenticatedActor } from '../auth/auth-policy';
 import { AuditService } from '../audit/audit.service';
 import { MODERATOR_USER_SELECT } from '../common/projections/user.projections';
 import { SessionsService } from '../auth/sessions.service';
@@ -124,7 +121,9 @@ export class AdminService {
 
   async blockUser(actor: AuthenticatedActor, id: string) {
     const user = await this.updateRegularUser(actor, id, {
-      pilot: { accountStatus: 'BLOCKED' },
+      // `status` is mirrored so the legacy deny precondition stays consistent
+      // with accountStatus (ADR-0001: never read as an authority for PILOT).
+      pilot: { accountStatus: 'BLOCKED', status: 'blocked' },
       legacy: { status: 'blocked' },
     });
     // الحظر يُبطِل كل جلسات الجهاز فوراً (PILOT_SPEC §38/§49/§68):
@@ -135,7 +134,7 @@ export class AdminService {
 
   activateUser(actor: AuthenticatedActor, id: string) {
     return this.updateRegularUser(actor, id, {
-      pilot: { accountStatus: 'ACTIVE' },
+      pilot: { accountStatus: 'ACTIVE', status: 'active' },
       legacy: { status: 'active' },
     });
   }

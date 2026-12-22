@@ -23,6 +23,13 @@ export const JOB_INTERVALS_MS = {
 
 export type JobName = keyof typeof JOB_INTERVALS_MS;
 
+/** A loggable code only: exception class and, for HTTP errors, status. */
+function failureCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'Error';
+  const status = (error as { status?: unknown }).status;
+  return typeof status === 'number' ? `${error.name}:${status}` : error.name;
+}
+
 /**
  * W14 scheduler is in-process: exactly one Render instance (ADR-0002). It is
  * on in production, or when SCHEDULER_ENABLED=true; tests drive jobs directly.
@@ -144,16 +151,18 @@ export class JobsService
         try {
           await this.disputes.purgeEvidence(id, officerId);
           evidenceCasesPurged += 1;
-        } catch {
+        } catch (error) {
           // Held / obligation-open / provider failure: stays pending.
+          this.logger.warn(`RETENTION_EVIDENCE_PENDING ${failureCode(error)}`);
         }
       }
       for (const { id, version } of historyDue) {
         try {
           await this.disputes.purgeDecisionHistory(id, officerId, version);
           historiesPurged += 1;
-        } catch {
+        } catch (error) {
           // Held or not yet eligible: stays pending.
+          this.logger.warn(`RETENTION_HISTORY_PENDING ${failureCode(error)}`);
         }
       }
     }
