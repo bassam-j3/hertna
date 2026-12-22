@@ -67,7 +67,7 @@ npx prisma migrate deploy
 npm run start:dev
 ```
 
-To create the first account, use the controlled Super Admin bootstrap (`npm run pilot:bootstrap-super-admin`, see [runbook §2](docs/PILOT_RUNBOOK.md#2-controlled-super-admin-bootstrap)), then invite users from the web admin dashboard. Never commit a filled `.env`.
+To create the first account, use the controlled Super Admin bootstrap (`npm run pilot:bootstrap-super-admin`, see [runbook §2.1](docs/PILOT_RUNBOOK.md#21-controlled-super-admin-bootstrap)), then invite users from the web admin dashboard. Never commit a filled `.env`.
 
 ### Web (`http://localhost:5173`)
 
