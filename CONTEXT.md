@@ -2,25 +2,49 @@
 
 ## Domain Glossary
 
-### Post
-A community request (طلب) created by a user. All posts are strictly `REQUEST` type (demand-driven model). Posts have categories (tools, food, urgent needs, etc.) and an urgency flag.
+> Authoritative behaviour lives in `docs/PILOT_SPEC.md` and `docs/PILOT_DECISIONS.md`. This file is terminology only.
 
-### Swap / Exchange (مبادلة)
-A transaction between two users: a borrower (post owner) and a lender (helper). Tracks item lending/borrowing lifecycle.
+### Request (طلب)
+A neighbor's published need for help. Every request is a demand; nobody publishes offers. The kind of help (loan, donation, service) is agreed later, in the Exchange's terms, not when the request is published.
+_Avoid:_ Post, Offer. _Code alias:_ `Post` (the legacy `OFFER` value exists but is never used).
 
-### SwapStatus
-The lifecycle states of a swap: `PENDING` → `ACCEPTED` → `ACTIVE` → `COMPLETED` / `CANCELLED`. Enforced via FSM transition map in `SwapsService`.
+### Requester (صاحب الطلب)
+The neighbor who published a Request and receives help.
+_Avoid:_ borrower. _Code alias:_ `borrower`.
 
-### User Roles
-- **super_admin** (مدير النظام): Full system access, can change user roles
-- **committee** (عضو لجنة / مشرف حي): Neighborhood supervisor, can moderate content
-- **user** (مستخدم عادي): Regular user, can create posts and participate in swaps
+### Helper (المساعد)
+A neighbor who applies to help with someone else's Request.
+_Avoid:_ lender. _Code alias:_ `lender`.
+
+### Exchange (مبادلة)
+One Helper's application to one Request, and everything that follows it: terms, handover, fulfillment, cancellation or dispute. A Request can have several pending Exchanges; at most one is accepted.
+_Avoid:_ Swap. _Code alias:_ `SwapItem`.
+
+### Exchange Status
+`PENDING` (applied) → `ACCEPTED` (requester accepted terms) → `ACTIVE` (both confirmed handover) → `COMPLETED` (both confirmed fulfillment). `CANCELLED` is reachable by withdrawal, decline, non-selection, cancellation before handover, or a dispute outcome.
+
+### Terms (شروط المبادلة)
+The versioned agreement inside an Exchange: assistance kind (loan, donation, service), and for loans a due date. Acceptance always refers to one terms version.
+
+### Obligation (التزام)
+A loan's duty to return, tracked separately from the Exchange status; it can outlive a cancelled Exchange.
+
+### Dispute (نزاع)
+A supervised case opened on an Exchange, decided by an assigned reviewer, open to one appeal per party.
+
+### Roles
+- **super_admin** (مدير النظام): system-wide administration.
+- **committee** (عضو لجنة): supervises only the Neighborhoods they are assigned to.
+- **user** (مستخدم): publishes Requests and acts as Requester or Helper.
+
+### Admission (الالتحاق)
+A person becomes a pilot user only by invitation plus a supervised phone check; there is no open sign-up.
 
 ### Community Initiative (مبادرة مجتمعية)
-A community-led campaign (e.g., neighborhood cleanup). Has participants, categories, and status (upcoming/active/completed).
+A curator-created neighborhood activity (e.g., cleanup). Its lifecycle (`UPCOMING` → `ACTIVE` → `COMPLETED`, or `CANCELLED`) is separate from its moderation (`PENDING` / `APPROVED` / `REJECTED`, by a different reviewer). Web only.
 
-### Initiative Status
-Initiative statuses use lowercase strings: `'upcoming'`, `'active'`, `'completed'`. This intentionally differs from `SwapStatus` which uses uppercase enum values (`PENDING`, `ACCEPTED`, etc.). The casing difference reflects different domain concepts — swaps are backend-enforced FSM states, while initiative statuses are frontend display states.
+### Reserved (exists, unused in the pilot)
+Favorites, item alerts, initiative attendance, dispute phase `UNDER_REVIEW`, admission `INVITED`/`REVOKED`, request availability `ARCHIVED`, account `SUSPENDED`/`ARCHIVED`.
 
 ### Post Type
 All posts are `REQUEST` (demand-driven). The `OFFER` enum value is kept in the database for future use but is never created by users.
