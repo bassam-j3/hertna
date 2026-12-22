@@ -231,7 +231,12 @@ function SwapCard({
           : 'bg-sky-100 text-sky-900';
 
   return (
-    <article className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+    <article
+      data-testid="swap-card"
+      data-swap-id={swap.id}
+      data-swap-status={swap.status}
+      className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"
+    >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
