@@ -16,7 +16,7 @@ Normative behaviour is in [PILOT_SPEC.md](PILOT_SPEC.md).
 | API base | `<origin>/api` |
 | Health check | `GET <origin>/api/health` |
 | Hosting | One Render web service (free tier, single instance), Neon PostgreSQL, Cloudflare R2 (private buckets, read only through the API). See [ADR-0002](adr/0002-single-origin-render-service.md) and [ADR-0003](adr/0003-private-r2-through-api-fail-closed.md). |
-| Data | Demo data from the W14 Arabic demo seed: one pilot neighborhood, requests in every availability state, a dispute with a decision and an appeal, and one approved and one pending initiative. |
+| Data | Demo data from the W14 Arabic demo seed: seven pilot neighborhoods in Damascus (الميدان، المزة، الشعلان، المالكي) and Hama (الحاضر، القصور، النصر) plus one disabled one, 12 `OPEN` requests spread across them, and one approved and one pending initiative. The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
 
 Real resident admission is **CLOSED**. Use only the demo accounts, and never
 enter real personal data.
@@ -43,8 +43,9 @@ enter real personal data.
 
 | Role | Count | Where it works | What to test |
 | --- | --- | --- | --- |
-| `user` (مستخدم) | 3 | web + mobile | requests, applying, exchanges, consent, disputes, ratings, notifications |
-| `committee` (عضو لجنة) | 1, assigned to the pilot neighborhood | web | moderation of the assigned neighborhood only, initiative curation and review, dispute handling |
+| `user` (مستخدم) | 6 QA: أبو خالد، أم سامر (الميدان)، سامي (المزة)، ليلى (الشعلان)، رنا (الحاضر - حماة)، نور (القصور - حماة) | web + mobile | requests, applying, exchanges, consent, disputes, ratings, notifications |
+| `user`, lifecycle demo | 2: تجريبي — وليد، تجريبي — هالة (الميدان) | web + mobile | the seeded rated exchange and dispute/appeal only; not for general QA |
+| `committee` (عضو لجنة) | 1, assigned to الميدان | web | moderation of the assigned neighborhood only, initiative curation and review, dispute handling |
 | `super_admin` (مدير النظام) | 2 | web | invitations, roles, blocking, appeals, second-reviewer approvals |
 
 Two super_admins exist on purpose: appeals and initiative approval need a
@@ -56,7 +57,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | --- | --- | --- | --- |
 | Login / logout / session list | yes | yes | Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
 | Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
-| Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown" |
+| Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another neighborhood in the same city = "قريب", Damascus ↔ Hama = "بعيد" |
 | Map | yes | yes | Neighborhood centroids only, never people's locations |
 | Create / edit / archive own request | yes | yes | Edits allowed only while `OPEN` |
 | Anonymous request | yes | yes | Structured template content only (see §5) |
@@ -75,7 +76,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Behaviour | Why |
 | --- | --- |
 | "Delete" on your own request **archives** it, and is refused while applications are pending. Decline them first. | Pilot records are kept for history and obligations. Archive is the deletion path. |
-| Matched and closed requests disappear from the public feed. The owner still sees them. | The feed shows only requests that can still take applications. |
+| Your own requests never appear in your Home feed, and a request leaves everyone's Home feed (the requester's too) once terms are accepted. Find your own requests, in every state, under "طلباتي" / profile. | The Home feed shows only `OPEN` requests from other neighbors, i.e. requests you can still apply to. |
 | **Helpers can apply to an anonymous request**, but the requester stays anonymous. The helper sees only the generated, structured content and the alias "requester" (in the exchange, notifications, ratings and disputes), never a name, avatar, phone or account. Once it has an application, the request cannot be switched back to a named one. | A41 (supersedes the W04 "no linkage" rule for exchanges): the link exists only on the server. Identity, phone or meeting point reach the helper only if the requester grants that consent (A24). |
 | Counterparts appear as **aliases** in every exchange until the owner grants identity, phone or meeting-point consent. Each scope is separate. | Privacy by default (A24). Revoking consent cannot erase what was already seen, and the UI says so. |
 | No in-app chat ("coming soon"). | Out of scope. Coordination uses consented phone disclosure. |
