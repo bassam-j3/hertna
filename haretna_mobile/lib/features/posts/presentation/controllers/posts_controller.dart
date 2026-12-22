@@ -22,10 +22,11 @@ final postsControllerProvider =
   ref.watch(sessionEpochProvider);
   // read, never watch: the origin only seeds the controller; a new session
   // bumps the epoch above and rebuilds the controller anyway.
-  final origin = ref.read(authControllerProvider).user?.neighborhoodId;
+  final user = ref.read(authControllerProvider).user;
   final controller = PostsController(
     ref.watch(postsRepositoryProvider),
-    originNeighborhoodId: origin,
+    originNeighborhoodId: user?.neighborhoodId,
+    viewerId: user?.id,
   );
   return controller;
 });
@@ -52,9 +53,14 @@ class PostsController extends StateNotifier<PostsState> {
   /// ...but never more than this many extra pages per filter change.
   static const int _maxTopUpPages = 4;
 
+  /// The signed-in viewer's id; their own named requests never appear in the
+  /// public feed even when an older API omits `viewerIsOwner`.
+  final String? viewerId;
+
   PostsController(
     this._repository, {
     String? originNeighborhoodId,
+    this.viewerId,
   }) : super(PostsState(originNeighborhoodId: originNeighborhoodId)) {
     Future<void>.microtask(loadFirstPage);
   }
@@ -142,10 +148,12 @@ class PostsController extends StateNotifier<PostsState> {
   /// One server page of [scope].
   ///
   /// The client also enforces each list's contract, so an API that predates
-  /// `scope=mine` cannot show the wrong rows: the public feed drops requests
-  /// the server marks matched/closed/fulfilled (they used to appear for their
-  /// owner), and 'طلباتي' keeps only rows the server says the viewer owns (an
-  /// API that ignores `scope` returns the public feed instead).
+  /// the current feed contract cannot show the wrong rows: the public feed
+  /// lists only OPEN requests of OTHER neighbors (the viewer's own requests
+  /// and any request the server reports in a non-OPEN state are dropped), and
+  /// 'طلباتي' keeps only rows the server says the viewer owns (an API that
+  /// ignores `scope` returns the public feed instead). Paging still counts the
+  /// raw server rows.
   Future<_Page> _fetchPage({
     required int offset,
     required String search,
@@ -162,7 +170,7 @@ class PostsController extends StateNotifier<PostsState> {
         .where(
           (post) => scope == FeedScope.mine
               ? post.viewerIsOwner
-              : !post.isKnownNotOpen,
+              : _belongsInPublicFeed(post),
         )
         .toList(growable: false);
     return (
@@ -170,6 +178,16 @@ class PostsController extends StateNotifier<PostsState> {
       rawCount: rows.length,
       hasMore: rows.length == _pageSize,
     );
+  }
+
+  bool _belongsInPublicFeed(Post post) {
+    if (post.viewerIsOwner) return false;
+    final viewer = viewerId;
+    if (viewer != null && viewer.isNotEmpty && post.user?.id == viewer) {
+      return false;
+    }
+    final availability = post.availability;
+    return availability == null || availability == PostAvailability.open;
   }
 
   /// Client-side filters can hide a whole page; fetch a few more pages so a

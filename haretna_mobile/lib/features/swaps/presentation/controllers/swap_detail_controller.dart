@@ -5,6 +5,7 @@ import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/swaps_repository_impl.dart';
 import '../../domain/entities/swap.dart';
 import '../../domain/repositories/swaps_repository.dart';
+import '../../../posts/presentation/controllers/posts_controller.dart';
 import 'swaps_controller.dart';
 
 class SwapDetailState {
@@ -66,7 +67,14 @@ final swapDetailControllerProvider = StateNotifierProvider.autoDispose
   final controller = SwapDetailController(
     repository: ref.watch(swapsRepositoryProvider),
     swapId: swapId,
-    onListChanged: () => ref.invalidate(swapsControllerProvider),
+    onListChanged: () {
+      ref.invalidate(swapsControllerProvider);
+      // An exchange mutation can take its request out of the OPEN state;
+      // refresh an already-open Home feed so it never lingers there.
+      if (ref.exists(postsControllerProvider)) {
+        ref.read(postsControllerProvider.notifier).refresh();
+      }
+    },
   );
   controller.load();
   return controller;

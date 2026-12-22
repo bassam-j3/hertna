@@ -144,8 +144,8 @@ void main() {
       final controller = PostsController(posts);
       addTearDown(controller.dispose);
       await _settle();
-      // Public feed: only open (or unknown-state) requests.
-      expect(controller.state.posts.map((p) => p.id), ['p1', 'm-open']);
+      // Public feed: only other neighbors' open (or state-less) requests.
+      expect(controller.state.posts.map((p) => p.id), ['p1']);
 
       controller.setScope(FeedScope.mine);
       await _settle();
