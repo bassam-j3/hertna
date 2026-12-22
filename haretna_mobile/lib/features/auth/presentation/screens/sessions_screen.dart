@@ -6,6 +6,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/display.dart';
 import '../../domain/entities/auth_session.dart';
 import '../controllers/auth_controller.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 
 class SessionsScreen extends ConsumerStatefulWidget {
   const SessionsScreen({super.key});
@@ -58,6 +59,7 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
     final state = ref.watch(authControllerProvider);
     return Scaffold(
       appBar: AppBar(
+        leading: const AppBackButton(),
         title: const Text('الجلسات والأمان'),
         actions: [
           IconButton(
