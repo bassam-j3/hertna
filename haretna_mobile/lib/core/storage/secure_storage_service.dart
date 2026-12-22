@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -56,7 +54,10 @@ class SecureStorageService {
   static const String _keyRefreshToken = 'auth_refresh_token';
   static const String _keySessionId = 'auth_session_id';
   static const String _keyUser = 'auth_user';
-  static const String _keySwapPostMap = 'session_swap_post_map';
+
+  /// Legacy (W11) swapId->postId reopen map. The requester's exchange snapshot
+  /// now carries `postId`, so this key is never written; it is only deleted.
+  static const String legacyKeySwapPostMap = 'session_swap_post_map';
 
   SecureStorageService(FlutterSecureStorage storage)
       : _store = FlutterSecureKeyValueStore(storage);
@@ -97,31 +98,11 @@ class SecureStorageService {
 
   Future<String?> getUserRaw() => _store.read(_keyUser);
 
-  /// Swap snapshots intentionally do not expose the originating post id, but
-  /// reopening requires both. This account-scoped mapping is kept in secure
-  /// storage and is cleared with the session so it can never cross accounts.
-  Future<void> saveSwapPostId(String swapId, String postId) async {
-    final map = await _readSwapPostMap();
-    map[swapId] = postId;
-    await _store.write(_keySwapPostMap, jsonEncode(map));
-  }
-
-  Future<String?> getSwapPostId(String swapId) async {
-    final map = await _readSwapPostMap();
-    return map[swapId];
-  }
-
-  Future<Map<String, String>> _readSwapPostMap() async {
-    final raw = await _store.read(_keySwapPostMap);
-    if (raw == null || raw.isEmpty) return <String, String>{};
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return <String, String>{};
-      return decoded.map(
-        (key, value) => MapEntry(key.toString(), value.toString()),
-      );
-    } catch (_) {
-      return <String, String>{};
+  /// Deletes values written by older app versions that are no longer used.
+  /// Safe to call on every start: it only deletes when the key is present.
+  Future<void> purgeLegacyKeys() async {
+    if (await _store.read(legacyKeySwapPostMap) != null) {
+      await _store.delete(legacyKeySwapPostMap);
     }
   }
 
@@ -133,7 +114,7 @@ class SecureStorageService {
       _store.delete(_keyRefreshToken),
       _store.delete(_keySessionId),
       _store.delete(_keyUser),
-      _store.delete(_keySwapPostMap),
+      _store.delete(legacyKeySwapPostMap),
     ]);
   }
 }

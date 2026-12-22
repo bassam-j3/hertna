@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_failure.dart';
-import '../../../../core/storage/secure_storage_service.dart';
 import '../../domain/entities/swap.dart';
 import '../../domain/repositories/swaps_repository.dart';
 import '../datasources/swaps_remote_data_source.dart';
@@ -13,15 +12,13 @@ import '../datasources/swaps_remote_data_source.dart';
 final swapsRepositoryProvider = Provider<SwapsRepository>((ref) {
   return SwapsRepositoryImpl(
     ref.watch(swapsRemoteDataSourceProvider),
-    ref.watch(secureStorageServiceProvider),
   );
 });
 
 class SwapsRepositoryImpl implements SwapsRepository {
   final SwapsRemoteDataSource _remote;
-  final SecureStorageService _storage;
 
-  SwapsRepositoryImpl(this._remote, this._storage);
+  SwapsRepositoryImpl(this._remote);
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
@@ -50,20 +47,13 @@ class SwapsRepositoryImpl implements SwapsRepository {
     DateTime? dueDate,
     String? idempotencyKey,
   }) {
-    return _guard(() async {
-      final swap = await _remote.createApplication(
-        postId: postId,
-        startDate: startDate,
-        dueDate: dueDate,
-        idempotencyKey: idempotencyKey,
-      );
-      await _storage.saveSwapPostId(swap.id, postId);
-      return swap;
-    });
+    return _guard(() => _remote.createApplication(
+          postId: postId,
+          startDate: startDate,
+          dueDate: dueDate,
+          idempotencyKey: idempotencyKey,
+        ));
   }
-
-  @override
-  Future<String?> mappedPostId(String swapId) => _storage.getSwapPostId(swapId);
 
   @override
   Future<SwapSnapshot> accept({

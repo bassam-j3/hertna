@@ -5,7 +5,8 @@ import 'fakes/fake_repositories.dart';
 
 void main() {
   group('SecureStorageService', () {
-    test('clearSession removes tokens, cached user and swap mapping', () async {
+    test('clearSession removes tokens, cached user and legacy swap mapping',
+        () async {
       final store = MemorySecureKeyValueStore();
       final storage = SecureStorageService.withStore(store);
 
@@ -17,19 +18,38 @@ void main() {
         ),
       );
       await storage.saveUserRaw('{"id":"u1"}');
-      await storage.saveSwapPostId('s1', 'p1');
-      await storage.saveSwapPostId('s2', 'p2');
+      store.values[SecureStorageService.legacyKeySwapPostMap] = '{"s1":"p1"}';
 
       expect(await storage.readSession(), isNotNull);
-      expect(await storage.getSwapPostId('s1'), 'p1');
 
       await storage.clearSession();
 
       expect(await storage.readSession(), isNull);
       expect(await storage.getUserRaw(), isNull);
-      expect(await storage.getSwapPostId('s1'), isNull);
-      expect(await storage.getSwapPostId('s2'), isNull);
       expect(store.values, isEmpty);
+    });
+
+    test('purgeLegacyKeys removes only the legacy swap->post map', () async {
+      final store = MemorySecureKeyValueStore();
+      final storage = SecureStorageService.withStore(store);
+      await storage.saveSession(
+        const StoredSession(
+          accessToken: 'access',
+          refreshToken: 'refresh',
+          sessionId: 'session',
+        ),
+      );
+      store.values[SecureStorageService.legacyKeySwapPostMap] = '{"s1":"p1"}';
+
+      await storage.purgeLegacyKeys();
+      // Idempotent: a second run with nothing to delete is a no-op.
+      await storage.purgeLegacyKeys();
+
+      expect(
+        store.values.containsKey(SecureStorageService.legacyKeySwapPostMap),
+        isFalse,
+      );
+      expect(await storage.readSession(), isNotNull);
     });
 
     test('incomplete session is not reported as a session', () async {

@@ -192,6 +192,10 @@ class SwapSnapshot {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  /// The originating request id. The backend includes it only in the
+  /// requester's own view of the exchange; helper views never carry it.
+  final String? postId;
+
   const SwapSnapshot({
     required this.id,
     required this.title,
@@ -206,6 +210,7 @@ class SwapSnapshot {
     required this.termsHistory,
     this.createdAt,
     this.updatedAt,
+    this.postId,
   });
 
   String get displayTitle =>
@@ -251,6 +256,7 @@ class SwapSnapshot {
     }
 
     final rawHistory = raw['termsHistory'];
+    final rawPostId = raw['postId'];
     return SwapSnapshot(
       id: id,
       title: raw['title'] as String?,
@@ -271,6 +277,12 @@ class SwapSnapshot {
           : const [],
       createdAt: _parseDate(raw['createdAt']),
       updatedAt: _parseDate(raw['updatedAt']),
+      // Defensive: only the requester may ever hold the request id.
+      postId: role == SwapRole.requester &&
+              rawPostId is String &&
+              rawPostId.isNotEmpty
+          ? rawPostId
+          : null,
     );
   }
 }
