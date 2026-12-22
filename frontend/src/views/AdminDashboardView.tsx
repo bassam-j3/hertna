@@ -24,12 +24,12 @@ export function AdminDashboardView() {
 
   if (!isCommittee) {
     return (
-      <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
-        <span className="material-symbols-outlined mb-3 block text-4xl text-stone-300">
+      <div className="rounded-3xl border border-dashed border-field-line bg-card p-10 text-center">
+        <span className="material-symbols-outlined mb-3 block text-4xl text-ink-3">
           admin_panel_settings
         </span>
-        <h1 className="text-xl font-bold text-stone-800">لا تملك صلاحية الإدارة</h1>
-        <p className="mt-2 text-sm text-stone-500">
+        <h1 className="text-xl font-bold text-ink">لا تملك صلاحية الإدارة</h1>
+        <p className="mt-2 text-sm text-ink-2">
           الوصول إلى هذه اللوحة يتطلب تكليف لجنة حي ساري المفعول أو إدارة نظام.
           لا يمكن اختيار دور من الواجهة.
         </p>
@@ -41,7 +41,7 @@ export function AdminDashboardView() {
     { id: 'initiatives', label: 'مراجعة المبادرات' },
     { id: 'invitations', label: 'الدعوات' },
     { id: 'phone-challenges', label: 'تحديات الهاتف' },
-    { id: 'recoveries', label: 'الاسترداد وتغيير الهاتف', superOnly: true },
+    { id: 'recoveries', label: 'الاسترداد وتغيير الهاتف' },
     { id: 'users', label: 'المستخدمون', superOnly: true },
     { id: 'tickets', label: 'تذاكر الدعم', superOnly: true },
   ];
@@ -56,24 +56,24 @@ export function AdminDashboardView() {
 
   return (
     <div className="space-y-5">
-      <section className="rounded-[2rem] border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
+      <section className="panel p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-amber-700">
+            <p className="text-xs font-bold uppercase tracking-wide text-on-warn-soft">
               مساحة إشراف موثّقة
             </p>
-            <h1 className="mt-1 text-2xl font-extrabold text-stone-900">
+            <h1 className="mt-1 text-2xl font-extrabold text-ink">
               {isSuperAdmin ? 'لوحة إدارة النظام' : 'لوحة لجنة الحي'}
             </h1>
-            <p className="mt-1 text-sm leading-6 text-stone-500">
+            <p className="mt-1 text-sm leading-6 text-ink-2">
               الصلاحيات من الخادم: {roleLabel(currentUser.role)}
               {isSuperAdmin
                 ? ' · نطاق جميع الأحياء'
                 : ` · ${currentUser.capabilities?.committeeNeighborhoodIds?.length ?? 0} حي مسند`}
             </p>
           </div>
-          <div className="rounded-2xl bg-stone-50 px-4 py-3 text-xs text-stone-600">
-            <p className="font-bold text-stone-800">{currentUser.name}</p>
+          <div className="rounded-2xl bg-low px-4 py-3 text-xs text-ink-2">
+            <p className="font-bold text-ink">{currentUser.name}</p>
             <p className="mt-0.5">المستخدم: {currentUser.id.slice(0, 8)}…</p>
             {!isSuperAdmin && (
               <p className="mt-1 max-w-xs">
@@ -93,8 +93,8 @@ export function AdminDashboardView() {
               onClick={() => setTab(item.id)}
               className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition ${
                 activeTab === item.id
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  ? 'bg-primary-fill text-white'
+                  : 'bg-container text-ink-2 hover:bg-high'
               }`}
             >
               {item.label}
@@ -102,10 +102,10 @@ export function AdminDashboardView() {
           ))}
         </div>
         {!isSuperAdmin && (
-          <p className="mt-2 text-[11px] leading-5 text-stone-400">
-            نطاق لجنتك: دعوات أحيائك، تحديات الهاتف، ومراجعة المبادرات فقط.
-            أقسام المستخدمين والتذاكر والاسترداد لا تظهر لأن الخدمة تقصرها على
-            إدارة النظام.
+          <p className="mt-2 text-[11px] leading-5 text-ink-2">
+            نطاق لجنتك: مراجعة المبادرات، دعوات أحيائك، تحديات الهاتف، ومتابعة
+            طلبات الاسترداد وتغيير الهاتف في أحيائك للاطلاع فقط؛ اعتمادها لإدارة
+            النظام. قسما المستخدمين والتذاكر مقصوران على إدارة النظام.
             {assignments.length > 0
               ? ` لديك ${assignments.length} تكليف لجنة ساري.`
               : ''}
@@ -116,7 +116,7 @@ export function AdminDashboardView() {
       {activeTab === 'initiatives' && <InitiativesModerationTable />}
       {activeTab === 'invitations' && <AdminInvitationsPanel />}
       {activeTab === 'phone-challenges' && <AdminPhoneChallengesPanel />}
-      {activeTab === 'recoveries' && isSuperAdmin && <AdminRecoveriesPanel />}
+      {activeTab === 'recoveries' && <AdminRecoveriesPanel />}
       {activeTab === 'users' && isSuperAdmin && <UserManagementTable />}
       {activeTab === 'tickets' && isSuperAdmin && <TicketsInbox />}
     </div>

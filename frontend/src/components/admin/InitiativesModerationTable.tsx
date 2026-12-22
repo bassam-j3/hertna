@@ -105,8 +105,8 @@ export function InitiativesModerationTable() {
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-xl font-bold text-stone-900">مراجعة المبادرات</h2>
-          <p className="mt-1 text-sm leading-6 text-stone-500">
+          <h2 className="text-xl font-bold text-ink">مراجعة المبادرات</h2>
+          <p className="mt-1 text-sm leading-6 text-ink-2">
             تُدار هذه القائمة عبر مسارات المبادرات الحالية، وليس عبر مسارات
             <span className="mx-1 font-mono text-xs">/admin/initiatives</span>
             المتوقفة. الموافقة لا تنشر مكان اللقاء تلقائياً.
@@ -115,50 +115,50 @@ export function InitiativesModerationTable() {
         <button
           type="button"
           onClick={() => setVersion((value) => value + 1)}
-          className="rounded-2xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700"
+          className="rounded-2xl border border-field-line px-3 py-2 text-xs font-bold text-ink-2"
         >
           تحديث
         </button>
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+        <div role="alert" className="rounded-2xl bg-error-soft px-4 py-3 text-sm text-on-error-soft">
           {error}
         </div>
       )}
       {loading && rows.length === 0 && (
-        <p className="rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-500">
+        <p className="rounded-2xl bg-container px-4 py-3 text-sm text-ink-2">
           جارٍ التحميل…
         </p>
       )}
       {!loading && !error && reviewable.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">
+        <div className="rounded-2xl border border-dashed border-field-line bg-card p-6 text-center text-sm text-ink-2">
           لا توجد مبادرات معلّقة ضمن الأحياء المسندة إلى صلاحيتك.
         </div>
       )}
 
       <div className="grid gap-3">
         {reviewable.map((row) => (
-          <article key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+          <article key={row.id} className="rounded-2xl border border-line bg-card p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap gap-2 text-[11px]">
-                  <span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-900">
+                  <span className="rounded-full bg-warn-soft px-2.5 py-1 font-bold text-on-warn-soft">
                     {MODERATION_STATUS_LABELS.PENDING}
                   </span>
-                  <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
+                  <span className="rounded-full bg-container px-2.5 py-1 text-ink-2">
                     {INITIATIVE_STATUS_LABELS[row.status]}
                   </span>
-                  <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-600">
+                  <span className="rounded-full bg-container px-2.5 py-1 text-ink-2">
                     {row.categoryLabel}
                   </span>
                 </div>
-                <h3 className="mt-2 text-base font-bold text-stone-900">{row.title}</h3>
-                <p className="mt-1 text-xs leading-5 text-stone-500">
+                <h3 className="mt-2 text-base font-bold text-ink">{row.title}</h3>
+                <p className="mt-1 text-xs leading-5 text-ink-2">
                   {row.neighborhood?.name ?? 'حي غير معروف'} · {row.date} {row.time} ·
                   نسخة المادة {row.materialRevision ?? '—'}
                 </p>
-                <p className="mt-2 line-clamp-3 text-sm leading-6 text-stone-600">
+                <p className="mt-2 line-clamp-3 text-sm leading-6 text-ink-2">
                   {row.description}
                 </p>
               </div>
@@ -167,7 +167,7 @@ export function InitiativesModerationTable() {
                   type="button"
                   disabled={busyId !== null}
                   onClick={() => void decide(row, 'approve')}
-                  className="rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  className="rounded-xl bg-primary-fill px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                 >
                   {busyId === row.id ? 'جارٍ القرار…' : 'اعتماد'}
                 </button>
@@ -175,31 +175,31 @@ export function InitiativesModerationTable() {
                   type="button"
                   disabled={busyId !== null}
                   onClick={() => void decide(row, 'reject')}
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 disabled:opacity-50"
+                  className="rounded-xl border border-error/50 bg-error-soft px-3 py-2 text-xs font-bold text-on-error-soft disabled:opacity-50"
                 >
                   رفض
                 </button>
               </div>
             </div>
             {rowError[row.id] && (
-              <p role="alert" className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-900">
+              <p role="alert" className="mt-2 rounded-xl bg-error-soft px-3 py-2 text-xs text-on-error-soft">
                 {rowError[row.id]}
               </p>
             )}
             {currentUser && !canReviewNeighborhood(row.neighborhoodId) && (
-              <p className="mt-2 text-xs text-stone-400">خارج نطاق لجنتك.</p>
+              <p className="mt-2 text-xs text-ink-2">خارج نطاق لجنتك.</p>
             )}
           </article>
         ))}
       </div>
 
-      <details className="rounded-2xl bg-stone-100 p-3 text-sm text-stone-600">
+      <details className="rounded-2xl bg-container p-3 text-sm text-ink-2">
         <summary className="cursor-pointer font-bold">
           كل المبادرات التي تعرضها الخدمة ({rows.length})
         </summary>
         <ul className="mt-2 space-y-1 text-xs">
           {rows.map((row) => (
-            <li key={row.id} className="flex flex-wrap justify-between gap-2 border-b border-stone-200 py-1 last:border-0">
+            <li key={row.id} className="flex flex-wrap justify-between gap-2 border-b border-line py-1 last:border-0">
               <span>{row.title}</span>
               <span>
                 {row.moderationStatus ? MODERATION_STATUS_LABELS[row.moderationStatus] : 'حالة غير متاحة'}

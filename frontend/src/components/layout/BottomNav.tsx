@@ -1,60 +1,51 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
+import { Icon } from '../ui/Icon';
+import { NAV_ITEMS } from './navigation';
 
-const items = [
-  { to: '/', label: 'الرئيسية', icon: 'home' },
-  { to: '/search', label: 'استكشاف', icon: 'travel_explore' },
-  { to: '/swaps', label: 'تبادلاتي', icon: 'handshake' },
-  { to: '/profile', label: 'ملفي', icon: 'person' },
-];
+function NavTab({ to, label, icon }: (typeof NAV_ITEMS)[number]) {
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      className={({ isActive }) =>
+        `mx-auto flex w-full max-w-20 flex-col items-center rounded-full px-1 py-1.5 text-[11px] leading-4 transition ${
+          isActive
+            ? 'bg-primary-container font-bold text-on-primary-container'
+            : 'font-semibold text-ink-2'
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon name={icon} className={`text-2xl leading-none ${isActive ? 'fill' : ''}`} />
+          {label}
+        </>
+      )}
+    </NavLink>
+  );
+}
 
+/** Stitch v2 bottom bar with the raised add button (phones only). */
 export function BottomNav({ onAdd }: { onAdd: () => void }) {
-  const location = useLocation();
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 rounded-t-3xl border-t border-line/70 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(0_0_0/0.08)] md:hidden"
       aria-label="التنقل السفلي"
     >
-      <div className="mx-auto grid max-w-md grid-cols-5 items-end px-2 py-1.5">
-        {items.slice(0, 2).map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
-            className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-semibold ${
-                isActive ? 'text-emerald-800' : 'text-stone-500'
-              }`
-            }
-          >
-            <span className="material-symbols-outlined text-2xl">{item.icon}</span>
-            {item.label}
-          </NavLink>
+      <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-1 px-2 py-2">
+        {NAV_ITEMS.slice(0, 2).map((item) => (
+          <NavTab key={item.to} {...item} />
         ))}
         <button
           type="button"
           onClick={onAdd}
-          className="mx-auto -mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-800 text-white shadow-lg shadow-emerald-900/20 transition active:scale-95"
+          className="mx-auto -mt-8 flex h-14 w-14 items-center justify-center rounded-full border-4 border-surface bg-primary-fill text-white shadow-lg transition active:scale-95"
           aria-label="إضافة طلب"
         >
-          <span className="material-symbols-outlined text-3xl">add</span>
+          <Icon name="add" className="text-3xl leading-none" />
         </button>
-        {items.slice(2).map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-semibold ${
-                isActive ? 'text-emerald-800' : 'text-stone-500'
-              } ${
-                location.pathname === '/swaps' && item.to === '/swaps'
-                  ? ''
-                  : ''
-              }`
-            }
-          >
-            <span className="material-symbols-outlined text-2xl">{item.icon}</span>
-            {item.label}
-          </NavLink>
+        {NAV_ITEMS.slice(2).map((item) => (
+          <NavTab key={item.to} {...item} />
         ))}
       </div>
     </nav>

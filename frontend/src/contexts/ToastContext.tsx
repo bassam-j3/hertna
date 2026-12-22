@@ -43,38 +43,34 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ toasts, showToast, showSuccess, showError, showInfo, removeToast }}>
       {children}
       {/* Toast Notification Container */}
-      <div className="fixed bottom-20 sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-[99999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none rtl">
+      <div className="fixed bottom-20 sm:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-[60] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none" aria-live="polite">
         {toasts.map((toast) => {
-          let bgClass = 'bg-white dark:bg-[#181818] border-gray-200 dark:border-[#333] text-[#181d17] dark:text-white';
-          let icon = 'info';
-          let iconColor = 'text-blue-600 dark:text-blue-400';
-
-          if (toast.type === 'success') {
-            bgClass = 'bg-[#f0faf1] dark:bg-[#122216] border-[#a3d9ad] dark:border-[#1e4624] text-[#0d631b] dark:text-emerald-300';
-            icon = 'check_circle';
-            iconColor = 'text-[#0d631b] dark:text-emerald-400';
-          } else if (toast.type === 'error') {
-            bgClass = 'bg-[#fef2f2] dark:bg-[#281414] border-[#fca5a5] dark:border-[#521b1b] text-red-800 dark:text-red-300';
-            icon = 'error';
-            iconColor = 'text-red-600 dark:text-red-400';
-          } else if (toast.type === 'warning') {
-            bgClass = 'bg-[#fffbeb] dark:bg-[#282114] border-[#fcd34d] dark:border-[#523e1b] text-amber-800 dark:text-amber-300';
-            icon = 'warning';
-            iconColor = 'text-amber-600 dark:text-amber-400';
-          }
+          const tone = {
+            info: { box: 'border-line bg-card text-ink', icon: 'info' },
+            success: {
+              box: 'border-primary/40 bg-primary-soft text-primary-deep',
+              icon: 'check_circle',
+            },
+            error: { box: 'border-error/40 bg-error-soft text-on-error-soft', icon: 'error' },
+            warning: {
+              box: 'border-accent/50 bg-warn-soft text-on-warn-soft',
+              icon: 'warning',
+            },
+          }[toast.type];
 
           return (
             <div
               key={toast.id}
-              className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-2xl shadow-xl border text-sm font-medium transition-all duration-300 transform translate-y-0 opacity-100 ${bgClass}`}
+              className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-2xl shadow-xl border text-sm font-medium transition-all duration-300 transform translate-y-0 opacity-100 ${tone.box}`}
             >
               <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                <span className={`material-symbols-outlined shrink-0 text-xl ${iconColor}`}>{icon}</span>
-                <span className="leading-snug truncate">{toast.message}</span>
+                <span aria-hidden="true" className="material-symbols-outlined shrink-0 text-xl">{tone.icon}</span>
+                <span className="leading-snug">{toast.message}</span>
               </div>
               <button
                 onClick={() => removeToast(toast.id)}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0"
+                aria-label="إغلاق التنبيه"
+                className="shrink-0 rounded-full p-1 hover:bg-black/10"
               >
                 <span className="material-symbols-outlined text-base">close</span>
               </button>

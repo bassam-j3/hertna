@@ -19,8 +19,8 @@ export function AppLayout({
   dataVersion: number;
 }) {
   return (
-    <div className="min-h-screen bg-stone-50 pb-24 text-stone-900 md:pb-0" dir="rtl">
-      <TopAppBar />
+    <div className="min-h-screen pb-24 md:pb-0">
+      <TopAppBar onAdd={openAdd} />
       <main className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-7">
         <Outlet context={{ openAdd, dataVersion } satisfies AppOutletContext} />
       </main>

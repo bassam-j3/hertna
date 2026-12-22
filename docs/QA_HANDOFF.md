@@ -58,9 +58,9 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Login / logout / session list | yes | yes | Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
 | Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
 | Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another neighborhood in the same city = "قريب", Damascus ↔ Hama = "بعيد" |
-| Map | yes | yes | Neighborhood centroids only, never people's locations |
+| Map | yes | yes | Neighborhood centroids only, never people's locations. The web map is drawn without street tiles because the page CSP allows no external image host |
 | Create / edit / archive own request | yes | yes | Edits allowed only while `OPEN` |
-| Anonymous request | yes | yes | Mobile: same form as a named request, without a photo (A42). Web form: structured choices only |
+| Anonymous request | yes | yes | Same form as a named request, without a photo (A42) |
 | Apply as Helper, propose terms (loan/donation/service) | yes | yes | |
 | Accept terms, handover x2, fulfillment x2 | yes | yes | Each participant confirms for themselves |
 | Consent disclosure (identity / phone / meeting point) | yes | yes | Separate, one-directional, revocable |

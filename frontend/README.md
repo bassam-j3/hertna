@@ -13,6 +13,10 @@
   (`@fontsource-variable/cairo` و`material-symbols`)؛ لا يوجد أي طلب لخطوط خارجية.
 - المصادقة بجلسة كوكيز `HttpOnly` مع حماية CSRF (double-submit عبر `X-CSRF-Token`).
   لا تُحفظ أي رموز في `localStorage` أو `sessionStorage`.
+- مظهر فاتح وداكن (`src/index.css`) يتبع إعداد الجهاز، ويُحفظ الاختيار الصريح فقط في
+  `localStorage` بالمفتاح `haretna-theme`. يطبّقه `public/theme-init.js` قبل الرسم لأن
+  سياسة CSP تمنع السكربت المضمّن.
+- خريطة الأحياء مرسومة داخل التطبيق من مراكز الأحياء، دون بلاطات خرائط خارجية.
 
 ## التشغيل محلياً
 
@@ -52,6 +56,9 @@ node backend/test/run-owned.cjs browser --web-worktree "<المسار المطل
 مع مستخدمين تجريبيين مقبولين في التجربة (PILOT/ADMITTED)، ثم يمرّر بياناتهم إلى
 الاختبارات عبر `HARETNA_FIXTURES_JSON` ويزيل الحاوية في النهاية. غياب هذه البيانات
 يُفشل الاختبارات بدلاً من تخطيها. تُحفظ النتائج تحت `backend/test/.artifacts/`.
+
+يعمل `staff-and-initiatives.spec.ts` ضمن الحزمة نفسها لكن بردود API محاكاة، لأنه يفحص
+قواعد واجهة لا تنتجها البيانات التجريبية (طابور الاسترداد ومكان المبادرة).
 
 ## النشر
 

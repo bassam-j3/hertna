@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { ItemService } from '../../services/itemService';
 import { ExchangeService } from '../../services/exchangeService';
 import { errorMessage } from '../../services/apiClient';
 import type { RequestPost } from '../../types';
-import { DISTANCE_BAND_LABELS, categoryLabel } from '../../types';
+import { DISTANCE_BAND_LABELS } from '../../types';
+import {
+  availabilityOf,
+  isKnownNotOpen,
+  postCategoryIcon,
+  postCategoryLabel,
+  postTitle,
+} from '../../utils/requests';
+import { Icon } from '../ui/Icon';
+import { Modal } from '../ui/Modal';
+import { Notice } from '../ui/Notice';
+import { Pill } from '../ui/Pill';
 
 interface ItemDetailModalProps {
   postId: string | null;
@@ -12,11 +24,19 @@ interface ItemDetailModalProps {
   onApplied?: () => void;
 }
 
-export function ItemDetailModal({
-  postId,
-  onClose,
-  onApplied,
-}: ItemDetailModalProps) {
+function Fact({ icon, label, value }: { icon: string; label: string; value: string }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <Icon name={icon} className="mt-0.5 text-xl leading-none text-primary" />
+      <div className="min-w-0">
+        <dt className="text-xs text-ink-2">{label}</dt>
+        <dd className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd>
+      </div>
+    </div>
+  );
+}
+
+export function ItemDetailModal({ postId, onClose, onApplied }: ItemDetailModalProps) {
   const { currentUser, selectedNeighborhoodId, ensureCsrf } = useAuth();
   const [post, setPost] = useState<RequestPost | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,10 +48,7 @@ export function ItemDetailModal({
     setPost(null);
     setApplied(false);
     setError(null);
-    if (!postId) {
-      setPost(null);
-      return;
-    }
+    if (!postId) return;
     let active = true;
     setLoading(true);
     ItemService.post(postId, selectedNeighborhoodId || undefined)
@@ -51,7 +68,10 @@ export function ItemDetailModal({
 
   if (!postId) return null;
 
-  const isOwn = !post?.isAnonymous && post?.user?.id === currentUser?.id;
+  const isOwn =
+    post?.viewerIsOwner === true ||
+    (!post?.isAnonymous && !!post?.user && post.user.id === currentUser?.id);
+  const availability = post ? availabilityOf(post) : null;
 
   const apply = async () => {
     if (!post || post.isAnonymous) return;
@@ -69,157 +89,169 @@ export function ItemDetailModal({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="request-detail-heading"
-    >
+  const action = () => {
+    if (!post) return undefined;
+    if (applied) {
+      return (
+        <Notice role="status" icon="check_circle">
+          أُرسل عرض المساعدة. سيظهر التبادل في «تبادلاتي» بانتظار مقترح الشروط
+          والموافقة. لا توجد موافقة تلقائية.
+          <span className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={onClose} className="btn btn-primary">
+              حسناً
+            </button>
+            <Link to="/swaps" onClick={onClose} className="btn btn-outline">
+              فتح تبادلاتي
+            </Link>
+          </span>
+        </Notice>
+      );
+    }
+    if (isOwn) {
+      return (
+        <Notice tone="neutral" icon="person">
+          هذا طلبك؛ لا يمكنك التقدّم للمساعدة فيه.
+        </Notice>
+      );
+    }
+    if (post.isAnonymous) {
+      return (
+        <div data-testid="anonymous-apply-unavailable">
+          <Notice tone="neutral" icon="visibility_off">
+            هذا طلب مجهول الهوية؛ لا يمكن التقدّم للمساعدة عليه حفاظاً على خصوصية
+            صاحبه.
+          </Notice>
+        </div>
+      );
+    }
+    if (isKnownNotOpen(post)) {
+      return (
+        <Notice tone="neutral" icon="lock">
+          لم يعد هذا الطلب مفتوحاً لاستقبال عروض المساعدة.
+        </Notice>
+      );
+    }
+    return (
       <button
         type="button"
-        aria-label="إغلاق تفاصيل الطلب"
-        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
-        onClick={onClose}
-      />
-      <div className="relative mx-auto max-h-[90vh] w-[min(94vw,40rem)] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-7">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 id="request-detail-heading" className="text-xl font-bold text-stone-900">
-            تفاصيل الطلب
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-stone-500 hover:bg-stone-100"
-            aria-label="إغلاق"
-          >
-            <span className="material-symbols-outlined">close</span>
-          </button>
-        </div>
+        onClick={() => void apply()}
+        disabled={applyBusy}
+        className="btn btn-primary w-full !min-h-12 text-base"
+      >
+        <Icon name="volunteer_activism" className="text-xl leading-none" />
+        {applyBusy ? 'جارٍ الإرسال…' : 'تقدّم للمساعدة'}
+      </button>
+    );
+  };
 
-        {loading && <p className="py-10 text-center text-sm text-stone-500">جارٍ التحميل…</p>}
-
-        {error && (
-          <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
-            {error}
+  return (
+    <Modal
+      title="تفاصيل الطلب"
+      onClose={onClose}
+      width="sm:max-w-2xl"
+      footer={
+        error || post ? (
+          <div className="space-y-3">
+            {error && (
+              <Notice tone="error" role="alert">
+                {error}
+              </Notice>
+            )}
+            {action()}
           </div>
-        )}
+        ) : undefined
+      }
+    >
+      {loading && <p className="py-10 text-center text-sm text-ink-2">جارٍ التحميل…</p>}
 
-        {post && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-700">
-                {categoryLabel(post.category)}
-              </span>
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-                {DISTANCE_BAND_LABELS[post.distanceBand]}
-              </span>
+      {post && (
+        <div className="space-y-5">
+          {!post.isAnonymous && post.image && (
+            <img
+              src={post.image}
+              alt=""
+              className="max-h-80 w-full rounded-2xl bg-low object-cover"
+              onError={(event) => {
+                event.currentTarget.hidden = true;
+              }}
+            />
+          )}
+          <div>
+            <div className="flex flex-wrap gap-1.5">
+              {availability && post.availability !== 'OPEN' && (
+                <Pill tone={availability.tone} icon={availability.icon}>
+                  {availability.label}
+                </Pill>
+              )}
               {post.urgent && (
-                <span className="rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white">
+                <Pill tone="urgent" icon="priority_high">
                   عاجل
-                </span>
+                </Pill>
               )}
+              <Pill icon={postCategoryIcon(post)}>{postCategoryLabel(post)}</Pill>
               {post.isAnonymous && (
-                <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-bold text-violet-800">
+                <Pill tone="neutral" icon="visibility_off">
                   طلب مجهول
-                </span>
+                </Pill>
               )}
             </div>
-
-            <div>
-              <h3 className="text-2xl font-extrabold leading-9 text-stone-900">{post.title}</h3>
-              <p className="mt-2 whitespace-pre-wrap text-[15px] leading-7 text-stone-700">
-                {post.description || 'لم تُضف تفاصيل إضافية.'}
-              </p>
-            </div>
-
-            <dl className="grid gap-2 rounded-2xl bg-stone-50 p-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-xs text-stone-500">الحي</dt>
-                <dd className="font-semibold text-stone-800">
-                  {post.neighborhood?.name ?? 'غير محدد'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-stone-500">المكان التقريبي</dt>
-                <dd className="font-semibold text-stone-800">{post.location || 'غير مذكور'}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-stone-500">صاحب الطلب</dt>
-                <dd className="font-semibold text-stone-800">
-                  {post.isAnonymous ? 'مخفي عن الجميع' : post.user?.name ?? 'جار / جارة'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-stone-500">تاريخ النشر</dt>
-                <dd className="font-semibold text-stone-800">
-                  {new Date(post.createdAt).toLocaleString('ar-SY')}
-                </dd>
-              </div>
-              {post.isAnonymous && post.anonymousQuantity != null && (
-                <div className="sm:col-span-2">
-                  <dt className="text-xs text-stone-500">الكمية المطلوبة</dt>
-                  <dd className="font-semibold text-stone-800">
-                    {post.anonymousQuantity}
-                  </dd>
-                </div>
-              )}
-            </dl>
-
-            {post.tags.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {post.tags.map((tag) => (
-                  <span key={tag} className="rounded-full bg-sky-50 px-3 py-1 text-xs text-sky-800">
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900">
-              لا تُعرض أرقام الهواتف هنا. أي مشاركة لبيانات التواصل تتم بموافقة
-              صريحة ومحددة داخل التبادل، ويمكن سحبها لاحقاً.
-            </div>
-
-            {applied ? (
-              <div className="rounded-2xl bg-emerald-50 p-4 text-sm leading-6 text-emerald-900" role="status">
-                أُرسل عرض المساعدة. سيظهر التبادل في «تبادلاتي» بانتظار مقترح
-                الشروط والموافقة. لا توجد موافقة تلقائية.
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="mt-3 block rounded-xl bg-emerald-800 px-4 py-2 font-bold text-white"
-                >
-                  حسناً
-                </button>
-              </div>
-            ) : post.isAnonymous ? (
-              // POST /swaps refuses anonymous requests (no anonymous graph
-              // linkage), so never offer a dead-end apply button here.
-              <div
-                data-testid="anonymous-apply-unavailable"
-                className="rounded-2xl bg-violet-50 p-4 text-sm leading-6 text-violet-900"
-              >
-                هذا طلب مجهول الهوية؛ لا يمكن التقدّم للمساعدة عليه حفاظاً على
-                خصوصية صاحبه.
-              </div>
-            ) : isOwn ? (
-              <div className="rounded-2xl bg-stone-100 p-4 text-sm text-stone-600">
-                هذا طلبك؛ لا يمكنك التقدّم للمساعدة فيه.
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void apply()}
-                disabled={applyBusy}
-                className="w-full rounded-2xl bg-emerald-800 px-5 py-3.5 font-bold text-white transition hover:bg-emerald-900 disabled:opacity-60"
-              >
-                {applyBusy ? 'جارٍ الإرسال…' : 'تقدّم للمساعدة'}
-              </button>
-            )}
+            <h3 className="mt-3 text-xl font-extrabold leading-8 text-ink [overflow-wrap:anywhere]">
+              {postTitle(post)}
+            </h3>
+            <p className="mt-2 whitespace-pre-wrap text-[15px] leading-7 text-ink-2 [overflow-wrap:anywhere]">
+              {post.description || 'لم تُضف تفاصيل إضافية.'}
+            </p>
           </div>
-        )}
-      </div>
-    </div>
+
+          <dl className="grid gap-4 rounded-2xl bg-low p-4 sm:grid-cols-2">
+            <Fact
+              icon="person"
+              label="صاحب الطلب"
+              value={
+                post.isAnonymous
+                  ? 'هوية صاحب الطلب مخفية'
+                  : (post.user?.name ?? 'جار / جارة')
+              }
+            />
+            <Fact
+              icon="location_on"
+              label="الحي والمسافة التقريبية"
+              value={`${post.neighborhood?.name ?? 'حي غير محدد'} • ${DISTANCE_BAND_LABELS[post.distanceBand]}`}
+            />
+            <Fact
+              icon="schedule"
+              label="تاريخ النشر"
+              value={new Date(post.createdAt).toLocaleString('ar-SY')}
+            />
+            {!post.isAnonymous && post.location && (
+              <Fact icon="near_me" label="المكان التقريبي" value={post.location} />
+            )}
+            {post.isAnonymous && post.anonymousQuantity != null && (
+              <Fact
+                icon="tag"
+                label="الكمية المطلوبة"
+                value={String(post.anonymousQuantity)}
+              />
+            )}
+          </dl>
+
+          {post.tags.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {post.tags.map((tag) => (
+                <Pill key={tag} tone="neutral">
+                  #{tag}
+                </Pill>
+              ))}
+            </div>
+          )}
+
+          <p className="flex items-start gap-2 text-xs leading-5 text-ink-2">
+            <Icon name="shield" className="text-base leading-5 text-primary" />
+            لا تُعرض أرقام الهواتف هنا. مشاركة بيانات التواصل تتم داخل التبادل
+            بموافقة صريحة يمكن سحبها لاحقاً.
+          </p>
+        </div>
+      )}
+    </Modal>
   );
 }

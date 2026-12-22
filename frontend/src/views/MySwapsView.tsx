@@ -13,11 +13,78 @@ import type {
   AssistanceKind,
   MySwapsResponse,
   SwapSnapshot,
+  SwapStatus,
 } from '../types';
 import { SWAP_STATUS_LABELS } from '../types';
+import { SwapStageProgress } from '../components/swaps/SwapStageProgress';
+import { Icon } from '../components/ui/Icon';
+import { Notice } from '../components/ui/Notice';
+import { Pill, type Tone } from '../components/ui/Pill';
+import { SegmentedToggle } from '../components/ui/SegmentedToggle';
+import { relativeTime } from '../utils/requests';
 
-const inputClass =
-  'w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
+const inputClass = 'field';
+
+const STATUS_VIEW: Record<SwapStatus, { tone: Tone; icon: string }> = {
+  PENDING: { tone: 'urgent', icon: 'hourglass_top' },
+  ACCEPTED: { tone: 'primary', icon: 'handshake' },
+  ACTIVE: { tone: 'primary', icon: 'sync' },
+  COMPLETED: { tone: 'primary', icon: 'verified' },
+  CANCELLED: { tone: 'neutral', icon: 'block' },
+};
+
+/** Dashboard grouping of the server statuses, same as the mobile app. */
+const BUCKETS: Array<{ id: string; label: string; statuses: SwapStatus[] }> = [
+  {
+    id: 'all',
+    label: 'الكل',
+    statuses: ['PENDING', 'ACCEPTED', 'ACTIVE', 'COMPLETED', 'CANCELLED'],
+  },
+  { id: 'active', label: 'نشطة', statuses: ['ACCEPTED', 'ACTIVE'] },
+  { id: 'waiting', label: 'بانتظار', statuses: ['PENDING'] },
+  { id: 'ended', label: 'منتهية', statuses: ['COMPLETED', 'CANCELLED'] },
+];
+
+/** The viewer's next step, read only from the server's status and actions. */
+function nextStep(swap: SwapSnapshot): { text: string; mine: boolean } {
+  const can = (action: string) => swap.allowedActions.includes(action);
+  if (swap.caseHold) {
+    return { text: 'موقوف بنزاع — بانتظار قرار المراجعة', mine: false };
+  }
+  if (can('proposeTerms') && !swap.terms) {
+    return { text: 'الخطوة التالية: قدّم شروط التبادل', mine: true };
+  }
+  if (can('accept') && swap.proposedTerms) {
+    return { text: 'الخطوة التالية: راجع الشروط المقترحة', mine: true };
+  }
+  if (can('acknowledgeTerms')) {
+    return { text: 'الخطوة التالية: أقرّ تعديل الشروط', mine: true };
+  }
+  if (can('handover')) return { text: 'الخطوة التالية: أكّد التسليم', mine: true };
+  if (can('fulfillment')) return { text: 'الخطوة التالية: أكّد الإنجاز', mine: true };
+  switch (swap.status) {
+    case 'PENDING':
+      return { text: 'بانتظار الطرف الآخر', mine: false };
+    case 'ACCEPTED':
+    case 'ACTIVE':
+      return { text: 'بانتظار تأكيد الطرف الآخر', mine: false };
+    default:
+      return { text: 'انتهى التبادل', mine: false };
+  }
+}
+
+function TermFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-ink-2">{label}</dt>
+      <dd className="text-[13px] font-semibold text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function dateText(value: string | null, fallback: string): string {
+  return value ? new Date(value).toLocaleString('ar-SY') : fallback;
+}
 
 function isoOrNull(value: string): string | null {
   if (!value) return null;
@@ -69,7 +136,7 @@ function CounterpartDisclosure({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700 hover:bg-stone-50"
+        className="btn btn-outline"
       >
         بيانات التواصل المصرّح بها
       </button>
@@ -221,110 +288,186 @@ function SwapCard({
     }
   };
 
-  const statusTone =
-    swap.status === 'COMPLETED'
-      ? 'bg-emerald-100 text-emerald-900'
-      : swap.status === 'CANCELLED'
-        ? 'bg-stone-200 text-stone-600'
-        : swap.status === 'PENDING'
-          ? 'bg-amber-100 text-amber-900'
-          : 'bg-sky-100 text-sky-900';
+  const status = STATUS_VIEW[swap.status];
+  const step = nextStep(swap);
+  const currentTerms = swap.terms ?? swap.proposedTerms;
 
   return (
     <article
       data-testid="swap-card"
       data-swap-id={swap.id}
       data-swap-status={swap.status}
-      className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"
+      className={`panel overflow-hidden ${expanded ? 'lg:col-span-2' : ''}`}
     >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-start justify-between gap-3 text-right"
+        className="block w-full rounded-[1.25rem] text-start -outline-offset-2"
         aria-expanded={expanded}
       >
-        <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${statusTone}`}>
-              {SWAP_STATUS_LABELS[swap.status]}
+        <span className="block space-y-3.5 p-4">
+          <span className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 flex-wrap gap-1.5">
+              <Pill tone={status.tone} icon={status.icon}>
+                {SWAP_STATUS_LABELS[swap.status]}
+              </Pill>
+              {swap.caseHold && (
+                <Pill tone="error" icon="pause_circle">
+                  موقوف بنزاع
+                </Pill>
+              )}
+              {swap.terms && swap.proposedTerms && (
+                <Pill tone="urgent">تعديل شروط بانتظار الإقرار</Pill>
+              )}
             </span>
-            <span className="rounded-full bg-stone-100 px-3 py-1 text-[11px] text-stone-500">
-              نسخة {swap.version}
+            <span className="shrink-0 text-xs text-ink-2">
+              {relativeTime(swap.updatedAt ?? swap.createdAt)}
             </span>
-            {swap.caseHold && (
-              <span className="rounded-full bg-rose-100 px-3 py-1 text-[11px] font-bold text-rose-800">
-                موقوف بقضية
+          </span>
+          <span className="flex items-start gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+              <Icon name="swap_horiz" />
+            </span>
+            <span className="min-w-0">
+              <span className="line-clamp-2 text-base font-bold leading-7 text-ink [overflow-wrap:anywhere]">
+                {swap.title ?? 'تبادل بلا عنوان'}
               </span>
-            )}
+              <span className="mt-0.5 block text-xs leading-5 text-ink-2">
+                الطرف الآخر: {aliasLabel(swap.counterpart.alias)} • دورك:{' '}
+                {aliasLabel(swap.myRole)}
+              </span>
+              <span className="block text-xs leading-5 text-ink-2">
+                {currentTerms
+                  ? `${assistanceLabel(currentTerms.assistanceKind)} • النسخة ${currentTerms.version}`
+                  : 'لم تُقترح شروط بعد'}
+              </span>
+            </span>
           </span>
-          <span className="mt-2 block truncate text-base font-bold text-stone-900">
-            {swap.title ?? 'تبادل بلا عنوان'}
-          </span>
-          <span className="mt-1 block text-xs text-stone-500">
-            دورك: {swap.myRole === 'requester' ? 'طالب المساعدة' : 'مقدّم المساعدة'}
-            {' · '}
-            الطرف الآخر: {swap.counterpart.alias === 'requester' ? 'الطالب' : 'المساعد'}
-          </span>
+          <SwapStageProgress status={swap.status} />
         </span>
-        <span className="material-symbols-outlined shrink-0 text-stone-400">
-          {expanded ? 'expand_less' : 'expand_more'}
+        <span
+          className={`flex items-center gap-2 border-t border-line/60 px-4 py-2.5 text-[13px] ${
+            step.mine
+              ? 'bg-primary-soft/55 font-bold text-primary-deep'
+              : 'bg-low font-medium text-ink-2'
+          }`}
+        >
+          <Icon
+            name={
+              step.mine
+                ? 'touch_app'
+                : swap.status === 'COMPLETED' || swap.status === 'CANCELLED'
+                  ? 'flag'
+                  : 'hourglass_empty'
+            }
+            className="text-lg leading-none"
+          />
+          <span className="flex-1">{step.text}</span>
+          <Icon
+            name={expanded ? 'expand_less' : 'expand_more'}
+            className="text-xl leading-none"
+          />
         </span>
       </button>
 
       {expanded && (
-        <div className="mt-4 space-y-4 border-t border-stone-100 pt-4">
+        <div className="space-y-4 border-t border-line/60 p-4 sm:p-5">
           {error && (
-            <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <Notice tone="error" role="alert">
               {error}
-            </div>
+            </Notice>
           )}
           {notice && (
-            <div role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <Notice role="status" icon="check_circle">
               {notice}
-            </div>
+            </Notice>
           )}
           {swap.caseHold && (
-            <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-900">
+            <Notice tone="error" icon="pause_circle">
               التبادل موقوف بسبب قضية مفتوحة. بعض الإجراءات محجوبة حتى انتهاء
-              المراجعة؛ لا يمكن تجاوز الوقف من الواجهة.
-            </div>
+              المراجعة.
+            </Notice>
           )}
 
-          {swap.terms ? (
-            <div className="rounded-2xl bg-stone-50 p-3 text-sm">
-              <p className="mb-2 font-bold text-stone-800">الشروط المقبولة</p>
-              <div className="grid gap-1.5 text-xs text-stone-600 sm:grid-cols-2">
-                <p>النوع: {assistanceLabel(swap.terms.assistanceKind)}</p>
-                <p>إعادة مطلوبة: {swap.terms.returnRequired ? 'نعم' : 'لا'}</p>
-                <p>البداية: {swap.terms.plannedStartAt ? new Date(swap.terms.plannedStartAt).toLocaleString('ar-SY') : 'غير محددة'}</p>
-                <p>الإعادة: {dueLabel ?? 'غير مطلوبة'}</p>
-                <p className="sm:col-span-2">الشروط: {swap.terms.conditions}</p>
-              </div>
-            </div>
-          ) : swap.proposedTerms ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm">
-              <p className="mb-1 font-bold text-amber-900">
-                شروط مقترحة (نسخة {swap.proposedTerms.version}) من {swap.proposedTerms.proposerAlias === 'helper' ? 'المساعد' : 'الطالب'}
+          {swap.terms && (
+            <section className="rounded-2xl bg-low p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
+                <Icon name="description" className="text-xl leading-none text-primary" />
+                الشروط المقبولة
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <TermFact label="نوع المساعدة" value={assistanceLabel(swap.terms.assistanceKind)} />
+                <TermFact
+                  label="الإعادة"
+                  value={swap.terms.returnRequired ? 'مطلوبة' : 'غير مطلوبة'}
+                />
+                <TermFact label="البداية" value={dateText(swap.terms.plannedStartAt, 'غير محددة')} />
+                <TermFact label="موعد الإعادة" value={dueLabel ?? '—'} />
+              </dl>
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-ink-2 [overflow-wrap:anywhere]">
+                {swap.terms.conditions}
               </p>
-              <p className="text-xs leading-6 text-amber-900">
-                النوع: {assistanceLabel(swap.proposedTerms.assistanceKind)}
-                {' · '}إعادة: {swap.proposedTerms.returnRequired ? 'نعم' : 'لا'}
-                {' · '}الشروط: {swap.proposedTerms.conditions}
+            </section>
+          )}
+          {swap.proposedTerms && (
+            <section className="rounded-2xl border border-accent/40 bg-warn-soft p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-on-warn-soft">
+                <Icon name="edit_note" className="text-xl leading-none" />
+                {swap.terms ? 'تعديل مقترح على الشروط' : 'شروط مقترحة'} (نسخة{' '}
+                {swap.proposedTerms.version}) من {aliasLabel(swap.proposedTerms.proposerAlias)}
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <TermFact
+                  label="نوع المساعدة"
+                  value={assistanceLabel(swap.proposedTerms.assistanceKind)}
+                />
+                <TermFact
+                  label="الإعادة"
+                  value={swap.proposedTerms.returnRequired ? 'مطلوبة' : 'غير مطلوبة'}
+                />
+                <TermFact
+                  label="البداية"
+                  value={dateText(swap.proposedTerms.plannedStartAt, 'غير محددة')}
+                />
+                <TermFact label="موعد الإعادة" value={dateText(swap.proposedTerms.dueAt, '—')} />
+              </dl>
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-ink [overflow-wrap:anywhere]">
+                {swap.proposedTerms.conditions}
               </p>
-            </div>
-          ) : (
-            <p className="rounded-2xl bg-stone-50 p-3 text-sm text-stone-500">
+            </section>
+          )}
+          {!swap.terms && !swap.proposedTerms && (
+            <Notice tone="neutral" icon="description">
               لا توجد شروط بعد. المساعد هو من يقترح الشروط أولاً، ولا يوجد قبول
               تلقائي.
-            </p>
+            </Notice>
           )}
+
+          <div className="grid gap-2 text-[13px] text-ink-2 sm:grid-cols-2">
+            <p className="rounded-xl bg-low px-3.5 py-2.5">
+              تأكيد التسليم:{' '}
+              <strong className="text-ink">
+                {swap.confirmationState.handover.length > 0
+                  ? swap.confirmationState.handover.map(aliasLabel).join(' + ')
+                  : 'لم يسجل بعد'}
+              </strong>
+            </p>
+            <p className="rounded-xl bg-low px-3.5 py-2.5">
+              تأكيد الإتمام:{' '}
+              <strong className="text-ink">
+                {swap.confirmationState.fulfillment.length > 0
+                  ? swap.confirmationState.fulfillment.map(aliasLabel).join(' + ')
+                  : 'لم يسجل بعد'}
+              </strong>
+            </p>
+          </div>
 
           <div className="flex flex-wrap gap-2">
             {swap.terms && dueLabel && (
               <button
                 type="button"
                 onClick={() => setReminderOpen(true)}
-                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+                className="btn border-accent/50 bg-warn-soft text-on-warn-soft"
               >
                 تذكير موعد الإعادة
               </button>
@@ -345,7 +488,7 @@ function SwapCard({
                     'تم قبول الشروط. تبدأ مرحلة الإقرار ثم التسليم.',
                   )
                 }
-                className="rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className="btn btn-primary"
               >
                 {busy === 'accept' ? 'جارٍ القبول…' : actionLabel('accept')}
               </button>
@@ -362,7 +505,7 @@ function SwapCard({
                     'تم رفض الشروط.',
                   );
                 }}
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 disabled:opacity-40"
+                className="btn btn-danger"
               >
                 رفض
               </button>
@@ -371,7 +514,7 @@ function SwapCard({
               <button
                 type="button"
                 onClick={() => setTermsOpen((value) => !value)}
-                className="rounded-xl bg-stone-800 px-3 py-2 text-xs font-bold text-white"
+                className="btn btn-neutral"
               >
                 {actionLabel('proposeTerms')}
               </button>
@@ -393,7 +536,7 @@ function SwapCard({
                     'تم تسجيل إقرارك على الشروط.',
                   )
                 }
-                className="rounded-xl bg-sky-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className="btn btn-primary"
               >
                 {busy === 'acknowledge' ? 'جارٍ الإقرار…' : actionLabel('acknowledgeTerms')}
               </button>
@@ -414,7 +557,7 @@ function SwapCard({
                     'سُجّل تأكيد التسليم من طرفك. يكتمل بعد تأكيد الطرف الآخر.',
                   )
                 }
-                className="rounded-xl bg-indigo-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className="btn btn-primary"
               >
                 {busy === 'handover' ? 'جارٍ التسجيل…' : actionLabel('handover')}
               </button>
@@ -435,7 +578,7 @@ function SwapCard({
                     'سُجّل تأكيدك. لا يُعتبر التبادل مكتملاً حتى يؤكد الطرف الآخر.',
                   )
                 }
-                className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className="btn btn-primary"
               >
                 {busy === 'fulfillment' ? 'جارٍ التسجيل…' : actionLabel('fulfillment')}
               </button>
@@ -452,7 +595,7 @@ function SwapCard({
                     'تم الانسحاب.',
                   );
                 }}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700 disabled:opacity-40"
+                className="btn btn-neutral"
               >
                 انسحاب
               </button>
@@ -469,7 +612,7 @@ function SwapCard({
                     'تم إلغاء التبادل.',
                   );
                 }}
-                className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-40"
+                className="btn btn-danger"
               >
                 {actionLabel('cancel')}
               </button>
@@ -479,7 +622,7 @@ function SwapCard({
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void reopen()}
-                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 disabled:opacity-40"
+                className="btn btn-outline"
               >
                 {busy === 'reopen' ? 'جارٍ إعادة الفتح…' : actionLabel('reopen')}
               </button>
@@ -507,7 +650,7 @@ function SwapCard({
                     'تم فتح القضية.',
                   )
                 }
-                className="rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-bold text-rose-800 disabled:opacity-40"
+                className="btn btn-danger"
               >
                 فتح قضية
               </button>
@@ -516,7 +659,7 @@ function SwapCard({
               <button
                 type="button"
                 onClick={() => setRatingOpen(true)}
-                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+                className="btn border-accent/50 bg-warn-soft text-on-warn-soft"
               >
                 تقييم الطرف الآخر
               </button>
@@ -524,10 +667,10 @@ function SwapCard({
           </div>
 
           {termsOpen && (
-            <form onSubmit={submitTerms} className="space-y-3 rounded-2xl border border-stone-200 p-3">
-              <p className="text-sm font-bold text-stone-900">اقتراح شروط متبادلة</p>
+            <form onSubmit={submitTerms} className="space-y-3 rounded-2xl border border-line p-4">
+              <p className="text-sm font-bold text-ink">اقتراح شروط متبادلة</p>
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex flex-col gap-1 text-xs font-semibold text-stone-600">
+                <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                   نوع المساعدة
                   <select
                     className={inputClass}
@@ -539,7 +682,7 @@ function SwapCard({
                     <option value="SERVICE">خدمة</option>
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-xs font-semibold text-stone-600">
+                <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                   البداية المخططة
                   <input
                     type="datetime-local"
@@ -549,7 +692,7 @@ function SwapCard({
                   />
                 </label>
                 {assistanceKind === 'LOAN' && (
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-stone-600">
+                  <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                     موعد الإعادة (إلزامي للاستعارة)
                     <input
                       type="datetime-local"
@@ -562,12 +705,12 @@ function SwapCard({
                 )}
               </div>
               {assistanceKind === 'LOAN' && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-stone-600">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink-2">
                   <input type="checkbox" checked={returnRequired} readOnly />
                   الإعادة مطلوبة (ثابتة للاستعارة)
                 </label>
               )}
-              <label className="flex flex-col gap-1 text-xs font-semibold text-stone-600">
+              <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                 الشروط
                 <textarea
                   className={`${inputClass} min-h-20`}
@@ -580,31 +723,16 @@ function SwapCard({
               <button
                 type="submit"
                 disabled={busy !== null}
-                className="rounded-xl bg-emerald-800 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40"
+                className="btn btn-primary"
               >
                 {busy === 'proposeTerms' ? 'جارٍ الإرسال…' : 'إرسال المقترح'}
               </button>
             </form>
           )}
 
-          <div className="grid gap-2 text-xs text-stone-500 sm:grid-cols-2">
-            <p>
-              تأكيد التسليم:{' '}
-              {swap.confirmationState.handover.length > 0
-                ? swap.confirmationState.handover.map(aliasLabel).join(' + ')
-                : 'لم يسجل بعد'}
-            </p>
-            <p>
-              تأكيد الإتمام:{' '}
-              {swap.confirmationState.fulfillment.length > 0
-                ? swap.confirmationState.fulfillment.map(aliasLabel).join(' + ')
-                : 'لم يسجل بعد'}
-            </p>
-          </div>
-
           {swap.termsHistory.length > 1 && (
-            <details className="rounded-2xl bg-stone-50 p-3 text-xs text-stone-600">
-              <summary className="cursor-pointer font-bold text-stone-700">
+            <details className="rounded-2xl bg-low p-3 text-xs text-ink-2">
+              <summary className="cursor-pointer font-bold text-ink-2">
                 سجل الشروط ({swap.termsHistory.length})
               </summary>
               <ul className="mt-2 space-y-1">
@@ -622,7 +750,7 @@ function SwapCard({
       <RateNeighborModal
         isOpen={ratingOpen}
         swapId={swap.id}
-        counterpartAlias={swap.counterpart.alias}
+        counterpartAlias={aliasLabel(swap.counterpart.alias)}
         onClose={() => setRatingOpen(false)}
         onRated={onReload}
       />
@@ -636,6 +764,7 @@ function SwapCard({
 }
 
 export function MySwapsView() {
+  const { currentUser, selectedNeighborhood } = useAuth();
   const [searchParams] = useSearchParams();
   const focusedId = searchParams.get('swap');
   const [data, setData] = useState<MySwapsResponse>({
@@ -646,6 +775,7 @@ export function MySwapsView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [bucketId, setBucketId] = useState('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -669,80 +799,153 @@ export function MySwapsView() {
     void load();
   }, [load, version]);
 
-  const list = tab === 'requester' ? data.asBorrower : data.asLender;
+  const roleSwaps = tab === 'requester' ? data.asBorrower : data.asLender;
+  const bucket = BUCKETS.find((row) => row.id === bucketId) ?? BUCKETS[0];
+  const list = roleSwaps.filter((row) => bucket.statuses.includes(row.status));
+  const homeName =
+    currentUser?.neighborhood ?? selectedNeighborhood?.name ?? 'حي غير محدد';
 
   return (
     <div className="space-y-5">
-      <section className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-stone-900">تبادلاتي</h1>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-stone-500">
-              الشروط، الإقرار، التسليم، والإتمام كلها خطوات خادمية منفصلة. لا
-              يوجد زر «تم التسليم» يكتمل بمفرده.
-            </p>
+      <section className="panel relative overflow-hidden p-4 sm:p-5">
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 h-14 bg-primary/8" />
+        <div className="relative flex flex-wrap items-center gap-x-6 gap-y-4">
+          <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+            <span className="relative shrink-0">
+              <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-card bg-primary-soft text-primary-deep">
+                {currentUser?.avatar ? (
+                  <img src={currentUser.avatar} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <Icon name="person" className="text-3xl leading-none" />
+                )}
+              </span>
+              {currentUser?.phoneVerified && (
+                <span
+                  title="هاتف موثّق"
+                  className="absolute -bottom-0.5 -end-0.5 flex h-5.5 w-5.5 items-center justify-center rounded-full border-2 border-card bg-primary-fill text-white"
+                >
+                  <Icon name="verified" className="fill text-xs leading-none" />
+                </span>
+              )}
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold leading-7 text-ink">تبادلاتي</h1>
+              <p className="truncate text-[13px] text-ink-2">
+                {currentUser?.name} • {homeName}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setVersion((value) => value + 1)}
-            className="rounded-2xl border border-stone-300 px-4 py-2 text-sm font-bold text-stone-700 hover:bg-stone-50"
-          >
-            تحديث
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1 text-sm font-semibold">
-          <button
-            type="button"
-            onClick={() => setTab('requester')}
-            className={`rounded-xl px-3 py-2 ${
-              tab === 'requester' ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-600'
-            }`}
-          >
-            طلباتي ({data.asBorrower.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('helper')}
-            className={`rounded-xl px-3 py-2 ${
-              tab === 'helper' ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-600'
-            }`}
-          >
-            أساعد فيها ({data.asLender.length})
-          </button>
+          <dl className="grid flex-1 basis-72 grid-cols-2 gap-2">
+            <div className="flex flex-col-reverse rounded-xl border border-line/60 bg-low px-3 py-2.5">
+              <dt className="mt-0.5 text-xs text-ink-2">التقييم الموثّق</dt>
+              <dd className="flex items-center gap-1 text-sm font-bold text-primary-deep">
+                <Icon name="star" className="fill text-base leading-none text-gold" />
+                {currentUser && currentUser.ratingCount > 0 && currentUser.ratingAverage !== null
+                  ? `${currentUser.ratingAverage.toFixed(1)} من 5`
+                  : 'لا تقييمات بعد'}
+              </dd>
+            </div>
+            <div className="flex flex-col-reverse rounded-xl border border-line/60 bg-low px-3 py-2.5">
+              <dt className="mt-0.5 text-xs text-ink-2">مساعدات مكتملة</dt>
+              <dd className="flex items-center gap-1 text-sm font-bold text-primary-deep">
+                <Icon name="task_alt" className="text-base leading-none text-primary" />
+                {currentUser?.completedHelpCount ?? 0}
+              </dd>
+            </div>
+          </dl>
         </div>
       </section>
 
-      {error && (
-        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-          {error}
+      <SegmentedToggle
+        label="دوري في التبادلات"
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          setBucketId('all');
+        }}
+        segments={[
+          {
+            value: 'requester',
+            label: `طلباتي (${data.asBorrower.length})`,
+            icon: 'inbox',
+          },
+          {
+            value: 'helper',
+            label: `أساعد فيها (${data.asLender.length})`,
+            icon: 'volunteer_activism',
+          },
+        ]}
+      />
+
+      <div className="flex items-center gap-2">
+        <div
+          role="group"
+          aria-label="حالة التبادل"
+          className="hide-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1"
+        >
+          {BUCKETS.map((row) => {
+            const selected = row.id === bucketId;
+            const count = roleSwaps.filter((swap) =>
+              row.statuses.includes(swap.status),
+            ).length;
+            return (
+              <button
+                key={row.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setBucketId(row.id)}
+                className={`min-h-9 shrink-0 rounded-full border px-3.5 text-[13px] ${
+                  selected
+                    ? 'border-primary-fill bg-primary-fill font-bold text-white'
+                    : 'border-line bg-card font-medium text-ink-2 hover:border-primary'
+                }`}
+              >
+                {row.label} {count}
+              </button>
+            );
+          })}
         </div>
+        <button
+          type="button"
+          onClick={() => setVersion((value) => value + 1)}
+          aria-label="تحديث التبادلات"
+          title="تحديث"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-high"
+        >
+          <Icon name="refresh" />
+        </button>
+      </div>
+
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
       )}
 
-      {loading && list.length === 0 && (
-        <div className="space-y-3">
-          {[0, 1, 2].map((row) => (
-            <div key={row} className="h-28 animate-pulse rounded-3xl bg-stone-200/70" />
+      {loading && roleSwaps.length === 0 && (
+        <div className="grid gap-3 lg:grid-cols-2" aria-hidden="true">
+          {[0, 1].map((row) => (
+            <div key={row} className="h-52 animate-pulse rounded-2xl bg-high" />
           ))}
         </div>
       )}
 
-      {!loading && list.length === 0 && (
-        <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
-          <span className="material-symbols-outlined mb-3 block text-4xl text-stone-300">
-            handshake
+      {!loading && !error && list.length === 0 && (
+        <div className="flex flex-col items-center px-6 py-8 text-center">
+          <span className="flex h-18 w-18 items-center justify-center rounded-full bg-primary-soft/60 text-primary-deep">
+            <Icon name="handshake" className="text-4xl leading-none" />
           </span>
-          <p className="font-semibold text-stone-700">
-            {tab === 'requester' ? 'لا توجد تبادلات طلبتها بعد.' : 'لا توجد تبادلات تساعد فيها بعد.'}
-          </p>
-          <p className="mt-1 text-sm text-stone-500">
-            تقدّم لمساعدة من الرئيسية أو انشر طلباً؛ كل عرض يبدأ بانتظار شروط
-            وموافقة.
+          <p className="mt-3.5 max-w-sm text-sm leading-6 text-ink-2">
+            {roleSwaps.length > 0
+              ? `لا توجد تبادلات في تصنيف «${bucket.label}».`
+              : tab === 'helper'
+                ? 'لم تتقدم لمساعدة أي طلب بعد. افتح طلباً من الرئيسية وقدّم مساعدتك.'
+                : 'لا توجد طلبات مساعدة لك بعد. أنشئ طلباً من الرئيسية ثم تابع من يقدم المساعدة.'}
           </p>
         </div>
       )}
 
-      <div className="space-y-3">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
         {list.map((swap) => (
           <SwapCard
             key={swap.id}
@@ -753,8 +956,8 @@ export function MySwapsView() {
         ))}
       </div>
 
-      {focusedId && !list.some((row) => row.id === focusedId) && (
-        <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+      {!loading && focusedId && !roleSwaps.some((row) => row.id === focusedId) && (
+        <p className="rounded-2xl bg-warn-soft p-3 text-sm text-on-warn-soft">
           التبادل المفتوح من الإشعار قد يكون في تبويب آخر أو لم يعد متاحاً
           بصلاحيتك الحالية.
         </p>
