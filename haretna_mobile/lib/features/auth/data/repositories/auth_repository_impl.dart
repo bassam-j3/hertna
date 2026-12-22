@@ -7,6 +7,7 @@ import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_failure.dart';
 import '../../../../core/session/auth_session_manager.dart';
 import '../../../../core/storage/secure_storage_service.dart';
+import '../../../../core/utils/phone.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -34,10 +35,13 @@ class AuthRepositoryImpl implements AuthRepository {
     required String password,
   }) async {
     try {
-      final result = await _remote.login(phone: phone, password: password);
+      final result = await _remote.login(
+        phone: normalizeSyrianPhone(phone),
+        password: password,
+      );
       return await _adopt(result.session, result.owner);
     } on DioException catch (error) {
-      throw mapDioException(error);
+      throw mapLoginDioException(error);
     } on StateError {
       throw const AuthFailure('تعذر تأكيد الجلسة. يرجى المحاولة مجدداً.');
     }
