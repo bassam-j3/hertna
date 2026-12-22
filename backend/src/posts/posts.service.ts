@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { withDetail } from '../common/error-detail';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -402,6 +403,19 @@ export class PostsService {
     }
   }
 
+  private requireTitleAndCategory(title: string, category: string): void {
+    if (!title) {
+      throw new BadRequestException(
+        withDetail('REQUEST_INVALID', 'TITLE_REQUIRED'),
+      );
+    }
+    if (!category) {
+      throw new BadRequestException(
+        withDetail('REQUEST_INVALID', 'CATEGORY_REQUIRED'),
+      );
+    }
+  }
+
   private hasAnonymousCodes(dto: CreatePostDto | UpdatePostDto): boolean {
     return (
       dto.anonymousCategoryCode !== undefined ||
@@ -418,7 +432,9 @@ export class PostsService {
       dto.image !== undefined ||
       (Array.isArray(dto.tags) && dto.tags.length > 0)
     ) {
-      throw new BadRequestException('POST_ANONYMOUS_UNAVAILABLE');
+      throw new BadRequestException(
+        withDetail('POST_ANONYMOUS_UNAVAILABLE', 'ANONYMOUS_MEDIA_NOT_ALLOWED'),
+      );
     }
   }
 
@@ -433,7 +449,7 @@ export class PostsService {
     const title = typeof dto.title === 'string' ? dto.title.trim() : '';
     const category =
       typeof dto.category === 'string' ? dto.category.trim() : '';
-    if (!title || !category) throw new BadRequestException();
+    this.requireTitleAndCategory(title, category);
     // Only PILOT rows are readable in this shape, so refuse other authors
     // instead of storing a request nobody can see.
     if (!('recordContract' in placement)) {
@@ -534,7 +550,7 @@ export class PostsService {
     const title = typeof dto.title === 'string' ? dto.title.trim() : '';
     const category =
       typeof dto.category === 'string' ? dto.category.trim() : '';
-    if (!title || !category) throw new BadRequestException();
+    this.requireTitleAndCategory(title, category);
 
     const row = await this.prisma.post.create({
       data: {
@@ -616,7 +632,7 @@ export class PostsService {
     const title = typeof dto.title === 'string' ? dto.title.trim() : '';
     const category =
       typeof dto.category === 'string' ? dto.category.trim() : '';
-    if (!title || !category) throw new BadRequestException();
+    this.requireTitleAndCategory(title, category);
     if (
       dto.anonymousCategoryCode !== undefined ||
       dto.anonymousNeedCode !== undefined ||
@@ -837,7 +853,11 @@ export class PostsService {
           select: { id: true },
         })
       : null;
-    if (!own) throw new BadRequestException('POST_NEIGHBORHOOD_UNAVAILABLE');
+    if (!own) {
+      throw new BadRequestException(
+        withDetail('POST_NEIGHBORHOOD_UNAVAILABLE', 'NEIGHBORHOOD_INVALID'),
+      );
+    }
     return { neighborhoodId: own.id, ...PILOT_OPEN_REQUEST };
   }
 
@@ -916,13 +936,19 @@ export class PostsService {
   ): Promise<string | null> {
     if (value === undefined) return null;
     if (typeof value !== 'string' || value.length === 0) {
-      throw new BadRequestException();
+      throw new BadRequestException(
+        withDetail('REQUEST_INVALID', 'NEIGHBORHOOD_INVALID'),
+      );
     }
     const neighborhood = await this.prisma.neighborhood.findFirst({
       where: { id: value, ...ENABLED_NEIGHBORHOOD_WHERE },
       select: { id: true },
     });
-    if (!neighborhood) throw new BadRequestException();
+    if (!neighborhood) {
+      throw new BadRequestException(
+        withDetail('REQUEST_INVALID', 'NEIGHBORHOOD_INVALID'),
+      );
+    }
     return neighborhood.id;
   }
 

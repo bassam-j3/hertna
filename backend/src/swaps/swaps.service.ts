@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
+import { withDetail } from '../common/error-detail';
 import { CreateSwapDto } from './dto/create-swap.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -126,7 +127,9 @@ export class SwapsService {
     expected: number | undefined,
   ) {
     if (expected !== undefined && swap.version !== expected) {
-      throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
+      throw new ConflictException(
+        withDetail('SWAP_RESOURCE_UNAVAILABLE', 'VERSION_CHANGED'),
+      );
     }
   }
 
@@ -405,7 +408,9 @@ export class SwapsService {
       if (post.userId === currentUserId)
         throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
       if (post.availability && post.availability !== 'OPEN') {
-        throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
+        throw new ConflictException(
+          withDetail('SWAP_RESOURCE_UNAVAILABLE', 'REQUEST_NOT_OPEN'),
+        );
       }
       const existing = await tx.swapItem.findFirst({
         where: {
@@ -416,7 +421,13 @@ export class SwapsService {
           },
         },
       });
-      if (existing) throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
+      // Only a live application blocks: a withdrawn, declined or cancelled one
+      // is terminal, so the helper may apply again while the request is open.
+      if (existing) {
+        throw new ConflictException(
+          withDetail('SWAP_RESOURCE_UNAVAILABLE', 'APPLICATION_ALREADY_ACTIVE'),
+        );
+      }
 
       const swap = await tx.swapItem.create({
         data: {

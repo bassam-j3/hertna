@@ -6,6 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { safeErrorDetail } from './common/error-detail';
 
 const SAFE_CODES = new Set([
   'AUTH_INVALID_TOKEN',
@@ -101,12 +102,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? candidate
         : defaultCode(status);
 
+    const detail = status < 500 ? safeErrorDetail(result) : undefined;
+
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
       // No raw exception, validation input, query string, headers or ID path.
       code,
       message: code,
+      ...(detail ? { detail } : {}),
     });
   }
 }

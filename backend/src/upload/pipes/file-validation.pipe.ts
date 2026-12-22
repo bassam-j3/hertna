@@ -1,4 +1,5 @@
 import { Injectable, PipeTransform, BadRequestException } from '@nestjs/common';
+import { withDetail } from '../../common/error-detail';
 import type { StrictUploadedFile } from '../interfaces/uploaded-file.interface';
 import type { FileValidationOptions } from '../interfaces/file-validation-options.interface';
 
@@ -65,21 +66,40 @@ export class FileValidationPipe implements PipeTransform<
       throw new BadRequestException('Invalid file name');
     }
 
+    // A client that does not know the type sends the generic binary one. It
+    // claims nothing, so take the type from the content; a specific but wrong
+    // claim is still refused below.
+    if (file.mimetype === 'application/octet-stream') {
+      const detected = Object.keys(KNOWN_SIGNATURES).find((type) =>
+        KNOWN_SIGNATURES[type](file.buffer),
+      );
+      if (detected) file.mimetype = detected;
+    }
+
     if (!this.options.allowedMimeTypes.includes(file.mimetype)) {
       throw new BadRequestException(
-        `Invalid file type. Allowed types: ${this.options.allowedMimeTypes.join(', ')}`,
+        withDetail(
+          `Invalid file type. Allowed types: ${this.options.allowedMimeTypes.join(', ')}`,
+          'PHOTO_TYPE_UNSUPPORTED',
+        ),
       );
     }
 
     if (file.size > this.options.maxSizeBytes) {
       throw new BadRequestException(
-        `File size exceeds limit of ${this.options.maxSizeBytes} bytes`,
+        withDetail(
+          `File size exceeds limit of ${this.options.maxSizeBytes} bytes`,
+          'PHOTO_TOO_LARGE',
+        ),
       );
     }
 
     if (file.buffer.length > this.options.maxSizeBytes) {
       throw new BadRequestException(
-        `File buffer size exceeds limit of ${this.options.maxSizeBytes} bytes`,
+        withDetail(
+          `File buffer size exceeds limit of ${this.options.maxSizeBytes} bytes`,
+          'PHOTO_TOO_LARGE',
+        ),
       );
     }
 
@@ -87,7 +107,10 @@ export class FileValidationPipe implements PipeTransform<
     if (checker) {
       if (!checker(file.buffer)) {
         throw new BadRequestException(
-          'File content does not match reported MIME type (spoofing detected)',
+          withDetail(
+            'File content does not match reported MIME type (spoofing detected)',
+            'PHOTO_TYPE_UNSUPPORTED',
+          ),
         );
       }
     }
