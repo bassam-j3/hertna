@@ -52,7 +52,7 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
             className="flex shrink-0 items-center gap-2"
             aria-label="حارتنا - الصفحة الرئيسية"
           >
-            <img src="/haretna_emblem.png" alt="" width={38} height={38} className="h-9.5 w-9.5" />
+            <img src="/haretna_emblem.png" alt="" width={38} height={38} className="h-9.5 w-9.5 rounded-full dark:bg-white dark:p-0.5" />
             <span className="hidden text-[22px] font-extrabold text-primary min-[400px]:block">
               حارتنا
             </span>

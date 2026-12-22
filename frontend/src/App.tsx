@@ -22,7 +22,7 @@ import { SearchView } from './views/SearchView';
 function LoadingScreen() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
-      <img src="/haretna_emblem.png" alt="" width={88} height={88} />
+      <img src="/haretna_emblem.png" alt="" width={88} height={88} className="rounded-full dark:bg-white dark:p-1" />
       <p className="text-sm font-semibold text-ink-2">جارٍ التحقق من الجلسة…</p>
     </div>
   );
