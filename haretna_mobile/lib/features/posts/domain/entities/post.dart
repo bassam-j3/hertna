@@ -1,3 +1,5 @@
+import 'category_filter.dart';
+
 enum NeedCategory {
   food('FOOD', 'طعام'),
   clothing('CLOTHING', 'ملابس'),
@@ -128,7 +130,7 @@ class Post {
 
   String get categoryLabel {
     if (isAnonymous) return anonymousCategory?.label ?? 'غير مصنف';
-    final controlled = NeedCategory.fromCode(category.toUpperCase());
+    final controlled = CategoryFilter.fromRaw(category);
     return controlled?.label ?? (category.trim().isEmpty ? 'غير مصنف' : category);
   }
 
