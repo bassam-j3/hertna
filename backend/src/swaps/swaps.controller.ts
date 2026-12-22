@@ -171,6 +171,16 @@ export class SwapsController {
     return this.consents.readCounterpartDisclosures(id, req.user.userId);
   }
 
+  @Get(':id/my-disclosures')
+  async ownDisclosures(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.consents.readOwnDisclosures(id, req.user.userId);
+  }
+
   @Post(':id/disputes')
   openDispute(
     @Param('id') id: string,
