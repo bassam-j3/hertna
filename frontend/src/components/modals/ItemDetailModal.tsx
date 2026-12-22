@@ -54,7 +54,7 @@ export function ItemDetailModal({
   const isOwn = !post?.isAnonymous && post?.user?.id === currentUser?.id;
 
   const apply = async () => {
-    if (!post) return;
+    if (!post || post.isAnonymous) return;
     setApplyBusy(true);
     setError(null);
     try {
@@ -192,6 +192,16 @@ export function ItemDetailModal({
                 >
                   حسناً
                 </button>
+              </div>
+            ) : post.isAnonymous ? (
+              // POST /swaps refuses anonymous requests (no anonymous graph
+              // linkage), so never offer a dead-end apply button here.
+              <div
+                data-testid="anonymous-apply-unavailable"
+                className="rounded-2xl bg-violet-50 p-4 text-sm leading-6 text-violet-900"
+              >
+                هذا طلب مجهول الهوية؛ لا يمكن التقدّم للمساعدة عليه حفاظاً على
+                خصوصية صاحبه.
               </div>
             ) : isOwn ? (
               <div className="rounded-2xl bg-stone-100 p-4 text-sm text-stone-600">

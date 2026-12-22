@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UploadService } from './upload.service';
 
-import { SupabaseStorageService } from './storage/supabase-storage.service';
+import { S3StorageService } from './storage/s3-storage.service';
 import { LocalStorageService } from './storage/local-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
@@ -62,7 +62,7 @@ describe('Upload Module Tests', () => {
             useValue: { get: jest.fn().mockReturnValue(undefined) },
           },
           {
-            provide: SupabaseStorageService,
+            provide: S3StorageService,
             useValue: {
               upload: jest.fn(),
               read: jest.fn(),
@@ -99,7 +99,7 @@ describe('Upload Module Tests', () => {
         encoding: '7bit',
       };
 
-      it('should successfully upload a file locally when supabase not configured', async () => {
+      it('should upload locally when S3 is not configured and return an API media URL', async () => {
         jest
           .spyOn(local, 'upload')
           .mockResolvedValue('/uploads/avatars/uuid.jpg');
@@ -113,29 +113,26 @@ describe('Upload Module Tests', () => {
         );
         // eslint-disable-next-line @typescript-eslint/unbound-method
         expect(local.upload as jest.Mock).toHaveBeenCalled();
-        expect(result.url).toBe('/uploads/avatars/uuid.jpg');
+        expect(result.url).toBe('/api/media/stored-1');
         expect(result.provider).toBe('LOCAL');
         expect(result.storedObjectId).toBe('stored-1');
       });
 
-      it('should fall back to local when supabase fails', async () => {
-        const cfg: { get: (k: string) => string | undefined } = {
-          get: jest
-            .fn()
-            .mockImplementation((k: string) =>
-              k === 'SUPABASE_URL' ? 'http://x' : 'key',
-            ),
-        };
-        // Rebuild service with configured supabase
+      it('W14: never falls back to local when S3 fails (fail closed, ADR-0003)', async () => {
+        const s3Upload = jest.fn().mockRejectedValue(new Error('boom'));
+        const localUpload = jest.fn().mockResolvedValue('/uploads/x.jpg');
         const mod = await Test.createTestingModule({
           providers: [
             UploadService,
             { provide: PrismaService, useValue: prisma },
-            { provide: ConfigService, useValue: cfg },
             {
-              provide: SupabaseStorageService,
+              provide: ConfigService,
+              useValue: { get: jest.fn().mockReturnValue(undefined) },
+            },
+            {
+              provide: S3StorageService,
               useValue: {
-                upload: jest.fn().mockRejectedValue(new Error('boom')),
+                upload: s3Upload,
                 read: jest.fn(),
                 remove: jest.fn(),
                 exists: jest.fn(),
@@ -146,9 +143,7 @@ describe('Upload Module Tests', () => {
             {
               provide: LocalStorageService,
               useValue: {
-                upload: jest
-                  .fn()
-                  .mockResolvedValue('/uploads/avatars/fallback.jpg'),
+                upload: localUpload,
                 read: jest.fn(),
                 remove: jest.fn(),
                 exists: jest.fn(),
@@ -158,22 +153,19 @@ describe('Upload Module Tests', () => {
           ],
         }).compile();
         const svc = mod.get<UploadService>(UploadService);
-        const sup = mod.get<SupabaseStorageService>(SupabaseStorageService);
-        const loc = mod.get<LocalStorageService>(LocalStorageService);
-        jest.spyOn(sup, 'upload').mockRejectedValue(new Error('boom'));
-        jest
-          .spyOn(loc, 'upload')
-          .mockResolvedValue('/uploads/avatars/fallback.jpg');
-        const result = await svc.uploadFile(
-          mockFile,
-          'avatars',
-          'user-123',
-          'PUBLIC',
-          'AVATAR',
-          'user-123',
-        );
-        expect(result.provider).toBe('LOCAL');
-        expect(result.url).toBe('/uploads/avatars/fallback.jpg');
+        await expect(
+          svc.uploadFile(
+            mockFile,
+            'avatars',
+            'user-123',
+            'PRIVATE',
+            'AVATAR',
+            'user-123',
+          ),
+        ).rejects.toThrow(InternalServerErrorException);
+        expect(s3Upload).toHaveBeenCalled();
+        expect(localUpload).not.toHaveBeenCalled();
+        expect(prisma.storedObject.create).not.toHaveBeenCalled();
       });
 
       it('should throw InternalServerErrorException on total failure', async () => {

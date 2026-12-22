@@ -1,4 +1,4 @@
-$env:TESTSPRITE_API_KEY="sk-member-0kxI18XkNLa7QyK-oPuL2Xg3yEYBEdr7HteNXS3kPZo"
+if (-not $env:TESTSPRITE_API_KEY) { throw "Set TESTSPRITE_API_KEY in your environment; never commit the key." }
 $tunnelClient = "2777bf44-afac-4550-95be-6d541de052d4"
 $port = 5173
 

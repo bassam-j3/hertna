@@ -1,6 +1,47 @@
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
+
+/// Raised when the API base URL is not safe to use for this build.
+class ApiUrlConfigurationError extends Error {
+  final String message;
+
+  ApiUrlConfigurationError(this.message);
+
+  @override
+  String toString() => 'ApiUrlConfigurationError: $message';
+}
+
+/// Pure rule for choosing the backend base URL.
+///
+/// * Release builds must be given `--dart-define=API_URL=https://...`. A
+///   missing, non-HTTPS or host-less value throws [ApiUrlConfigurationError]
+///   so a release APK can never silently talk to localhost or cleartext HTTP.
+/// * Debug/profile/test builds use [configured] when set, otherwise
+///   [developmentFallback] (emulator/simulator loopback).
+String resolveApiBaseUrl({
+  required String configured,
+  required bool isRelease,
+  required String developmentFallback,
+}) {
+  final value = configured.trim();
+  if (!isRelease) {
+    return value.isNotEmpty ? value : developmentFallback;
+  }
+  if (value.isEmpty) {
+    throw ApiUrlConfigurationError(
+      'API_URL is not set. Release builds require '
+      '--dart-define=API_URL=https://<host>/api.',
+    );
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+    throw ApiUrlConfigurationError(
+      'API_URL must be an absolute https:// URL in release builds.',
+    );
+  }
+  return value;
+}
 
 /// Backend `/api` routes used by the regular-user mobile client.
 ///
@@ -8,19 +49,33 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 class ApiEndpoints {
   ApiEndpoints._();
 
-  /// Dynamic base URL for the Android emulator (10.0.2.2), iOS simulator
-  /// (localhost), web (localhost) or a physical device via
-  /// `--dart-define=API_URL=https://.../api`.
-  static String get baseUrl {
-    const customUrl = String.fromEnvironment('API_URL');
-    if (customUrl.isNotEmpty) {
-      return customUrl;
-    }
+  static const String _configuredUrl = String.fromEnvironment('API_URL');
 
+  /// Base URL from `--dart-define=API_URL=https://.../api`. Only debug,
+  /// profile and test builds fall back to the Android emulator (10.0.2.2) or
+  /// localhost; release builds fail closed (see [resolveApiBaseUrl]).
+  static String get baseUrl => resolveApiBaseUrl(
+        configured: _configuredUrl,
+        isRelease: kReleaseMode,
+        developmentFallback: _developmentFallback(),
+      );
+
+  /// Startup check: `null` when the configured URL is usable for this build,
+  /// otherwise a human-readable reason. `main()` refuses to start the app
+  /// when this is non-null.
+  static String? get configurationError {
+    try {
+      baseUrl;
+      return null;
+    } on ApiUrlConfigurationError catch (error) {
+      return error.message;
+    }
+  }
+
+  static String _developmentFallback() {
     if (kIsWeb) {
       return 'http://localhost:3000/api';
     }
-
     try {
       if (Platform.isAndroid) {
         return 'http://10.0.2.2:3000/api';
@@ -28,7 +83,6 @@ class ApiEndpoints {
     } catch (_) {
       // Fallback for non-standard environments.
     }
-
     return 'http://localhost:3000/api';
   }
 

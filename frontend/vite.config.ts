@@ -15,32 +15,21 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify: file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
       // The owned-browser harness starts the API on a random loopback port.
-      // Proxy same-origin /api requests there and normalize the Origin header so
-      // the real CSRF origin guard can be exercised without weakening it.
+      // Proxy same-origin /api requests there. The browser's own Origin (the
+      // harness web origin http://127.0.0.1:<port>, or none on same-origin
+      // GETs) is forwarded untouched, so the CSRF guard sees what production
+      // sees (W14); the harness API allows exactly that origin.
       ...(apiProxyTarget
         ? {
             proxy: {
               '/api': {
                 target: apiProxyTarget,
                 changeOrigin: true,
-                configure: (proxy) => {
-                  proxy.on('proxyReq', (proxyReq) => {
-                    proxyReq.setHeader('origin', 'http://localhost:5173');
-                  });
-                },
               },
             },
           }
         : {}),
     },
-    optimizeDeps: {
-      exclude: ['maplibre-gl']
-    }
   };
 });

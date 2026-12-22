@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
 import { AdminService } from '../../services/adminService';
 import { errorMessage } from '../../services/apiClient';
 import { purposeLabel, statusLabel } from '../../utils/labels';
 import type { AdminTicket } from '../../types';
 
 export function TicketsInbox() {
+  const { ensureCsrf } = useAuth();
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +34,7 @@ export function TicketsInbox() {
     setBusyId(ticket.id);
     setError(null);
     try {
+      await ensureCsrf();
       await AdminService.resolveTicket(ticket.id);
       setVersion((value) => value + 1);
     } catch (err) {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import { makeW07Fixture, type W07Fixture } from './helpers/w07-fixtures';
 import { MutableUtcClock } from './helpers/test-adapters';
+import { JobsService } from '../src/jobs/jobs.service';
 
 function payload(response: { body: unknown }): Record<string, unknown> {
   return response.body as Record<string, unknown>;
@@ -254,6 +255,90 @@ describe('W07 retention purge', () => {
       expect(s.encryptionKeyRef).toBeNull();
       expect(s.purgedAt).not.toBeNull();
     }
+  }, 120000);
+
+  it('W14 scheduled sweep purges eligible evidence as the retention officer and leaves held cases pending', async () => {
+    const jobs = owned.app.get(JobsService);
+    const { caseId, evidence } = await makeFinalizedCase({
+      withEvidence: true,
+    });
+    const storedId = evidence!.storedId;
+
+    // Not yet 30 days after final closure: nothing is purged.
+    clock.set(fx.at(20).getTime());
+    await jobs.sweepRetention();
+    expect(
+      (
+        await owned.prisma.storedObject.findUniqueOrThrow({
+          where: { id: storedId },
+        })
+      ).deletedAt,
+    ).toBeNull();
+
+    // A live hold keeps the case pending even when it is due.
+    const hold = await owned.prisma.retentionHold.create({
+      data: {
+        caseId,
+        purpose: 'OPEN_CASE',
+        ownerId: fx.requester.id,
+        authorizedById: fx.superAdmin.id,
+        reasonCode: 'TEST',
+        reviewAt: new Date(Date.now() + 100000),
+        expiresAt: new Date(Date.now() + 100000),
+      },
+    });
+    clock.set(fx.at(40).getTime());
+    const held = await jobs.sweepRetention(fx.superAdmin.id);
+    expect(held.evidenceCasesPending).toBeGreaterThanOrEqual(1);
+    expect(
+      (
+        await owned.prisma.storedObject.findUniqueOrThrow({
+          where: { id: storedId },
+        })
+      ).deletedAt,
+    ).toBeNull();
+
+    await owned.prisma.retentionHold.update({
+      where: { id: hold.id },
+      data: {
+        releasedAt: clock.now(),
+        releasedById: fx.superAdmin.id,
+        releaseReason: 'hold reviewed and released',
+      },
+    });
+    // Without a designated retention officer nothing is purged; it is only
+    // reported as pending (evidence purge always names an accountable admin).
+    const unattended = await jobs.sweepRetention(undefined);
+    expect(unattended.evidenceCasesPurged).toBe(0);
+    expect(unattended.evidenceCasesPending).toBeGreaterThanOrEqual(1);
+    expect(
+      (
+        await owned.prisma.storedObject.findUniqueOrThrow({
+          where: { id: storedId },
+        })
+      ).deletedAt,
+    ).toBeNull();
+
+    const swept = await jobs.sweepRetention(fx.superAdmin.id);
+    expect(swept.evidenceCasesPurged).toBeGreaterThanOrEqual(1);
+    expect(
+      (
+        await owned.prisma.storedObject.findUniqueOrThrow({
+          where: { id: storedId },
+        })
+      ).deletedAt,
+    ).not.toBeNull();
+    const task = await owned.prisma.purgeTask.findFirst({
+      where: { storedObjectId: storedId },
+    });
+    expect(task?.status).toBe('SUCCEEDED');
+
+    // The job runner never overlaps itself and never throws.
+    const [first, second] = await Promise.all([
+      jobs.runJob('retention'),
+      jobs.runJob('retention'),
+    ]);
+    expect([first, second].sort()).toEqual(['ran', 'skipped']);
   }, 120000);
 
   it('purges decision history after 180 days by uninvolved cleaner', async () => {

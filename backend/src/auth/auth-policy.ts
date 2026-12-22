@@ -6,6 +6,39 @@ export interface AuthenticatedActor {
   userType: ApprovedUserType;
   status: 'active';
   sessionId?: string;
+  /** ADR-0001: the identity authority for PILOT records. */
+  recordContract?: 'PILOT' | 'QUARANTINED';
+  role?: 'user' | 'committee' | 'super_admin' | null;
+  accountStatus?: 'ACTIVE' | 'BLOCKED' | 'SUSPENDED' | 'ARCHIVED' | null;
+}
+
+/**
+ * ADR-0001: session-less ("legacy") tokens and header-less logins are never
+ * honored in production, and never for a PILOT record anywhere. Only
+ * pre-pilot QUARANTINED fixtures outside production keep the legacy path.
+ */
+export function legacyTransportAllowed(
+  recordContract: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.NODE_ENV !== 'production' && recordContract !== 'PILOT';
+}
+
+/**
+ * ADR-0001 effective role: PILOT records are decided only by `role` and
+ * `accountStatus`; QUARANTINED legacy records keep `userType`/`status`.
+ */
+export function hasEffectiveRole(
+  actor: Pick<
+    AuthenticatedActor,
+    'recordContract' | 'role' | 'accountStatus' | 'userType' | 'status'
+  >,
+  role: ApprovedUserType,
+): boolean {
+  if (actor.recordContract === 'PILOT') {
+    return actor.role === role && actor.accountStatus === 'ACTIVE';
+  }
+  return actor.status === 'active' && actor.userType === role;
 }
 
 export interface AuthenticatedRequest {

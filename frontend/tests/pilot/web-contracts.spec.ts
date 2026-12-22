@@ -1,4 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type Page,
+  type Response,
+} from '@playwright/test';
 
 interface BrowserActor {
   id: string;
@@ -9,9 +15,22 @@ interface BrowserActor {
   status: string;
 }
 
+interface PilotActor {
+  id: string;
+  name: string;
+  phone: string;
+  password: string;
+}
+
 interface BrowserFixtures {
   actors?: Record<string, BrowserActor>;
   privateValues?: Array<string | number>;
+  pilot?: {
+    neighborhoodId: string;
+    neighborhoodName: string;
+    requester: PilotActor;
+    helper: PilotActor;
+  };
 }
 
 const fixtures: BrowserFixtures = JSON.parse(
@@ -19,6 +38,20 @@ const fixtures: BrowserFixtures = JSON.parse(
 );
 const requester = fixtures.actors?.requester;
 const privateFixtureValues = (fixtures.privateValues ?? []).map(String);
+const pilot = fixtures.pilot;
+
+/**
+ * The owned browser harness (node backend/test/run-owned.cjs browser) always
+ * provides fixtures. A run without them is a broken harness, not a reason to
+ * skip: fail loudly so coverage can never silently disappear.
+ */
+function requireFixture<T>(value: T | undefined, name: string): asserts value is T {
+  if (value === undefined || value === null) {
+    throw new Error(
+      `HARETNA_FIXTURES_JSON is missing ${name}; run the owned browser harness.`,
+    );
+  }
+}
 
 function pathOf(url: string): string {
   return new URL(url).pathname;
@@ -129,7 +162,7 @@ test.describe('W10 web contracts against the real owned backend', () => {
   test('real fixture login reaches the web admission wall with CSRF and safe Arabic copy', async ({
     page,
   }) => {
-    test.skip(!requester, 'HARETNA_FIXTURES_JSON is required');
+    requireFixture(requester, 'actors.requester');
     const errors = attachErrorCollectors(page);
     await openLogin(page);
 
@@ -175,7 +208,7 @@ test.describe('W10 web contracts against the real owned backend', () => {
   test('recovery request is non-enumerating and activation/setup ask only for a setup token', async ({
     page,
   }) => {
-    test.skip(!requester, 'HARETNA_FIXTURES_JSON is required');
+    requireFixture(requester, 'actors.requester');
     const errors = attachErrorCollectors(page);
     await openLogin(page);
 
@@ -246,5 +279,188 @@ test.describe('W10 web contracts against the real owned backend', () => {
     }
 
     errors.assertClean();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Authenticated exchange between two real admitted PILOT actors.
+// ---------------------------------------------------------------------------
+
+function isApi(response: Response, method: string, pattern: RegExp): boolean {
+  return (
+    response.request().method() === method && pattern.test(pathOf(response.url()))
+  );
+}
+
+async function loginAs(browser: Browser, actor: PilotActor) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = attachErrorCollectors(page);
+  await openLogin(page);
+  const loginResponse = page.waitForResponse((response) =>
+    isApi(response, 'POST', /^\/api\/auth\/login$/),
+  );
+  await page.getByTestId('login-phone').fill(actor.phone);
+  await page.getByTestId('login-password').fill(actor.password);
+  await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
+  expect((await loginResponse).status()).toBeLessThan(300);
+  await expect(page.getByTestId('login-screen')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'اطلب مساعدة' })).toBeVisible();
+
+  // Web sessions stay in HttpOnly cookies only.
+  const cookies = await context.cookies();
+  expect(cookies.find((cookie) => cookie.name === 'access_token')?.httpOnly).toBe(true);
+  const storage = await storageSnapshot(page);
+  expect(storage.local).toEqual({});
+  expect(storage.session).toEqual({});
+  return { context, page, errors };
+}
+
+async function openSwap(page: Page, swapId: string, tab: 'طلباتي' | 'أساعد فيها') {
+  await page.goto(`/swaps?swap=${encodeURIComponent(swapId)}`);
+  await page.getByRole('button', { name: new RegExp(`^${tab}`) }).click();
+  const card = page.locator(`[data-swap-id="${swapId}"]`);
+  await expect(card).toBeVisible();
+  // The focused swap opens expanded from the deep link.
+  await expect(card.getByText('تأكيد التسليم:')).toBeVisible();
+  return card;
+}
+
+async function swapAction(
+  page: Page,
+  card: ReturnType<Page['locator']>,
+  buttonName: string,
+  pattern: RegExp,
+) {
+  const response = page.waitForResponse((row) => isApi(row, 'POST', pattern));
+  await card.getByRole('button', { name: buttonName, exact: true }).click();
+  expect((await response).status()).toBe(201);
+  await expect(card.getByRole('status')).toBeVisible();
+}
+
+test.describe('W14 authenticated exchange in a real browser', () => {
+  test('requester and helper complete an exchange end to end', async ({ browser }) => {
+    test.setTimeout(240_000);
+    requireFixture(pilot, 'pilot (admitted PILOT browser actors)');
+    const nonce = Math.random().toString(36).slice(2, 10);
+    const title = `طلب متصفح تجريبي ${nonce}`;
+
+    const requester = await loginAs(browser, pilot.requester);
+    const helper = await loginAs(browser, pilot.helper);
+    try {
+      // 1. Requester publishes an ordinary request through the UI.
+      const rPage = requester.page;
+      await rPage.getByRole('button', { name: 'اطلب مساعدة' }).click();
+      const dialog = rPage.getByRole('dialog');
+      await dialog.getByLabel('عنوان الطلب').fill(title);
+      await dialog.getByLabel('تفاصيل مفيدة').fill('طلب تجريبي اصطناعي للاختبار.');
+      await expect(dialog.getByLabel('الحي')).toHaveValue(pilot.neighborhoodId);
+      const created = rPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/posts$/));
+      await dialog.getByRole('button', { name: 'نشر الطلب' }).click();
+      const createdResponse = await created;
+      expect(createdResponse.status()).toBe(201);
+      const postId = ((await createdResponse.json()) as { id: string }).id;
+      expect(postId).toBeTruthy();
+
+      // ...and an anonymous structured request.
+      await rPage.getByRole('button', { name: 'اطلب مساعدة' }).click();
+      await rPage.getByRole('dialog').getByRole('button', { name: 'طلب مجهول مهيكل' }).click();
+      const anonCreated = rPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/posts$/));
+      await rPage.getByRole('dialog').getByRole('button', { name: 'نشر الطلب' }).click();
+      const anonResponse = await anonCreated;
+      expect(anonResponse.status()).toBe(201);
+      const anonymousPost = (await anonResponse.json()) as { id: string; title: string };
+
+      // 2. Helper sees the request and applies.
+      const hPage = helper.page;
+      await hPage.reload();
+      const card = hPage.getByRole('button', { name: `فتح الطلب: ${title}` });
+      await expect(card).toBeVisible();
+      await card.click();
+      const applied = hPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/swaps$/));
+      await hPage.getByRole('button', { name: 'تقدّم للمساعدة' }).click();
+      const appliedResponse = await applied;
+      expect(appliedResponse.status()).toBe(201);
+      const swapId = ((await appliedResponse.json()) as { id: string }).id;
+      await expect(
+        hPage.getByRole('status').filter({ hasText: 'أُرسل عرض المساعدة' }),
+      ).toBeVisible();
+      await hPage.getByRole('button', { name: 'حسناً' }).click();
+
+      // Anonymous requests never offer a dead-end apply button.
+      await hPage.reload();
+      const anonCard = hPage.getByRole('button', {
+        name: `فتح الطلب: ${anonymousPost.title}`,
+      });
+      await expect(anonCard.first()).toBeVisible();
+      await anonCard.first().click();
+      await expect(hPage.getByTestId('anonymous-apply-unavailable')).toContainText(
+        'لا يمكن التقدّم للمساعدة عليه حفاظاً على خصوصية صاحبه',
+      );
+      await expect(hPage.getByRole('button', { name: 'تقدّم للمساعدة' })).toHaveCount(0);
+      await hPage.getByRole('button', { name: 'إغلاق', exact: true }).click();
+
+      // 3. Helper proposes terms; the helper snapshot never carries postId.
+      const helperSnapshot = hPage.waitForResponse((row) =>
+        isApi(row, 'GET', /^\/api\/swaps\/my-swaps$/),
+      );
+      let hCard = await openSwap(hPage, swapId, 'أساعد فيها');
+      const helperRows = (await (await helperSnapshot).json()) as {
+        asLender: Array<Record<string, unknown>>;
+      };
+      const helperRow = helperRows.asLender.find((row) => row.id === swapId);
+      expect(helperRow).toBeTruthy();
+      expect(helperRow).not.toHaveProperty('postId');
+      expect(JSON.stringify(helperRows)).not.toContain(postId);
+
+      await hCard.getByRole('button', { name: 'اقتراح شروط', exact: true }).click();
+      await hCard.getByLabel('نوع المساعدة').selectOption('DONATION');
+      await hCard.getByLabel('الشروط', { exact: true }).fill('تبرع تجريبي اصطناعي.');
+      await swapAction(hPage, hCard, 'إرسال المقترح', /^\/api\/swaps\/[^/]+\/terms$/);
+
+      // 4. Requester accepts; the requester snapshot carries the request id.
+      const requesterSnapshot = rPage.waitForResponse((row) =>
+        isApi(row, 'GET', /^\/api\/swaps\/my-swaps$/),
+      );
+      let rCard = await openSwap(rPage, swapId, 'طلباتي');
+      const requesterRows = (await (await requesterSnapshot).json()) as {
+        asBorrower: Array<Record<string, unknown>>;
+      };
+      expect(requesterRows.asBorrower.find((row) => row.id === swapId)?.postId).toBe(postId);
+      await swapAction(rPage, rCard, 'قبول الشروط', /^\/api\/swaps\/[^/]+\/accept$/);
+      await expect(rCard).toHaveAttribute('data-swap-status', 'ACCEPTED');
+
+      // 5. Both confirm handover.
+      await swapAction(rPage, rCard, 'تأكيد التسليم', /^\/api\/swaps\/[^/]+\/handover$/);
+      await expect(rCard).toHaveAttribute('data-swap-status', 'ACCEPTED');
+      hCard = await openSwap(hPage, swapId, 'أساعد فيها');
+      await swapAction(hPage, hCard, 'تأكيد التسليم', /^\/api\/swaps\/[^/]+\/handover$/);
+      await expect(hCard).toHaveAttribute('data-swap-status', 'ACTIVE');
+
+      // 6. Both confirm fulfillment.
+      await swapAction(hPage, hCard, 'تأكيد الإتمام', /^\/api\/swaps\/[^/]+\/fulfillment$/);
+      await expect(hCard).toHaveAttribute('data-swap-status', 'ACTIVE');
+      rCard = await openSwap(rPage, swapId, 'طلباتي');
+      await expect(rCard).toHaveAttribute('data-swap-status', 'ACTIVE');
+      await swapAction(rPage, rCard, 'تأكيد الإتمام', /^\/api\/swaps\/[^/]+\/fulfillment$/);
+
+      // 7. Both sides show the exchange as completed.
+      await expect(rCard).toHaveAttribute('data-swap-status', 'COMPLETED');
+      await expect(rCard.getByText('مكتمل موثّق')).toBeVisible();
+      hCard = await openSwap(hPage, swapId, 'أساعد فيها');
+      await expect(hCard).toHaveAttribute('data-swap-status', 'COMPLETED');
+      await expect(hCard.getByText('مكتمل موثّق')).toBeVisible();
+
+      for (const page of [rPage, hPage]) {
+        const storage = await storageSnapshot(page);
+        expect(storage.local).toEqual({});
+        expect(storage.session).toEqual({});
+      }
+      requester.errors.assertClean();
+      helper.errors.assertClean();
+    } finally {
+      await requester.context.close();
+      await helper.context.close();
+    }
   });
 });

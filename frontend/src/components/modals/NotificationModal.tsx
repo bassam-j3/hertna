@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import { NotificationService } from '../../services/communityService';
 import { errorMessage } from '../../services/apiClient';
 import type { NotificationItem } from '../../types';
@@ -26,6 +27,8 @@ export function NotificationModal({
   onUnreadChange,
 }: NotificationModalProps) {
   const navigate = useNavigate();
+  const { ensureCsrf } = useAuth();
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function NotificationModal({
   const markAll = async () => {
     setError(null);
     try {
+      await ensureCsrf();
       await NotificationService.markAllRead();
       await load();
     } catch (err) {
@@ -64,6 +68,7 @@ export function NotificationModal({
     if (!window.confirm('حذف كل الإشعارات؟')) return;
     setError(null);
     try {
+      await ensureCsrf();
       await NotificationService.removeAll();
       await load();
     } catch (err) {
@@ -74,13 +79,30 @@ export function NotificationModal({
   const openItem = async (item: NotificationItem) => {
     setError(null);
     try {
-      if (!item.read) await NotificationService.markRead(item.id);
+      if (!item.read) {
+        await ensureCsrf();
+        await NotificationService.markRead(item.id);
+      }
       const target = notificationLink(item.deepLink);
       onClose();
       if (target) navigate(target);
       else await load();
     } catch (err) {
       setError(errorMessage(err));
+    }
+  };
+
+  const removeItem = async (item: NotificationItem) => {
+    setError(null);
+    setBusyId(item.id);
+    try {
+      await ensureCsrf();
+      await NotificationService.remove(item.id);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -154,11 +176,11 @@ export function NotificationModal({
           )}
           {!loading &&
             items.map((item) => (
+              <div key={item.id} className="mb-2 flex items-start gap-1">
               <button
-                key={item.id}
                 type="button"
                 onClick={() => void openItem(item)}
-                className={`mb-2 flex w-full items-start gap-3 rounded-2xl border p-3 text-right transition ${
+                className={`flex min-w-0 flex-1 items-start gap-3 rounded-2xl border p-3 text-right transition ${
                   item.read
                     ? 'border-stone-100 bg-white hover:bg-stone-50'
                     : 'border-emerald-100 bg-emerald-50/60 hover:bg-emerald-50'
@@ -192,6 +214,16 @@ export function NotificationModal({
                   </span>
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => void removeItem(item)}
+                disabled={busyId !== null}
+                aria-label={`حذف الإشعار: ${item.title}`}
+                className="mt-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-lg">delete</span>
+              </button>
+              </div>
             ))}
         </div>
       </div>

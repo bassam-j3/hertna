@@ -1,6 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet, { type HelmetOptions } from 'helmet';
 import { json, urlencoded } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import { applyWebApp } from './web-app';
+import { isApiPath } from './api-path';
 
 export const JSON_BODY_LIMIT = '1mb';
 export const URLENCODED_BODY_LIMIT = '1mb';
@@ -57,7 +60,55 @@ export function applyRuntimeHardening(app: NestExpressApplication): void {
   app.use(urlencoded({ extended: true, limit: URLENCODED_BODY_LIMIT }));
 }
 
+/**
+ * W14 (ADR-0002) page-only policy for the single-origin web app. Everything
+ * comes from our own origin: bundled scripts, styles, fonts and icons. Inline
+ * style attributes (React `style=`) need 'unsafe-inline' for styles only;
+ * scripts stay 'self'. Evidence previews use blob: images.
+ */
+export function buildPageHelmetOptions(
+  env: NodeJS.ProcessEnv = process.env,
+): HelmetOptions {
+  const api = buildHelmetOptions(env);
+  return {
+    ...api,
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+  };
+}
+
+export { isApiPath } from './api-path';
+
+/**
+ * `/api/*` keeps the default-deny API policy; every other path (the web app)
+ * gets the page policy. The split is by path, so no API response can ever be
+ * served under the looser page policy.
+ */
+export function applySecurityHeaders(app: NestExpressApplication): void {
+  const apiHeaders = helmet(buildHelmetOptions());
+  const pageHeaders = helmet(buildPageHelmetOptions());
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    isApiPath(req.path)
+      ? apiHeaders(req, res, next)
+      : pageHeaders(req, res, next),
+  );
+}
+
 export function applyHttpHardening(app: NestExpressApplication): void {
-  app.use(helmet(buildHelmetOptions()));
+  applySecurityHeaders(app);
   applyRuntimeHardening(app);
+  applyWebApp(app);
 }

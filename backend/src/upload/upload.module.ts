@@ -6,8 +6,7 @@ import { UploadService } from './upload.service';
 import { UploadController } from './upload.controller';
 import { StorageService } from './storage/storage.interface';
 import { LocalStorageService } from './storage/local-storage.service';
-import { SupabaseStorageService } from './storage/supabase-storage.service';
-import { FallbackStorageService } from './storage/fallback-storage.service';
+import { S3StorageService } from './storage/s3-storage.service';
 import { AuthModule } from '../auth/auth.module';
 
 @Module({
@@ -26,24 +25,19 @@ import { AuthModule } from '../auth/auth.module';
   controllers: [UploadController],
   providers: [
     LocalStorageService,
-    SupabaseStorageService,
+    S3StorageService,
     {
+      // ADR-0003: R2 only when configured, local only otherwise; never a
+      // fallback chain. Production refuses to start without R2.
       provide: StorageService,
-      useFactory: (
-        configService: ConfigService,
-        local: LocalStorageService,
-        supabase: SupabaseStorageService,
-      ) => {
-        const supabaseUrl = configService.get<string>('SUPABASE_URL');
-        const supabaseKey =
-          configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') ||
-          configService.get<string>('SUPABASE_KEY');
-        if (!supabaseUrl || !supabaseKey) {
-          return local;
+      useFactory: (local: LocalStorageService, s3: S3StorageService) => {
+        if (s3.isConfigured()) return s3;
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('S3_STORAGE_REQUIRED_IN_PRODUCTION');
         }
-        return new FallbackStorageService(supabase, local);
+        return local;
       },
-      inject: [ConfigService, LocalStorageService, SupabaseStorageService],
+      inject: [LocalStorageService, S3StorageService],
     },
     UploadService,
   ],

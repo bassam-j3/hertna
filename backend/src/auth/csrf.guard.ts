@@ -13,8 +13,10 @@ import * as crypto from 'crypto';
  * - الطلبات المصادَقة بالكوكيز (الويب) فقط تخضع لهذا الحارس: بلا كوكيز أو
  *   بحامل Bearer وحده (الجوال) يمرّ بصمت — لا تزوير بلا نقلٍ محيطي.
  * - النقل المختلط (كوكيز + Bearer معاً) مرفوض دائماً.
- * - كل طلب كوكيز يطالب بأصل Origin مطابق حرفياً لقائمة المسموح؛ الأصل
- *   المفقود ليس استثناءً بل رفض — CORS آلية مشاركة، شرط CSRF هو الأصل.
+ * - كل طلب كوكيز غير آمن يطالب بأصل Origin مطابق حرفياً لقائمة المسموح؛
+ *   الأصل المفقود رفض. الطرق الآمنة (GET/HEAD/OPTIONS): أصل موجود يجب أن
+ *   يكون مسموحاً، وأصل مفقود مقبول ما لم يصرّح Sec-Fetch-Site بطلب عابر
+ *   للمواقع (المتصفحات تحذف Origin في طلبات GET من الأصل نفسه — W14).
  * - الطرق غير الآمنة تُطالب برأس X-CSRF-Token مطابقٍ جزئياً لكوكي
  *   csrf_token عبر مقارنة بصمات ثابتة الزمن.
  */
@@ -49,13 +51,32 @@ export class CsrfGuard implements CanActivate {
     }
 
     const origin = request.headers.origin;
-    if (typeof origin !== 'string' || !this.allowedOrigins.includes(origin)) {
-      throw new ForbiddenException('AUTH_ORIGIN_REQUIRED');
+    const method = request.method.toUpperCase();
+    const safeMethod =
+      method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+
+    if (safeMethod) {
+      // W14 (ADR-0002, single origin): browsers omit Origin on same-origin
+      // GET/HEAD, so a missing Origin cannot be required here. A present
+      // Origin must still be allowed, and Fetch Metadata must not declare a
+      // cross-site/same-site request. SameSite=Strict keeps the cookies off
+      // cross-site requests anyway; safe methods never mutate state.
+      if (typeof origin === 'string') {
+        if (!this.allowedOrigins.includes(origin)) {
+          throw new ForbiddenException('AUTH_ORIGIN_REQUIRED');
+        }
+        return true;
+      }
+      const site = request.headers['sec-fetch-site'];
+      if (site !== undefined && site !== 'same-origin' && site !== 'none') {
+        throw new ForbiddenException('AUTH_ORIGIN_REQUIRED');
+      }
+      return true;
     }
 
-    const method = request.method.toUpperCase();
-    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-      return true;
+    // Unsafe methods: exact allowed Origin AND the double-submit token.
+    if (typeof origin !== 'string' || !this.allowedOrigins.includes(origin)) {
+      throw new ForbiddenException('AUTH_ORIGIN_REQUIRED');
     }
 
     const headerToken = request.headers['x-csrf-token'];

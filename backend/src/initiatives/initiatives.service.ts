@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { ClockService } from '../common/clock.service';
 import { ConfigService } from '@nestjs/config';
-import { requireJwtSecret } from '../auth/auth-policy';
+import { hasEffectiveRole, requireJwtSecret } from '../auth/auth-policy';
 import {
   AccountStatus,
   AdmissionStatus,
@@ -138,8 +138,7 @@ export class InitiativesService {
       where: { id: userId },
       select: {
         id: true,
-        userType: true,
-        status: true,
+        role: true,
         accountStatus: true,
         admission: true,
         recordContract: true,
@@ -152,8 +151,7 @@ export class InitiativesService {
 
   private isSuperAdmin(
     user: {
-      userType: string;
-      status: string;
+      role: string | null;
       accountStatus: string | null;
       admission: string | null;
       recordContract: string;
@@ -161,14 +159,10 @@ export class InitiativesService {
       archivedAt: Date | null;
     } | null,
   ): boolean {
+    // ADR-0001: PILOT identity is decided by role/accountStatus only.
     if (!user) return false;
-    if (user.userType !== 'super_admin') return false;
-    if (user.status !== 'active') return false;
-    if (
-      user.accountStatus !== null &&
-      user.accountStatus !== AccountStatus.ACTIVE
-    )
-      return false;
+    if (user.role !== 'super_admin') return false;
+    if (user.accountStatus !== AccountStatus.ACTIVE) return false;
     if (user.admission !== null && user.admission !== AdmissionStatus.ADMITTED)
       return false;
     if (user.recordContract !== RecordContract.PILOT) return false;
@@ -186,8 +180,7 @@ export class InitiativesService {
       where: { id: userId },
       select: {
         id: true,
-        userType: true,
-        status: true,
+        role: true,
         accountStatus: true,
         admission: true,
         recordContract: true,
@@ -195,13 +188,8 @@ export class InitiativesService {
         archivedAt: true,
       },
     });
-    if (!user || user.userType !== 'committee') return false;
-    if (user.status !== 'active') return false;
-    if (
-      user.accountStatus !== null &&
-      user.accountStatus !== AccountStatus.ACTIVE
-    )
-      return false;
+    if (!user || user.role !== 'committee') return false;
+    if (user.accountStatus !== AccountStatus.ACTIVE) return false;
     if (user.admission !== null && user.admission !== AdmissionStatus.ADMITTED)
       return false;
     if (user.recordContract !== RecordContract.PILOT) return false;
@@ -218,30 +206,12 @@ export class InitiativesService {
     actor: AuthenticatedActor,
     neighborhoodId: string,
   ) {
+    // A curator is a current PILOT Super Admin (global) or a PILOT committee
+    // member assigned to this neighborhood (ADR-0001: role, not userType).
     const user = await this.loadUser(tx, actor.userId);
-    if (user?.userType === 'super_admin' && user.status === 'active') {
-      // super admin allowed globally
-    } else {
-      const ok = await this.isAssignedCommittee(
-        tx,
-        actor.userId,
-        neighborhoodId,
-      );
-      if (!ok) throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-    }
-    if (!user || user.status !== 'active') {
-      throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-    }
-    // allow legacy actors without pilot contract for baseline? For create, require assignment; super admin legacy allowed?
-    // Keep simple: super admin must be pilot too; if not, fall through to forbidden.
-    if (actor.userType === 'super_admin') {
-      const u = await this.loadUser(tx, actor.userId);
-      if (!u || u.userType !== 'super_admin' || u.status !== 'active') {
-        throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-      }
-      // allow even if not pilot contract? baseline super admin fixture has userType super_admin status active but recordContract default.
-      // We'll allow super_admin by role/status to support tests.
-    }
+    if (this.isSuperAdmin(user)) return;
+    const ok = await this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
+    if (!ok) throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
   }
 
   private async assertReviewer(
@@ -254,23 +224,10 @@ export class InitiativesService {
       throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
     }
     const user = await this.loadUser(tx, actor.userId);
-    if (!user || user.status !== 'active') {
-      throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-    }
-    if (user.userType === 'super_admin') {
-      // uninvolved super admin allowed (already checked not organizer)
-      return;
-    }
-    if (user.userType === 'committee') {
-      const ok = await this.isAssignedCommittee(
-        tx,
-        actor.userId,
-        neighborhoodId,
-      );
-      if (!ok) throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-      return;
-    }
-    throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
+    // An uninvolved current PILOT Super Admin, or an assigned committee member.
+    if (this.isSuperAdmin(user)) return;
+    const ok = await this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
+    if (!ok) throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
   }
 
   private async isAuthorizedNeighborhoodActor(
@@ -278,14 +235,10 @@ export class InitiativesService {
     actor: AuthenticatedActor,
     neighborhoodId: string | null,
   ): Promise<boolean> {
-    if (!neighborhoodId) return actor.userType === 'super_admin';
     const user = await this.loadUser(tx, actor.userId);
-    if (!user || user.status !== 'active') return false;
-    if (user.userType === 'super_admin') return true;
-    if (user.userType === 'committee') {
-      return this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
-    }
-    return false;
+    if (this.isSuperAdmin(user)) return true;
+    if (!neighborhoodId) return false;
+    return this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
   }
 
   private safeInitiative(row: SafeInitiativeRow, myMembership: string) {
@@ -830,9 +783,9 @@ export class InitiativesService {
   // ---------- findAll ----------
   async findAll(actor: AuthenticatedActor) {
     const isAuthReviewer = async (neighborhoodId: string | null) => {
-      if (!neighborhoodId) return actor.userType === 'super_admin';
-      if (actor.userType === 'super_admin') return true;
-      if (actor.userType === 'committee') {
+      if (hasEffectiveRole(actor, 'super_admin')) return true;
+      if (!neighborhoodId) return false;
+      if (hasEffectiveRole(actor, 'committee')) {
         const a = await this.prisma.committeeAssignment.findFirst({
           where: { userId: actor.userId, neighborhoodId, revokedAt: null },
         });

@@ -201,10 +201,13 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                 ),
                 const SizedBox(height: 18),
                 if (post.isAnonymous)
+                  // The backend refuses exchanges on anonymous requests (no
+                  // anonymous graph linkage), so no dead-end Apply button.
                   const _Notice(
+                    key: Key('anonymous_apply_blocked'),
                     icon: Icons.visibility_outlined,
                     text:
-                        'الطلبات المجهولة متاحة للاستعراض فقط ولا تقبل عروض المساعدة من التطبيق. تواصل مع لجنة الحي إذا كانت الحاجة عاجلة.',
+                        'هذا طلب مجهول الهوية؛ لا يمكن التقدّم للمساعدة عليه حفاظاً على خصوصية صاحبه.',
                   )
                 else if (isOwner)
                   const _Notice(
@@ -409,7 +412,7 @@ class _Notice extends StatelessWidget {
   final IconData icon;
   final String text;
 
-  const _Notice({required this.icon, required this.text});
+  const _Notice({super.key, required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {

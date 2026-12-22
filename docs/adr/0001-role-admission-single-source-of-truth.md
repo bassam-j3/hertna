@@ -8,5 +8,7 @@ The `users` table carries two generations of identity fields: legacy `userType` 
 
 ## Consequences
 
-- Anyone seeing `userType`/`status` in the schema must not "fix" code to use them again.
-- The legacy no-session login transport is removed at the same time, because it authorized on the legacy pair only.
+- Anyone seeing `userType`/`status` in the schema must not "fix" code to use them again for PILOT records.
+- Only pre-pilot QUARANTINED records, which never exist in production, are still judged by the legacy pair, and only outside production.
+- Promotion still mirrors `userType` alongside `role` until the contract migration, so older readers stay consistent; nothing authorizes on it for PILOT records.
+- Session-less ("legacy") tokens and header-less logins are refused for every PILOT record and for everyone in production, because they bypassed the admission wall.

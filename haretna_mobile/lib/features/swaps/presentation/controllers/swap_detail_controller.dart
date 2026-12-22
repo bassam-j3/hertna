@@ -9,7 +9,6 @@ import 'swaps_controller.dart';
 
 class SwapDetailState {
   final SwapSnapshot? swap;
-  final String? reopenPostId;
   final bool isLoading;
   final bool isBusy;
   final bool disclosuresLoading;
@@ -19,7 +18,6 @@ class SwapDetailState {
 
   const SwapDetailState({
     this.swap,
-    this.reopenPostId,
     this.isLoading = false,
     this.isBusy = false,
     this.disclosuresLoading = false,
@@ -28,9 +26,16 @@ class SwapDetailState {
     this.noticeMessage,
   });
 
+  /// The request id used for reopening. It comes from the requester's own
+  /// exchange snapshot and is only offered while the server allows reopen.
+  String? get reopenPostId {
+    final current = swap;
+    if (current == null || !current.can(SwapAction.reopen)) return null;
+    return current.postId;
+  }
+
   SwapDetailState copyWith({
     SwapSnapshot? swap,
-    String? reopenPostId,
     bool? isLoading,
     bool? isBusy,
     bool? disclosuresLoading,
@@ -43,7 +48,6 @@ class SwapDetailState {
   }) {
     return SwapDetailState(
       swap: swap ?? this.swap,
-      reopenPostId: reopenPostId ?? this.reopenPostId,
       isLoading: isLoading ?? this.isLoading,
       isBusy: isBusy ?? this.isBusy,
       disclosuresLoading: disclosuresLoading ?? this.disclosuresLoading,
@@ -89,13 +93,9 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
     );
     try {
       final swap = await repository.getSwap(swapId);
-      final postId = swap.can(SwapAction.reopen)
-          ? await repository.mappedPostId(swapId)
-          : null;
       if (!mounted) return;
       state = state.copyWith(
         swap: swap,
-        reopenPostId: postId,
         isLoading: false,
       );
     } on Failure catch (failure) {
@@ -113,11 +113,8 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
   Future<void> _refreshSilently() async {
     try {
       final swap = await repository.getSwap(swapId);
-      final postId = swap.can(SwapAction.reopen)
-          ? await repository.mappedPostId(swapId)
-          : null;
       if (!mounted) return;
-      state = state.copyWith(swap: swap, reopenPostId: postId);
+      state = state.copyWith(swap: swap);
     } catch (_) {
       // The previous snapshot is kept; the caller already reports the conflict.
     }
@@ -140,13 +137,9 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
       if (refresh) {
         try {
           final swap = await repository.getSwap(swapId);
-          final postId = swap.can(SwapAction.reopen)
-              ? await repository.mappedPostId(swapId)
-              : null;
           if (!mounted) return true;
           state = state.copyWith(
             swap: swap,
-            reopenPostId: postId,
             isBusy: false,
             noticeMessage: successMessage,
           );
@@ -305,7 +298,7 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
     if (postId == null) {
       state = state.copyWith(
         errorMessage:
-            'لا يمكن إعادة فتح الطلب من هذا الجهاز لأن ربط التبادل بالطلب غير متاح. أعد فتح الطلب من قائمة الطلبات.',
+            'تعذر تحديد الطلب الأصلي لهذا التبادل. أعد تحميل الصفحة ثم حاول مجدداً.',
       );
       return false;
     }

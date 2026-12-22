@@ -1,70 +1,159 @@
 # دليل شيفرة مشروع حارتنا (Thesis Codebase Guide)
 
-هذا الدليل هو خريطة مرجعية سريعة لفهم هيكلية الأكواد في مشروع "حارتنا". صُمم هذا الدليل لمساعدتك كمهندس رئيسي (Lead Developer) في استعراض الكود بسرعة وثقة تامة أمام لجنة التحكيم.
+هذا الدليل خريطة مرجعية سريعة لهيكلية الشيفرة في مشروع "حارتنا" كما هي فعلاً على الفرع `main` (مرحلة W14). الهدف منه مساعدتك على استعراض الكود بسرعة وثقة أمام لجنة التحكيم. المصطلحات (طلب، صاحب الطلب، المساعد، المبادلة) معرّفة في [`CONTEXT.md`](../CONTEXT.md)، والسلوك المعتمد في [`PILOT_SPEC.md`](PILOT_SPEC.md).
 
 ---
 
 ## 1. نظرة عامة على المعمارية (Architecture Overview)
-يعتمد مشروع "حارتنا" على معمارية العميل-الخادم (Client-Server Architecture) بأسلوب حديث ومفصل:
-- **الواجهة الأمامية (Frontend):** مبنية باستخدام مكتبة React مع إطار Vite لضمان سرعة بناء فائقة. تم تطبيق نمط المكونات الدقيقة (Micro-components) لضمان أن كل واجهة أو زر له ملف منفصل خاص به (Single Responsibility Principle).
-- **الخادم (Backend):** مبني باستخدام إطار عمل NestJS، وهو إطار يعتمد على معمارية الوحدات المستقلة (Modular Architecture). يتم استخدام Prisma كأداة (ORM) للاتصال بقاعدة بيانات آمنة ومرنة.
+
+يتكوّن المشروع من خادم واحد وعميلين:
+
+- **الخادم (Backend):** إطار NestJS بمعمارية الوحدات (Modules)، وPrisma كأداة ORM فوق PostgreSQL. الخادم هو المرجع الوحيد للصلاحيات والحالة، ولا تُعتبر الواجهة ضماناً أمنياً.
+- **واجهة الويب (Frontend):** React مع Vite وTailwind. تخدم السكان ولجنة الحي ومدير النظام (لوحة الإدارة والمبادرات على الويب فقط).
+- **تطبيق الموبايل (Mobile):** Flutter مع Riverpod وGoRouter. مخصّص للمستخدم العادي فقط، ولا يحتوي على إدارة أو مبادرات (قرار تصميمي).
+
+**النشر في W14 (نسخة الاختبار والمناقشة):** خدمة ويب واحدة على Render تقدّم ملفات الواجهة المبنية (`frontend/dist`) ومسارات `/api/*` من نفس الأصل (Origin) عبر HTTPS ([ADR-0002](adr/0002-single-origin-render-service.md)). قاعدة البيانات على Neon PostgreSQL، والملفات في حاويتين خاصتين على Cloudflare R2 لا تُقرأ إلا عبر الـ API ([ADR-0003](adr/0003-private-r2-through-api-fail-closed.md)).
 
 ---
 
-## 2. هيكلية الواجهات الأمامية (Frontend Directory Map - React)
-توجد كافة ملفات الواجهة داخل مجلد `frontend/src/`. تعتمد الهيكلية على فصل واجهات المستخدم (Components) عن المنطق البرمجي (Hooks & Services).
+## 2. هيكلية الخادم (Backend Directory Map - NestJS)
 
-```text
-frontend/src/
-├── components/          # المكونات المرئية وواجهات المستخدم
-│   ├── layout/          # مكونات الهيكل الأساسي (شريط التنقل العلوي والسفلي)
-│   ├── modals/          # النوافذ المنبثقة (Popups) مثل إضافة طلب
-│   ├── admin/           # مكونات لوحة تحكم اللجنة (السرية)
-│   ├── App.tsx          # الموجه الرئيسي (Router) ونقطة الانطلاق للتطبيق
-│   ├── HomeFeed.tsx     # الصفحة الرئيسية التي تعرض المنشورات مرتبة حسب الموقع
-│   ├── SearchView.tsx   # واجهة الخريطة التفاعلية للبحث الجغرافي
-│   ├── ProfileView.tsx  # واجهة الملف الشخصي للمستخدم
-│   └── AdminDashboardView.tsx # الواجهة الرئيسية الخاصة بلجنة الحي
-├── contexts/            # السياق العام (Global State Management)
-│   └── AuthContext.tsx  # يدير حالة تسجيل دخول المستخدم (Token) في كامل التطبيق
-├── hooks/               # خطافات (Custom Hooks) لتنظيم المنطق البرمجي المعقد
-│   └── useAdminData.ts  # خطاف لجلب بيانات المستخدمين والتذاكر للوحة الإدارة
-├── services/            # دوال الاتصال بالخادم (API Fetchers)
-│   ├── apiClient.ts     # ملف الإعداد الأساسي لطلبات الشبكة (Axios Interceptors)
-│   ├── authService.ts   # طلبات تسجيل الدخول والتوثيق
-│   └── itemService.ts   # طلبات جلب وإضافة المنشورات الجغرافية
-└── types/               # تعريفات البيانات (TypeScript Interfaces) لضمان خلو الأكواد من الأخطاء
-```
-
----
-
-## 3. هيكلية الخادم الزبون (Backend Directory Map - NestJS)
-تم تصميم الخادم بنظام الوحدات المستقلة (Modules) داخل مجلد `backend/src/` لتسهيل التوسع مستقبلاً.
+كل وحدة داخل `backend/src/` تتكوّن عادةً من `*.module.ts` و`*.controller.ts` و`*.service.ts`.
 
 ```text
 backend/src/
-├── auth/                # وحدة التوثيق وإنشاء رموز الدخول (JWT Tokens)
-├── users/               # وحدة إدارة بيانات المستخدمين والتسجيل
-├── posts/               # وحدة المنشورات (احتياجات، إعارة، تبرع)
-├── swaps/               # وحدة المبادلات وإدارة بروتوكول المصافحة (Handshake)
-├── tickets/             # وحدة تذاكر الدعم الفني
-├── admin/               # وحدة لوحة التحكم (المحمية بصلاحيات اللجنة)
-└── prisma/              # وحدة الاتصال المباشر مع قاعدة البيانات
+├── main.ts                 # نقطة الإقلاع: البادئة /api، Helmet، حدود حجم الطلب، فحوص بيئة الإنتاج
+├── app.module.ts           # تجميع الوحدات + محدِّد المعدّل (Throttler) العام
+├── http-exception.filter.ts# تحويل الأخطاء إلى رموز آمنة دون تسريب تفاصيل داخلية
+├── auth/                   # الدخول، الجلسات، تدوير رموز التحديث، الكوكيز وحماية CSRF، الدعوات والاسترداد
+├── users/                  # الملف الشخصي للمستخدم نفسه والصورة الرمزية
+├── neighborhoods/          # الأحياء المفعّلة ومراكزها، وحساب نطاق المسافة (distance-band.ts)
+├── posts/                  # الطلبات: إنشاء، تصفح، تعديل، أرشفة، إعادة فتح
+├── swaps/                  # المبادلات: التقدّم، الشروط، القبول، التسليم والإنجاز، الموافقات على الإفصاح (consents.service.ts)
+├── disputes/               # النزاعات والقرارات والاستئناف وأدلة القضايا (disputes-admin.controller.ts للمراجعين)
+├── ratings/                # التقييم بعد مبادلة مكتملة فقط
+├── notifications/          # الإشعارات داخل التطبيق
+├── outbox/                 # صندوق الصادر (Outbox) لتسليم الإشعارات بشكل موثوق وقابل لإعادة المحاولة
+├── retention/              # سياسة الاحتفاظ: حذف الأدلة بعد 30 يوماً والسجل بعد 180 يوماً من الإغلاق النهائي
+├── initiatives/            # المبادرات المجتمعية (دورة حياة منفصلة عن الموافقة)
+├── tickets/                # تذاكر الدعم
+├── admin/                  # أوامر الإدارة (المستخدمون، الأدوار، الحظر) ضمن نطاق صلاحية الحي
+├── audit/                  # سجل التدقيق للعمليات الإدارية
+├── upload/                 # رفع الملفات والتحقق من نوعها الحقيقي، ومحوّلات التخزين (storage/)
+├── security/               # http-hardening.ts (ترويسات الأمان) و rate-limit.ts (تحديد المعدّل)
+├── common/projections/     # "الإسقاطات": دوال تحدد بدقة ما يراه كل جمهور من الحقول
+├── prisma/                 # خدمة الاتصال بقاعدة البيانات
+└── alerts/                 # تنبيهات الكلمات المفتاحية (محجوزة، خارج نطاق التجربة)
 ```
 
-### الفرق بين Controller و Service:
-لتطبيق أفضل الممارسات الأكاديمية (Separation of Concerns)، تم تقسيم كل وحدة إلى جزئين رئيسيين:
-1. **المتحكم (Controller):** وظيفته فقط استقبال الطلب من الإنترنت (HTTP Request)، التحقق من صحته والمصادقة عليه (Route Guards)، ثم توجيهه. (بمثابة موظف الاستقبال).
-2. **الخدمة (Service):** تحتوي على المنطق البرمجي العميق (Business Logic). تقوم بالاتصال بقاعدة البيانات (Prisma) لتنفيذ العمليات المطلوبة (إنشاء، حذف، حساب المسافات). (بمثابة الموظف المختص).
+ملفات أخرى مهمة:
+
+- `backend/prisma/schema.prisma` وهو المرجع الوحيد لبنية قاعدة البيانات. أما `backend/prisma/migrations/` ففيها تسع ترحيلات من W02، ويضيف W14 ترحيلاً عاشراً إضافياً (`w14_s3_provider`).
+- `backend/scripts/pilot-bootstrap-super-admin.ts`: إنشاء أول مدير نظام بشكل مضبوط، وكلمة المرور تُقرأ من ملف لا من سطر الأوامر.
+- `backend/test/`: مجموعة اختبارات E2E تعمل على قاعدة PostgreSQL حقيقية داخل حاوية Docker خاصة بكل تشغيل (`run-owned.cjs`)، وتشمل `security-redteam.e2e-spec.ts` (اختبارات OWASP API في W13).
+
+### الفرق بين Controller و Service
+
+1. **المتحكم (Controller):** يستقبل طلب HTTP، ويطبّق الحراسة (المصادقة، CSRF، تحديد المعدّل)، ثم يمرّر الطلب. هو بمثابة موظف الاستقبال.
+2. **الخدمة (Service):** تحتوي منطق العمل: التحقق من الحالة والصلاحية، والقفل داخل معاملة قاعدة البيانات، والكتابة عبر Prisma، ثم إرجاع "إسقاط" آمن من `common/projections/`. هي بمثابة الموظف المختص.
+
+### نقاط تصميم يُسأل عنها عادةً
+
+- **الصلاحيات:** القرار يُبنى فقط على الحقول `role` و`accountStatus` و`admission` ([ADR-0001](adr/0001-role-admission-single-source-of-truth.md)). الحقلان القديمان `userType` و`status` ما زالا في الجدول، لكن الكود لا يقرؤهما ولا يكتبهما، وسيُحذفان في ترحيل تنظيف لاحق بعد التجربة.
+- **حالة المبادلة:** `PENDING → ACCEPTED → ACTIVE → COMPLETED`، و`CANCELLED` حالة نهائية. الانتقال إلى `ACTIVE` يتطلب تأكيد التسليم من الطرفين، والانتقال إلى `COMPLETED` يتطلب تأكيد الإنجاز من الطرفين. كل انتقال يتم داخل معاملة مع قفل الطلب الأب، والتعارض يُعيد 409.
+- **الخصوصية:** يظهر الطرف الآخر بالاسم المستعار (alias) فقط. الإفصاح عن الهوية أو الهاتف أو نقطة اللقاء موافقة مستقلة باتجاه واحد، يمنحها المالك ويمكنه سحبها.
 
 ---
 
-## 4. تدفق البيانات (Data Flow Example)
-لنفترض أن المستخدم قام بتسجيل الدخول وطلب عرض المنشورات القريبة منه في الصفحة الرئيسية، هكذا تسير رحلة البيانات:
+## 3. هيكلية واجهة الويب (Frontend Directory Map - React)
 
-1. **الواجهة (React Component):** المكون `HomeFeed.tsx` يستخدم تقنية `Geolocation` لمعرفة موقع المستخدم ويطلب البيانات.
-2. **الخدمة الأمامية (Frontend Service):** الدالة الموجودة في `itemService.ts` تمرر الإحداثيات وتستخدم `apiClient` لإرسال طلب HTTP آمن.
-3. **متحكم الخادم (NestJS Controller):** ملف `posts.controller.ts` في الباك إند يستقبل الطلب ويتحقق من الـ Token.
-4. **خدمة الخادم (NestJS Service):** ملف `posts.service.ts` يستلم الإحداثيات ويحسب المسافات بين المستخدم والطلبات في قاعدة البيانات.
-5. **قاعدة البيانات (Prisma DB):** يتم استخراج الطلبات وتعود كاستجابة صالحة.
-6. **العرض النهائي:** تصل البيانات إلى `HomeFeed.tsx` ويتم رسم بطاقات الطلبات على الشاشة أمام المستخدم!
+```text
+frontend/src/
+├── main.tsx / App.tsx       # نقطة الانطلاق والتنقل بين الواجهات حسب الدور
+├── views/                   # الشاشات الرئيسية
+│   ├── HomeFeed.tsx         # تصفح الطلبات مع نطاق المسافة
+│   ├── SearchView.tsx       # البحث والخريطة (مراكز الأحياء فقط، لا مواقع أشخاص)
+│   ├── MySwapsView.tsx      # مبادلاتي: الشروط، التسليم، الإنجاز، الإفصاح، التقييم
+│   ├── DisputeView.tsx      # النزاع والاستئناف
+│   ├── InitiativesView.tsx  # المبادرات المجتمعية (ويب فقط)
+│   ├── ProfileView.tsx      # الملف الشخصي والجلسات
+│   └── AdminDashboardView.tsx # لوحة اللجنة ومدير النظام
+├── components/
+│   ├── layout/              # AppLayout و TopAppBar و BottomNav
+│   ├── modals/              # النوافذ المنبثقة (إضافة طلب، تفاصيل، تسجيل الدخول، التقييم، ...)
+│   ├── admin/               # جداول الإدارة: المستخدمون، الدعوات، تحقق الهاتف، الاسترداد، التذاكر، مراجعة المبادرات
+│   ├── profile/             # تعديل الملف الشخصي وتذكرة الدعم
+│   └── FeedCard.tsx, CategoryFilter.tsx, CommunityInitiativesSection.tsx
+├── contexts/                # AuthContext (حالة الجلسة) و ToastContext (الرسائل)
+├── services/                # دوال الاتصال بالخادم
+│   ├── apiClient.ts         # Axios على /api مع الكوكيز ورمز CSRF
+│   ├── authService.ts       # الدخول والخروج والجلسات
+│   ├── itemService.ts       # الطلبات والتصفح
+│   ├── exchangeService.ts   # المبادلات والإفصاح
+│   ├── initiativeService.ts, communityService.ts, adminService.ts
+├── utils/                   # labels.ts (التسميات العربية) و roles.ts
+└── types.ts                 # أنواع TypeScript المشتركة
+```
+
+لا يوجد مجلد `hooks/`؛ المنطق المشترك موزّع بين `contexts/` و`services/`. الويب لا يخزّن أي رمز دخول في `localStorage`، فالجلسة كلها في كوكيز `HttpOnly`.
+
+---
+
+## 4. هيكلية تطبيق الموبايل (Mobile - Flutter)
+
+```text
+haretna_mobile/lib/
+├── main.dart
+├── core/
+│   ├── network/             # api_client.dart (Dio) و auth_interceptor.dart (تحديث الرمز مرة واحدة في كل وقت)
+│   ├── session/             # إدارة الجلسة ومسح البيانات الخاصة عند الخروج أو تبديل الحساب
+│   ├── storage/             # التخزين الآمن للرموز (secure storage)
+│   ├── router/app_router.dart # المسارات: /home و /map و /swaps و /profile و /exchanges/:id و /disputes/:id ...
+│   └── constants/, theme/, errors/, utils/
+├── features/
+│   ├── auth/                # الدخول، تفعيل الدعوة، الاسترداد، الجلسات
+│   ├── posts/               # الطلبات وإنشاء طلب
+│   ├── map/                 # خريطة مراكز الأحياء
+│   ├── swaps/               # المبادلات، الشروط، التقييم، النزاع
+│   ├── notifications/       # الإشعارات
+│   ├── profile/, home/
+└── shared/widgets/
+```
+
+عنوان الخادم يُمرَّر عند البناء بـ `--dart-define=API_URL=...`، ونسخة الإصدار تتطلب عنوان `https://`.
+
+---
+
+## 5. تدفق البيانات (Data Flow Example): تصفح الطلبات القريبة
+
+لنفترض أن مستخدماً مسجلاً فتح الصفحة الرئيسية:
+
+1. **الواجهة:** `frontend/src/views/HomeFeed.tsx` يطلب قائمة الطلبات. **لا يُستخدم GPS الجهاز.** يختار المستخدم يدوياً حيّ منشأ مفعّلاً (`originNeighborhoodId`)، وإن لم يختر فإن نطاق المسافة يظهر "غير معروف" بدل تخمين موقعه.
+2. **الخدمة الأمامية:** `frontend/src/services/itemService.ts` يرسل الطلب عبر `apiClient.ts` إلى `GET /api/posts` مع الكوكيز.
+3. **المتحكم:** `backend/src/posts/posts.controller.ts` يتحقق من الجلسة ثم يمرّر الطلب إلى الخدمة.
+4. **الخدمة:** `backend/src/posts/posts.service.ts` يجلب الطلبات المفتوحة (`OPEN`) في الأحياء المفعّلة، ثم يستدعي `computeDistanceBand` من `backend/src/neighborhoods/distance-band.ts` لحساب **المسافة بين مركزَي الحيّين** (centroid إلى centroid، بمعادلة Haversine)، وليس بين موقعَي شخصين.
+5. **نطاق المسافة:** لا تُرجَع مسافة رقمية أبداً، بل نطاق تقريبي:
+   - `SAME_NEIGHBORHOOD`: الحيّ نفسه.
+   - `NEARBY`: أقل من 10 كم بين المركزين.
+   - `FAR`: 10 كم أو أكثر.
+   - `UNKNOWN`: لم يُختر حيّ منشأ، أو مركز أحد الحيين غير معروف.
+
+   ملاحظة: المواصفة (A32) تذكر خمسة نطاقات (`<1`، `1-3`، `3-5`، `5-10`، `10+` كم)، والكود يجمع الأربعة الأولى في `NEARBY` ويحافظ على حدّ 10 كم بدقة.
+6. **الإسقاط:** `backend/src/common/projections/post.projections.ts` يحذف الهاتف والإحداثيات الدقيقة وأي حقل غير مسموح، والطلب المجهول يُعرض بمحتوى منظّم مولّد من قوالب دون أي رابط بصاحبه.
+7. **العرض:** تعود البيانات إلى `HomeFeed.tsx`، ويعرض `FeedCard.tsx` بطاقة الطلب مع تسمية النطاق العربية (`DISTANCE_BAND_LABELS` في `types.ts`: نفس الحي، قريب، بعيد، غير محدد).
+
+---
+
+## 6. خريطة سريعة: من الميزة إلى الملف
+
+| الميزة | الخادم | الويب | الموبايل |
+| --- | --- | --- | --- |
+| الدخول والجلسات | `auth/` | `services/authService.ts`, `contexts/AuthContext.tsx` | `features/auth/`, `core/network/auth_interceptor.dart` |
+| نشر طلب وتصفحه | `posts/`, `neighborhoods/` | `views/HomeFeed.tsx`, `components/modals/AddItemModal.tsx` | `features/posts/` |
+| المبادلة والشروط | `swaps/swaps.service.ts` | `views/MySwapsView.tsx`, `services/exchangeService.ts` | `features/swaps/` |
+| الإفصاح بالموافقة | `swaps/consents.service.ts` | `views/MySwapsView.tsx` | `features/swaps/` |
+| النزاع والاستئناف | `disputes/` | `views/DisputeView.tsx` | `features/swaps/presentation/screens/dispute_screen.dart` |
+| المبادرات | `initiatives/` | `views/InitiativesView.tsx`, `components/admin/InitiativesModerationTable.tsx` | غير موجودة (قرار تصميمي) |
+| الإدارة | `admin/`, `audit/` | `views/AdminDashboardView.tsx`, `components/admin/` | غير موجودة (قرار تصميمي) |
+| الأمان | `security/`, `main.ts` | `services/apiClient.ts` (CSRF) | `core/storage/` |
+| الاحتفاظ والحذف | `retention/`, `upload/storage/` | — | — |

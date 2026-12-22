@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { fixtureLogin } from './helpers/fixture-login';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID, randomInt } from 'node:crypto';
@@ -215,9 +216,10 @@ describe('W09.5 web contract completion', () => {
   }
 
   async function login(phone: string, pwd = password): Promise<string> {
-    const res = await http()
-      .post('/api/auth/login')
-      .send({ phone, password: pwd });
+    const res = await fixtureLogin(owned.app.getHttpServer(), {
+      phone,
+      password: pwd,
+    });
     if (res.status !== 201) {
       throw new Error(`LOGIN_FAILED ${res.status} ${JSON.stringify(res.body)}`);
     }

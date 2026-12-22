@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import * as bcrypt from 'bcryptjs';
 import type { PrismaClient } from '@prisma/client';
 import request from 'supertest';
+import { fixtureLogin } from './fixture-login';
 
 export interface W06Actor {
   id: string;
@@ -254,9 +255,10 @@ export async function makeW06Fixture(
 
   const login = async (actor: W06Actor) => {
     if (actor.token) return actor.token;
-    const response = await request(server)
-      .post('/api/auth/login')
-      .send({ phone: actor.phone, password: actor.password });
+    const response = await fixtureLogin(server, {
+      phone: actor.phone,
+      password: actor.password,
+    });
     const body = response.body as { token?: unknown };
     if (response.status !== 201 || typeof body.token !== 'string') {
       throw new Error(`W06_LOGIN_FAILED ${response.status}`);

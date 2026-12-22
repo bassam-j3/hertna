@@ -73,6 +73,9 @@ export const MODERATOR_USER_SELECT = {
   status: true,
   warnings: true,
   userType: true,
+  // ADR-0001: the authoritative pilot identity fields.
+  role: true,
+  accountStatus: true,
 } as const satisfies Prisma.UserSelect;
 
 type OwnerProfile = Prisma.UserGetPayload<{

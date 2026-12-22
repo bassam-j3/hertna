@@ -80,6 +80,19 @@ jobs:
       - name: Unit tests
         run: npm test -- --testPathIgnorePatterns "test/e2e" --runInBand
 
+      - name: S3/R2 storage contract (S3Mock emulator)
+        env:
+          S3_ENDPOINT: http://127.0.0.1:19090
+          S3_ACCESS_KEY_ID: ci-only-not-a-secret
+          S3_SECRET_ACCESS_KEY: ci-only-not-a-secret
+          S3_PUBLIC_BUCKET: haretna-public
+          S3_PRIVATE_BUCKET: haretna-private
+        run: |
+          docker run -d --rm --name haretna-ci-s3mock -p 127.0.0.1:19090:9090 adobe/s3mock:3.12.0
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:19090/ >/dev/null && break; sleep 1; done
+          npm run test:s3-contract
+          docker stop haretna-ci-s3mock
+
       - name: Owned PostgreSQL full E2E
         run: node test/run-owned.cjs e2e
 
@@ -153,9 +166,10 @@ jobs:
           retention-days: 7
 
   mobile:
+    # Name kept stable: it may be a required status check.
     name: Flutter analyze, tests, and debug APK build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: haretna_mobile
@@ -184,3 +198,54 @@ jobs:
 
       - name: Debug APK build check
         run: flutter build apk --debug
+
+      # Signed release APK. Runs only when every release secret is configured
+      # (never on fork PRs, where secrets are empty); otherwise it is skipped
+      # cleanly. Secret values are passed through env, never echoed.
+      - name: Detect release signing secrets
+        id: release-secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MOBILE_API_URL: ${{ secrets.MOBILE_API_URL }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] \
+            && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ] \
+            && [ -n "$MOBILE_API_URL" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets present; building a signed release APK."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; skipping the signed release APK."
+          fi
+
+      - name: Signed release APK build
+        if: steps.release-secrets.outputs.available == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MOBILE_API_URL: ${{ secrets.MOBILE_API_URL }}
+        run: |
+          set -euo pipefail
+          case "$MOBILE_API_URL" in
+            https://*) ;;
+            *) echo "MOBILE_API_URL must start with https://"; exit 1 ;;
+          esac
+          keystore="$RUNNER_TEMP/haretna-release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          export ANDROID_KEYSTORE_PATH="$keystore"
+          flutter build apk --release --dart-define=API_URL="$MOBILE_API_URL"
+
+      - name: Upload signed release APK
+        if: steps.release-secrets.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: haretna-mobile-release-apk
+          path: haretna_mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,6 +1,6 @@
 # Haretna pilot implementation and fix plan
 
-**Planning status:** A1-A40 approved without exceptions; documentation consolidated 2026-10-29. **Execution status:** Not started for this plan. No application code, migration execution, installation, commit, push, or deployment is part of this documentation step. Historical commit `6d769e5` and previous smoke checks do not prove the new pilot requirements.
+**Planning status:** A1-A40 approved without exceptions; documentation consolidated 2026-10-29. **Execution status (updated 2026-12-22):** W00-W13 are implemented and merged to `main`, with evidence in [`verification/`](verification/) (W12 release baseline: [W12_EXECUTION.md](verification/W12_EXECUTION.md); W13 security: [SECURITY_AUDIT_REPORT.md](verification/SECURITY_AUDIT_REPORT.md)). **W14** (free-tier Render + Neon + R2 deployment, QA and defense readiness; see [ADRs](adr/)) is in progress. Real resident admission remains CLOSED. The package descriptions below are the original plan text; "planned"/"new" markers reflect the plan as written, not the current state.
 
 Read [PILOT_SPEC.md](PILOT_SPEC.md) for normative behavior/schema/HTTP contracts, [PILOT_DECISIONS.md](PILOT_DECISIONS.md) for provenance, and [PILOT_FIX_PLAN.md](PILOT_FIX_PLAN.md) for static findings F01-F07/P01-P11. This plan translates them into mergeable work packages. File names marked **new** are planned, not already implemented.
 

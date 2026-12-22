@@ -110,7 +110,7 @@ class AuthRepositoryImpl implements AuthRepository {
 
   Future<AuthSession> _adopt(AuthSession session, User owner) async {
     // A new login always replaces the previous account's credentials and every
-    // account-scoped cache, including the swap→post reopen map.
+    // account-scoped cache.
     await _storage.clearSession();
     await _sessions.adoptSession(
       StoredSession(

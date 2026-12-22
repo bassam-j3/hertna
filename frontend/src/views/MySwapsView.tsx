@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { ExchangeService } from '../services/exchangeService';
-import { ItemService, findOwnRequestForReopen } from '../services/itemService';
+import { ItemService } from '../services/itemService';
 import { errorMessage } from '../services/apiClient';
 import { assistanceLabel } from '../utils/labels';
 import { ChatModal } from '../components/modals/ChatModal';
@@ -49,6 +49,10 @@ function actionLabel(action: string): string {
   return labels[action] ?? action;
 }
 
+function aliasLabel(alias: string): string {
+  return alias === 'requester' ? 'صاحب الطلب' : alias === 'helper' ? 'المساعد' : alias;
+}
+
 function CounterpartDisclosure({
   swapId,
   allowedActions,
@@ -85,14 +89,10 @@ function CounterpartDisclosure({
 function SwapCard({
   swap,
   initiallyExpanded,
-  currentUserId,
-  selectedNeighborhoodId,
   onReload,
 }: {
   swap: SwapSnapshot;
   initiallyExpanded: boolean;
-  currentUserId: string;
-  selectedNeighborhoodId: string;
   onReload: () => Promise<void>;
 }) {
   const { ensureCsrf } = useAuth();
@@ -199,20 +199,11 @@ function SwapCard({
     setNotice(null);
     try {
       await ensureCsrf();
-      if (!swap.title) {
-        throw new Error('تعذر العثور على عنوان الطلب الأصلي بأمان.');
+      // Only the requester's snapshot carries postId; reopen never guesses.
+      if (!swap.postId) {
+        throw new Error('تعذر تحديد الطلب الأصلي لهذا التبادل.');
       }
-      const ownPost = await findOwnRequestForReopen(
-        swap.title,
-        currentUserId,
-        selectedNeighborhoodId || undefined,
-      );
-      if (!ownPost) {
-        throw new Error(
-          'تعذر مطابقة الطلب الأصلي ضمن طلباتك الحالية. لم نرسل إعادة فتح عشوائية.',
-        );
-      }
-      await ItemService.reopenPost(ownPost.id, swap.id);
+      await ItemService.reopenPost(swap.postId, swap.id);
       await onReload();
       setNotice('أُعيد فتح الطلب الأصلي بعد إغلاق التبادل.');
     } catch (err) {
@@ -240,7 +231,12 @@ function SwapCard({
           : 'bg-sky-100 text-sky-900';
 
   return (
-    <article className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+    <article
+      data-testid="swap-card"
+      data-swap-id={swap.id}
+      data-swap-status={swap.status}
+      className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"
+    >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
@@ -595,13 +591,13 @@ function SwapCard({
             <p>
               تأكيد التسليم:{' '}
               {swap.confirmationState.handover.length > 0
-                ? swap.confirmationState.handover.join(' + ')
+                ? swap.confirmationState.handover.map(aliasLabel).join(' + ')
                 : 'لم يسجل بعد'}
             </p>
             <p>
               تأكيد الإتمام:{' '}
               {swap.confirmationState.fulfillment.length > 0
-                ? swap.confirmationState.fulfillment.join(' + ')
+                ? swap.confirmationState.fulfillment.map(aliasLabel).join(' + ')
                 : 'لم يسجل بعد'}
             </p>
           </div>
@@ -614,7 +610,7 @@ function SwapCard({
               <ul className="mt-2 space-y-1">
                 {swap.termsHistory.map((term) => (
                   <li key={term.version}>
-                    نسخة {term.version} · {term.proposerAlias} · {term.conditions}
+                    نسخة {term.version} · {aliasLabel(term.proposerAlias)} · {term.conditions}
                   </li>
                 ))}
               </ul>
@@ -640,7 +636,6 @@ function SwapCard({
 }
 
 export function MySwapsView() {
-  const { currentUser, selectedNeighborhoodId } = useAuth();
   const [searchParams] = useSearchParams();
   const focusedId = searchParams.get('swap');
   const [data, setData] = useState<MySwapsResponse>({
@@ -753,8 +748,6 @@ export function MySwapsView() {
             key={swap.id}
             swap={swap}
             initiallyExpanded={swap.id === focusedId}
-            currentUserId={currentUser?.id ?? ''}
-            selectedNeighborhoodId={selectedNeighborhoodId}
             onReload={load}
           />
         ))}

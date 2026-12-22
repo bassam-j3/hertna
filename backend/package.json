@@ -18,6 +18,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "node test/run-owned.cjs e2e",
+    "test:s3-contract": "jest --runInBand --testRegex s3-storage.contract.ts$",
     "test:owned-guards": "node --test test/owned-db/*.test.cjs",
     "test:pilot:diagnose": "node test/run-owned.cjs diagnose",
     "test:pilot:smoke": "node test/run-owned.cjs smoke",
@@ -25,6 +26,7 @@
     "pilot:bootstrap-super-admin": "ts-node scripts/pilot-bootstrap-super-admin.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1195.0",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.0.1",
@@ -35,7 +37,6 @@
     "@nestjs/throttler": "^6.8.0",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
-    "@supabase/supabase-js": "^2.112.0",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",

@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { SessionsService } from './sessions.service';
 import {
   isApprovedUserType,
+  legacyTransportAllowed,
   requireJwtSecret,
   type AuthenticatedActor,
 } from './auth-policy';
@@ -57,6 +58,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('AUTH_ACCOUNT_UNAVAILABLE');
     }
 
+    if (
+      typeof sessionId !== 'string' &&
+      !legacyTransportAllowed(user.recordContract)
+    ) {
+      // ADR-0001: no session-less bypass of the admission wall.
+      throw new UnauthorizedException('AUTH_SESSION_UNAVAILABLE');
+    }
+
     if (typeof sessionId === 'string') {
       // جيل الجلسات: الشفرة الحاملة مرتبطة بجلسة حية بمُصدر حرفي.
       if (!this.sessions) {
@@ -96,6 +105,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       userType: user.userType,
       status: 'active',
       sessionId,
+      recordContract: user.recordContract,
+      role: user.role,
+      accountStatus: user.accountStatus,
     };
   }
 }

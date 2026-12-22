@@ -1,4 +1,4 @@
-$env:TESTSPRITE_API_KEY = "sk-member-0kxI18XkNLa7QyK-oPuL2Xg3yEYBEdr7HteNXS3kPZo"
+if (-not $env:TESTSPRITE_API_KEY) { throw "Set TESTSPRITE_API_KEY in your environment; never commit the key." }
 $projectId = "e16f07a5-1ce2-4adc-80ad-3cbd5df2ccaf"
 
 $testFiles = @(

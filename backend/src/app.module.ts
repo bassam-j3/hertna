@@ -17,7 +17,6 @@ import { NeighborhoodsModule } from './neighborhoods/neighborhoods.module';
 import { SwapsModule } from './swaps/swaps.module';
 import { InitiativesModule } from './initiatives/initiatives.module';
 import { RatingsModule } from './ratings/ratings.module';
-import { AlertsModule } from './alerts/alerts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { AdminModule } from './admin/admin.module';
@@ -27,6 +26,9 @@ import { AuditModule } from './audit/audit.module';
 import { RetentionModule } from './retention/retention.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { ClockModule } from './common/clock.module';
+
+import { JobsModule } from './jobs/jobs.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -50,7 +52,6 @@ import { ClockModule } from './common/clock.module';
     SwapsModule,
     InitiativesModule,
     RatingsModule,
-    AlertsModule,
     NotificationsModule,
     UsersModule,
     AdminModule,
@@ -60,6 +61,8 @@ import { ClockModule } from './common/clock.module';
     RetentionModule,
     DisputesModule,
     ClockModule,
+    JobsModule,
+    HealthModule,
   ],
   controllers: [],
   providers: [

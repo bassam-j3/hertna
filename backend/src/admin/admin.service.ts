@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Prisma } from '@prisma/client';
-import type { AuthenticatedActor } from '../auth/auth-policy';
+import { hasEffectiveRole, type AuthenticatedActor } from '../auth/auth-policy';
 import { AuditService } from '../audit/audit.service';
 import { MODERATOR_USER_SELECT } from '../common/projections/user.projections';
 import { SessionsService } from '../auth/sessions.service';
@@ -25,7 +25,8 @@ export class AdminService {
   ) {}
 
   private requireSuperAdmin(actor: AuthenticatedActor): void {
-    if (actor.status !== 'active' || actor.userType !== 'super_admin') {
+    // ADR-0001: PILOT actors are decided by role/accountStatus only.
+    if (!hasEffectiveRole(actor, 'super_admin')) {
       throw new ForbiddenException('ADMIN_FORBIDDEN');
     }
   }
@@ -64,20 +65,46 @@ export class AdminService {
     });
   }
 
+  /**
+   * ADR-0001: a PILOT target is a regular user by `role` and is sanctioned
+   * through `accountStatus`/`role`; legacy QUARANTINED targets keep the
+   * `userType`/`status` columns. The contract is re-checked in the write.
+   */
   private async updateRegularUser(
     actor: AuthenticatedActor,
     id: string,
-    data: Prisma.UserUpdateManyMutationInput,
+    data: {
+      pilot: Prisma.UserUpdateManyMutationInput;
+      legacy: Prisma.UserUpdateManyMutationInput;
+    },
   ) {
     this.requireSuperAdmin(actor);
     if (id === actor.userId) {
       throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');
     }
+    const target = await this.prisma.user.findUnique({
+      where: { id },
+      select: { recordContract: true },
+    });
+    const pilot = target?.recordContract === 'PILOT';
     // Check the target in the write itself, so a concurrent promotion cannot
     // turn a checked regular user into a privileged sanction target.
     const [user] = await this.prisma.user.updateManyAndReturn({
-      where: { id, userType: 'user', status: { in: ['active', 'blocked'] } },
-      data,
+      where: pilot
+        ? {
+            id,
+            recordContract: 'PILOT',
+            legacyFrozen: false,
+            role: 'user',
+            accountStatus: { in: ['ACTIVE', 'BLOCKED'] },
+          }
+        : {
+            id,
+            recordContract: 'QUARANTINED',
+            userType: 'user',
+            status: { in: ['active', 'blocked'] },
+          },
+      data: pilot ? data.pilot : data.legacy,
       select: MODERATOR_USER_SELECT,
     });
     if (!user) {
@@ -88,11 +115,17 @@ export class AdminService {
   }
 
   warnUser(actor: AuthenticatedActor, id: string) {
-    return this.updateRegularUser(actor, id, { warnings: { increment: 1 } });
+    const warn = { warnings: { increment: 1 } };
+    return this.updateRegularUser(actor, id, { pilot: warn, legacy: warn });
   }
 
   async blockUser(actor: AuthenticatedActor, id: string) {
-    const user = await this.updateRegularUser(actor, id, { status: 'blocked' });
+    const user = await this.updateRegularUser(actor, id, {
+      // `status` is mirrored so the legacy deny precondition stays consistent
+      // with accountStatus (ADR-0001: never read as an authority for PILOT).
+      pilot: { accountStatus: 'BLOCKED', status: 'blocked' },
+      legacy: { status: 'blocked' },
+    });
     // الحظر يُبطِل كل جلسات الجهاز فوراً (PILOT_SPEC §38/§49/§68):
     // لا يبقى refresh family حيّاً بعد الحظر — لا إقلاع من كعكة التحديث.
     await this.sessions.logoutAll(user.id);
@@ -100,13 +133,22 @@ export class AdminService {
   }
 
   activateUser(actor: AuthenticatedActor, id: string) {
-    return this.updateRegularUser(actor, id, { status: 'active' });
+    return this.updateRegularUser(actor, id, {
+      pilot: { accountStatus: 'ACTIVE', status: 'active' },
+      legacy: { status: 'active' },
+    });
   }
 
   promoteUser(actor: AuthenticatedActor, id: string) {
     // This legacy command has exactly one approved destination role. It never
     // consumes a caller-supplied role or grants Super Admin.
-    return this.updateRegularUser(actor, id, { userType: 'committee' });
+    // PILOT promotion changes `role` (jurisdiction still needs an explicit
+    // committee assignment); `userType` is mirrored until the ADR-0001
+    // contract migration drops it.
+    return this.updateRegularUser(actor, id, {
+      pilot: { role: 'committee', userType: 'committee' },
+      legacy: { userType: 'committee' },
+    });
   }
 
   async getAllTickets(actor: AuthenticatedActor) {
