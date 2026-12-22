@@ -1,44 +1,69 @@
-# Haretna pilot API (Render blueprint).
+# Haretna W14 staging/QA blueprint (ADR-0002, ADR-0003).
 #
-# autoDeploy is disabled: a push does not deploy. Rollout requires explicit
-# operator authorization. The demo seed is never part of build/start. Public
-# media and private evidence live on one persistent disk but in separate roots;
-# only application-authorized code reads the private root.
+# ONE Render web service serves the built React app and /api/* from a single
+# HTTPS origin, so HttpOnly; Secure; SameSite=Strict cookies and the CSRF
+# double-submit work unchanged with trust proxy = 1 (one platform hop).
+#
+# - Database: Neon PostgreSQL (not a Render database). DATABASE_URL is Neon's
+#   pooled "-pooler" string for runtime; DIRECT_DATABASE_URL is the direct
+#   string used only by `prisma migrate deploy`.
+# - Storage: Cloudflare R2 (object storage ONLY; no Cloudflare hosting, proxy
+#   or DNS). Two private buckets; every read goes through the API. Production
+#   refuses to boot without complete S3_* settings. No Render disk.
+# - autoDeploy is disabled: a push never deploys; rollout is an explicit
+#   operator action. The demo seed is never part of build/start.
+# - Exactly one instance: the throttler and scheduler are in-process.
 services:
   - type: web
-    name: haretna-api
+    name: haretna
     runtime: node
-    buildCommand: "cd backend && npm ci && npx prisma generate && npm run build"
+    plan: free
+    numInstances: 1
+    # NODE_ENV=production would make `npm ci` skip build tooling (Vite, Nest CLI,
+    # Prisma CLI), so dev dependencies are included explicitly.
+    buildCommand: "cd frontend && npm ci --include=dev && npm run build && cd ../backend && npm ci --include=dev && npx prisma generate && npm run build"
     startCommand: "cd backend && npx prisma migrate deploy && npm run start:prod"
-    healthCheckPath: /api/storage/health
+    healthCheckPath: /api/health
     autoDeploy: false
     envVars:
+      - key: NODE_VERSION
+        value: "24"
       - key: NODE_ENV
         value: production
       - key: COOKIE_SECURE
         value: "true"
       - key: JWT_SECRET
         generateValue: true
+      # Exactly the service's own https://<name>.onrender.com origin.
       - key: CORS_ORIGINS
         sync: false
+      - key: WEB_DIST_DIR
+        value: ../frontend/dist
+      - key: VITE_API_URL
+        value: /api
       - key: DATABASE_URL
-        fromDatabase:
-          name: haretna-db
-          property: connectionString
-      - key: STORAGE_PUBLIC_ROOT
-        value: /var/lib/haretna/uploads/public
-      - key: STORAGE_PRIVATE_ROOT
-        value: /var/lib/haretna/uploads/private
-      - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
+      - key: DIRECT_DATABASE_URL
         sync: false
-    disk:
-      name: haretna-uploads
-      mountPath: /var/lib/haretna/uploads
-      sizeGB: 10
-
-databases:
-  - name: haretna-db
-    databaseName: haretna
-    user: haretna_user
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BUCKET
+        value: haretna-public
+      - key: S3_PRIVATE_BUCKET
+        value: haretna-private
+      # ID of the admitted Super Admin acting as retention officer for the
+      # daily 30/180-day purge; unset = purges are only reported as due.
+      - key: RETENTION_ACTOR_ID
+        sync: false
+      - key: DEPLOYMENT_TIER
+        value: staging
+      - key: PILOT_DEMO_SEED
+        value: disabled

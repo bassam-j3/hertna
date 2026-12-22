@@ -3,24 +3,26 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { AllExceptionsFilter } from './http-exception.filter';
-import helmet from 'helmet';
-import {
-  applyRuntimeHardening,
-  buildHelmetOptions,
-} from './security/http-hardening';
+import { applyHttpHardening } from './security/http-hardening';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
   });
 
-  // W13: API security headers + explicit 1mb body limits + trust proxy (prod).
-  app.use(helmet(buildHelmetOptions()));
-  applyRuntimeHardening(app);
+  // W13/W14: API vs page security headers, explicit 1mb body limits, trust
+  // proxy (prod), and the same-origin web app when WEB_DIST_DIR is set.
+  applyHttpHardening(app);
 
   // Enable CORS dynamically for Vite development and any local network requests
-  const defaultOrigins = process.env.NODE_ENV !== 'production' ? 'http://localhost:5173,http://localhost:5174' : '';
-  const allowedOrigins = (process.env.CORS_ORIGINS ?? defaultOrigins).split(',').map(s => s.trim()).filter(Boolean);
+  const defaultOrigins =
+    process.env.NODE_ENV !== 'production'
+      ? 'http://localhost:5173,http://localhost:5174'
+      : '';
+  const allowedOrigins = (process.env.CORS_ORIGINS ?? defaultOrigins)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   if (process.env.NODE_ENV === 'production' && allowedOrigins.length === 0) {
     throw new Error('CORS_ORIGINS must be set in production');

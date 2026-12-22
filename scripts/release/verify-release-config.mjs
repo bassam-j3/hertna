@@ -87,15 +87,23 @@ forbids('docker-compose.yml', compose, /(?:^|\n)[ \t]*(POSTGRES_USER|POSTGRES_PA
 forbids('docker-compose.yml', compose, /^\s+-\s+"?5432:5432"?/m, 'does not publish the database port');
 scanSecrets('docker-compose.yml', compose);
 
-// --- render.yaml: persistence, generated secret, manual deploy, no seed ---
+// --- render.yaml (W14, ADR-0002/0003): one same-origin service on Neon + R2,
+// generated secret, manual deploy, no seed, no disk, no Supabase ---
 contains('render.yaml', render, 'autoDeploy: false', 'requires explicit deploy authorization');
-contains('render.yaml', render, 'healthCheckPath:', 'declares a health check path');
-contains('render.yaml', render, 'disk:', 'declares a persistent disk');
-contains('render.yaml', render, 'mountPath: /var/lib/haretna/uploads', 'mounts the upload disk');
-contains('render.yaml', render, 'STORAGE_PRIVATE_ROOT', 'configures the private evidence root');
-contains('render.yaml', render, 'STORAGE_PUBLIC_ROOT', 'configures the public media root');
-contains('render.yaml', render, 'COOKIE_SECURE', 'configures secure cookies');
+contains('render.yaml', render, 'healthCheckPath: /api/health', 'uses the side-effect-free health check');
+contains('render.yaml', render, 'numInstances: 1', 'pins a single instance (in-process throttle and scheduler)');
+contains('render.yaml', render, 'key: COOKIE_SECURE', 'configures secure cookies');
 contains('render.yaml', render, 'generateValue: true', 'generates JWT_SECRET in the platform');
+contains('render.yaml', render, 'key: WEB_DIST_DIR', 'serves the web app from the API origin');
+contains('render.yaml', render, 'key: DIRECT_DATABASE_URL', 'migrates through the direct (unpooled) database URL');
+contains('render.yaml', render, 'key: S3_PRIVATE_BUCKET', 'configures the private R2 bucket');
+contains('render.yaml', render, 'key: S3_SECRET_ACCESS_KEY', 'declares the R2 secret key');
+forbids('render.yaml', render, /key: S3_SECRET_ACCESS_KEY\s*\r?\n\s*value:/, 'keeps the R2 secret out of the blueprint');
+contains('render.yaml', render, 'key: PILOT_DEMO_SEED', 'declares the demo-seed switch');
+forbids('render.yaml', render, /key: PILOT_DEMO_SEED\s*\r?\n\s*value:(?![ \t]*disabled\b)/, 'keeps the demo seed disabled');
+forbids('render.yaml', render, /^\s*disk:/m, 'declares no ephemeral-disk storage');
+forbids('render.yaml', render, /SUPABASE/, 'uses no Supabase');
+forbids('render.yaml', render, /fromDatabase:/, 'uses no platform database (Neon is external)');
 forbids('render.yaml', render, /startCommand:.*seed/, 'never seeds automatically on startup');
 forbids('render.yaml', render, /buildCommand:.*npm install(?!\s|$)/, 'uses locked dependency installation');
 scanSecrets('render.yaml', render);
@@ -195,10 +203,16 @@ const disputesController = await read('backend/src/disputes/disputes.controller.
 
 contains('backend/package.json', backendPackage, '"helmet"', 'declares the helmet dependency');
 contains('backend/package.json', backendPackage, '"@nestjs/throttler"', 'declares the throttler dependency');
-contains('backend/src/main.ts', backendMain, "from 'helmet'", 'imports helmet in the production bootstrap');
-contains('backend/src/main.ts', backendMain, 'helmet(buildHelmetOptions())', 'registers helmet middleware');
+// W14: the bootstrap applies the shared hardening (also used by the owned E2E
+// app), which routes /api/* to the default-deny API policy and pages to the
+// page policy, then applies body limits and the trusted-proxy policy.
+contains('backend/src/main.ts', backendMain, 'applyHttpHardening(app)', 'applies the shared HTTP hardening in the production bootstrap');
 contains('backend/src/main.ts', backendMain, 'bodyParser: false', 'disables implicit parsers for explicit body limits');
-contains('backend/src/main.ts', backendMain, 'applyRuntimeHardening(app)', 'applies body limits and trusted-proxy policy');
+contains('backend/src/security/http-hardening.ts', httpHardening, "from 'helmet'", 'imports helmet');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'helmet(buildHelmetOptions())', 'registers the API helmet policy');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'isApiPath(req.path)', 'routes requests by API path');
+contains('backend/src/security/http-hardening.ts', httpHardening, '? apiHeaders(req, res, next)', 'routes /api/* to the API policy');
+contains('backend/src/security/http-hardening.ts', httpHardening, 'applyRuntimeHardening(app);', 'applies body limits and trusted-proxy policy');
 
 contains('backend/src/security/http-hardening.ts', httpHardening, 'contentSecurityPolicy:', 'configures CSP');
 contains('backend/src/security/http-hardening.ts', httpHardening, 'useDefaults: false', 'uses default-deny CSP without unsafe defaults');
