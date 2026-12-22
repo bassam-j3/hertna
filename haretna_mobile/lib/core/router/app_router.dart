@@ -31,11 +31,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   });
   ref.onDispose(authNotifier.dispose);
 
-  bool isPublic(String location) {
-    return location == '/login' ||
-        location == '/activate' ||
-        location == '/recover' ||
-        location.startsWith('/recovery-setup');
+  // Signed-out entry points: a signed-in user is sent on to /home.
+  bool isPublicOnly(String location) {
+    return location == '/login' || location == '/activate';
+  }
+
+  // Account recovery / phone change: reachable signed out (from login) AND
+  // signed in (pushed from Profile 'استعادة الحساب أو تغيير الهاتف').
+  bool isRecovery(String location) {
+    return location == '/recover' || location.startsWith('/recovery-setup');
   }
 
   return GoRouter(
@@ -53,10 +57,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (!authState.isAuthenticated) {
         // Splash only waits for the session check; once it settles as
         // unauthenticated (e.g. fresh install) it must move on to login.
-        return isPublic(location) ? null : '/login';
+        return isPublicOnly(location) || isRecovery(location)
+            ? null
+            : '/login';
       }
 
-      if (isSplash || isPublic(location)) {
+      if (isSplash || isPublicOnly(location)) {
         return '/home';
       }
 

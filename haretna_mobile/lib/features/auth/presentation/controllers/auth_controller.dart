@@ -252,6 +252,21 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// A completed password reset or phone change bumps the account's auth
+  /// version on the server, which ends every existing session. A signed-in
+  /// user who completed it from Profile is signed out locally right away
+  /// (keeping [notice]) instead of failing on their next request.
+  Future<void> endSessionAfterCredentialChange(String notice) async {
+    if (!state.isAuthenticated) return;
+    await _repository.logout();
+    if (!mounted) return;
+    state = AuthState(
+      status: AuthStatus.unauthenticated,
+      noticeMessage: notice,
+    );
+    _bumpEpoch();
+  }
+
   Future<void> logout() async {
     if (state.isSubmitting) return;
     state = state.copyWith(isSubmitting: true, errorMessage: null);
