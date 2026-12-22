@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Adaptive launcher icon background (the Haretna logo sits on white). -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Native launch screen background. Light mode: white, like the logo artwork. -->
+    <color name="launch_background">#FFFFFF</color>
+</resources>

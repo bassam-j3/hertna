@@ -63,6 +63,23 @@ void main() {
       expect(style.backgroundColor!.resolve({}), AppColors.primary);
     });
 
+    testWidgets('dark theme uses the Stitch dark tokens and keeps shapes',
+        (tester) async {
+      final theme = AppTheme.darkTheme;
+      expect(theme.brightness, Brightness.dark);
+      expect(theme.scaffoldBackgroundColor, AppColors.darkBackground);
+      expect(theme.appBarTheme.backgroundColor, AppColors.darkSurface);
+      expect(theme.cardTheme.color, AppColors.darkSurface);
+      expect(theme.colorScheme.onSurface, AppColors.darkTextPrimary);
+      final style = theme.elevatedButtonTheme.style!;
+      expect(style.backgroundColor!.resolve({}), AppColors.brandGreen);
+      final shape = style.shape!.resolve({}) as RoundedRectangleBorder;
+      expect(shape.borderRadius, const BorderRadius.all(Radius.circular(12)));
+      expect(theme.extension<HaretnaColors>(), HaretnaColors.dark);
+      expect(AppTheme.lightTheme.extension<HaretnaColors>(),
+          HaretnaColors.light);
+    });
+
     testWidgets('cards use white surface with 12dp radius', (tester) async {
       final theme = AppTheme.lightTheme;
       expect(theme.cardTheme.color, AppColors.surfaceLowest);

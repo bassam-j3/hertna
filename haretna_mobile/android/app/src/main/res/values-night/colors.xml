@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode launch background = Haretna dark background token
+         (AppColors.darkBackground) so dark-mode users get no white flash. -->
+    <color name="launch_background">#0E1711</color>
+</resources>

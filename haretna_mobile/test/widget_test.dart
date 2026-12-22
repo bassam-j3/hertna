@@ -51,11 +51,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('حارتنا'), findsWidgets);
-    for (final label in const ['الرئيسية', 'بحث', 'إضافة', 'مبادلاتي', 'حسابي']) {
+    for (final label in const ['الرئيسية', 'الخريطة', 'إضافة', 'مبادلاتي', 'حسابي']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
 
-    await tester.tap(find.text('بحث'));
+    await tester.tap(find.text('الخريطة'));
     await tester.pumpAndSettle();
     expect(find.text('استكشاف الأحياء'), findsOneWidget);
     expect(find.textContaining('دمشق'), findsNothing);

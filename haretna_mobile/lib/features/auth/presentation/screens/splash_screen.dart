@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
+import '../../../../shared/widgets/haretna_logo.dart';
 import '../controllers/auth_controller.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -22,34 +23,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
     return Scaffold(
+      // Same white as the native launch screen in light mode, so the hand-off
+      // from the Android splash to Flutter is seamless.
+      backgroundColor: context.isDarkMode ? c.background : Colors.white,
       body: SafeArea(
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 88,
-                height: 88,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.handshake_rounded,
-                  color: Colors.white,
-                  size: 44,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'حارتنا',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
+              const HaretnaLogo.full(size: 220),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'مساعدة الجيران، بموافقة وخصوصية',
-                style: TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: c.textSecondary),
               ),
               const SizedBox(height: 32),
               const SizedBox(
@@ -58,9 +46,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2.5),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'جارٍ التحقق من الجلسة الآمنة…',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                style: TextStyle(color: c.textMuted, fontSize: 12),
               ),
             ],
           ),
