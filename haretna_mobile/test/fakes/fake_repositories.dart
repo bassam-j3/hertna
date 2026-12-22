@@ -425,17 +425,16 @@ class FakeSwapsRepository implements SwapsRepository {
     this.swap = sampleSwap,
     this.completed = completedSwap,
     this.dispute = sampleDispute,
-    this.mappedPostIdValue = 'p1',
   });
 
   SwapSnapshot swap;
   SwapSnapshot completed;
   DisputeCase dispute;
-  String? mappedPostIdValue;
   int openDisputeCount = 0;
   int rateCount = 0;
   int statusMutationCount = 0;
   int disclosureCount = 0;
+  String? lastReopenPostId;
 
   SwapSnapshot _byId(String id) {
     if (id == completed.id) return completed;
@@ -460,9 +459,6 @@ class FakeSwapsRepository implements SwapsRepository {
   }) async {
     return swap;
   }
-
-  @override
-  Future<String?> mappedPostId(String swapId) async => mappedPostIdValue;
 
   @override
   Future<SwapSnapshot> accept({
@@ -544,6 +540,7 @@ class FakeSwapsRepository implements SwapsRepository {
     required String postId,
   }) async {
     statusMutationCount++;
+    lastReopenPostId = postId;
   }
 
   @override

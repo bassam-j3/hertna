@@ -64,7 +64,6 @@ void main() {
       final storage = SecureStorageService.withStore(store);
       await storage.saveSession(_session('old'));
       await storage.saveUserRaw('{"id":"u1"}');
-      await storage.saveSwapPostId('s1', 'p1');
 
       var expired = 0;
       final manager = AuthSessionManager(storage, (_) async {
@@ -80,7 +79,6 @@ void main() {
       expect(saved?.accessToken, 'access-old');
       expect(saved?.refreshToken, 'refresh-old');
       expect(await storage.getUserRaw(), '{"id":"u1"}');
-      expect(await storage.getSwapPostId('s1'), 'p1');
       expect(expired, 0);
     });
 
@@ -90,7 +88,6 @@ void main() {
       final storage = SecureStorageService.withStore(store);
       await storage.saveSession(_session('old'));
       await storage.saveUserRaw('{"id":"u1"}');
-      await storage.saveSwapPostId('s1', 'p1');
 
       var expired = 0;
       final manager = AuthSessionManager(storage, (_) async {
@@ -106,7 +103,6 @@ void main() {
       expect(result, isNull);
       expect(await storage.readSession(), isNull);
       expect(await storage.getUserRaw(), isNull);
-      expect(await storage.getSwapPostId('s1'), isNull);
       expect(expired, 1);
     });
 

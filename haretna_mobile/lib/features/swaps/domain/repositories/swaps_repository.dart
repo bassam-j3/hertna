@@ -14,11 +14,6 @@ abstract class SwapsRepository {
     String? idempotencyKey,
   });
 
-  /// Swap snapshots intentionally omit the originating post id. The account
-  /// scoped mapping is kept in secure storage so reopening can pass the real
-  /// cancelled exchange/post pair.
-  Future<String?> mappedPostId(String swapId);
-
   Future<SwapSnapshot> accept({
     required String swapId,
     required int termsVersion,

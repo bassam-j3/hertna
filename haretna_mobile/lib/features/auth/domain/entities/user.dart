@@ -49,10 +49,6 @@ class User {
     this.receivedRatingsCount = 0,
   });
 
-  bool get isSuperAdmin => role == 'super_admin';
-
-  bool get isCommittee => role == 'committee' || isSuperAdmin;
-
   bool get isRegularUser => role == 'user';
 
   bool get hasVerifiedPhone => phoneVerified || isVerified == true;

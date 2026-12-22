@@ -894,7 +894,7 @@ class _ActionsSection extends StatelessWidget {
       } else {
         actions.add(
           const Text(
-            'يمكن إعادة فتح الطلب من قائمة طلباتك، لكن ربط هذا التبادل بالطلب غير متاح على هذا الجهاز.',
+            'تعذر تحديد الطلب الأصلي لهذا التبادل. أعد تحميل الصفحة ثم حاول مجدداً.',
             style: TextStyle(
               fontSize: 12,
               height: 1.5,
