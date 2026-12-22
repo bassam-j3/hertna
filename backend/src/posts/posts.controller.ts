@@ -41,8 +41,11 @@ export class PostsController {
 
   @Get()
   @UseGuards(JwtAuthGuard)
-  findAll(@Query() query: FindPostsQuery) {
-    return this.postsService.findAll(query);
+  findAll(
+    @Query() query: FindPostsQuery,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.postsService.findAll(query, req.user.userId);
   }
 
   @Get(':id')

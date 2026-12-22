@@ -60,6 +60,7 @@ interface SessionBody {
 }
 
 interface SwapDetailBody {
+  postId?: string;
   version: number;
   myRole: string;
   terms: unknown;
@@ -698,7 +699,9 @@ describe('W09.5 web contract completion', () => {
     expect(Array.isArray(detailBody.allowedActions)).toBe(true);
     expect(Array.isArray(detailBody.termsHistory)).toBe(true);
     expect(detailBody).not.toHaveProperty('post');
-    expect(JSON.stringify(detailBody)).not.toContain(postId);
+    // W14: the requester owns the request, so its ID is exposed to them only
+    // (reopen without a title lookup). The helper view stays postId-free.
+    expect(detailBody.postId).toBe(postId);
 
     const listing = await http()
       .get('/api/swaps/my-swaps')

@@ -354,7 +354,9 @@ describe('W04 cross-endpoint audience projections and graph probes', () => {
     requireStatus(swaps, 200);
     assertNoPrivateData(swaps.body, {
       privateValues: fixtures.privateValues,
-      forbiddenKeys: ['userId', 'authorId', 'lenderId', 'borrowerId', 'postId'],
+      // W14: `postId` is exposed to the requester only (their own request);
+      // helper-side absence is asserted in w14-request-exchange.e2e-spec.ts.
+      forbiddenKeys: ['userId', 'authorId', 'lenderId', 'borrowerId'],
     });
 
     const neighborhoods = await http()

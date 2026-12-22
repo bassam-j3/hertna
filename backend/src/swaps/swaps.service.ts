@@ -244,6 +244,9 @@ export class SwapsService {
 
     return {
       id: swap.id,
+      // Only the requester owns the request; the helper's view stays
+      // request-ID free (W10 reopen no longer needs a title lookup).
+      ...(role === 'requester' ? { postId: swap.postId } : {}),
       title: swap.post?.title ?? null,
       status: swap.status,
       version: swap.version,
