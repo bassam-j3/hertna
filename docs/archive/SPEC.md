@@ -1,3 +1,9 @@
+> **قديم — وثيقة ما قبل التجربة التشغيلية (pilot)، استُبدلت بـ [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> لا تعتمد عليها في وصف السلوك الحالي؛ محفوظة للأرشيف الأكاديمي فقط.
+>
+> **OUTDATED — pre-pilot document, superseded by [`docs/PILOT_SPEC.md`](../PILOT_SPEC.md).**
+> Kept for historical/thesis reference only; it does not describe current behaviour. See [the archive README](README.md).
+
 # Haretna (حارتنا) — Feature Parity & Hardening Spec
 
 ## Problem Statement
@@ -48,7 +54,7 @@ Implement all 10 grill decisions across backend, web frontend, and mobile. Estab
 - **Code review fixes**: Removed PRESET_ACCOUNTS (fake users), removed hardcoded "ياسين جمال", stripped passwordHash from JWT, fixed inconsistent swap filters, simplified backendType, extracted magic number constant, fixed message chain.
 
 ### Mobile (Flutter)
-- **Auth**: Super Admin mock login with credentials bassam20047jamm@gmail.com / 0962752582 / password123.
+- **Auth**: Super Admin mock login with credentials [removed] / [removed] / [removed].
 - **RBAC**: User entity with isSuperAdmin, isCommittee, isAdmin, isUser getters.
 - **Feed logic**: New posts not prepended to Home feed.
 - **Map popup**: Fixed responsiveness (56x56 image, maxLines: 2, crossAxisAlignment.start).
