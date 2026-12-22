@@ -69,7 +69,7 @@ enum DistanceBand {
 enum PostAvailability {
   open('OPEN', 'مفتوح'),
   matched('MATCHED', 'تمت المطابقة'),
-  closed('CLOSED', 'مغلق'),
+  closed('CLOSED_UNFULFILLED', 'مغلق'),
   fulfilled('FULFILLED', 'مكتمل'),
   unknown('UNKNOWN', 'حالة غير معروفة');
 
@@ -83,6 +83,8 @@ enum PostAvailability {
   static PostAvailability? fromWire(Object? value) {
     if (value is! String || value.trim().isEmpty) return null;
     final code = value.trim().toUpperCase();
+    // The server enum is CLOSED_UNFULFILLED; also accept the short form.
+    if (code == 'CLOSED') return PostAvailability.closed;
     for (final availability in PostAvailability.values) {
       if (availability.code == code) return availability;
     }

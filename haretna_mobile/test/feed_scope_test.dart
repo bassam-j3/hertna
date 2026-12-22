@@ -56,6 +56,8 @@ void main() {
           PostModel.fromJson(row('OPEN')).availability, PostAvailability.open);
       expect(PostModel.fromJson(row('MATCHED')).availability,
           PostAvailability.matched);
+      expect(PostModel.fromJson(row('CLOSED_UNFULFILLED')).availability,
+          PostAvailability.closed);
       expect(PostModel.fromJson(row('CLOSED')).availability,
           PostAvailability.closed);
       expect(PostModel.fromJson(row('FULFILLED')).availability,
