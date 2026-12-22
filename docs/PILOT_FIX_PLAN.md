@@ -1,8 +1,8 @@
 # Haretna pilot inspection and required fixes
 
-**Status:** Static source inspection completed across backend, web, mobile, storage, and checked-in deployment/CI. A1-A40 are approved without exceptions, including snapshot-only meeting locations; all design frontiers are settled. These findings describe inspected gaps, not implemented fixes. No application fixes, migrations, installations, runtime tests, commits, or deployments were performed in this documentation step.
+**Status:** Static source inspection completed across backend, web, mobile, storage, and checked-in deployment/CI. A1-A40 are approved without exceptions, including snapshot-only meeting locations; all design frontiers are settled. This document records the gaps as originally inspected; its evidence line numbers refer to the pre-pilot code. **Update 2026-12-22:** the fixes were implemented through W00-W13 and merged to `main` (evidence in [`verification/`](verification/)); W14 (deployment, QA and defense readiness) is in progress. Real resident admission remains CLOSED.
 
-Read [PILOT_DECISIONS.md](PILOT_DECISIONS.md) for approved provenance, [PILOT_SPEC.md](PILOT_SPEC.md) for normative schema/HTTP/behavior contracts, [PILOT_IMPLEMENTATION_PLAN.md](PILOT_IMPLEMENTATION_PLAN.md) for ordered W00-W12 execution packages, and [CONTEXT.md](../CONTEXT.md) for terminology. F01-F07/P01-P11 preserve the audit taxonomy; they are not the execution order. All fixes remain unimplemented.
+Read [PILOT_DECISIONS.md](PILOT_DECISIONS.md) for approved provenance, [PILOT_SPEC.md](PILOT_SPEC.md) for normative schema/HTTP/behavior contracts, [PILOT_IMPLEMENTATION_PLAN.md](PILOT_IMPLEMENTATION_PLAN.md) for ordered W00-W12 execution packages, and [CONTEXT.md](../CONTEXT.md) for terminology. F01-F07/P01-P11 preserve the audit taxonomy; they are not the execution order. The "Exact changes to prepare" sections are preserved as the original plan; see the W-package execution records for what was actually delivered.
 
 ## Corrections to confirmed requirements
 
