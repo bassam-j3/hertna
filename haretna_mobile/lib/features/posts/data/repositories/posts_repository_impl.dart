@@ -64,6 +64,7 @@ class PostsRepositoryImpl implements PostsRepository {
     NeedCategory? anonymousCategory,
     NeedKind? anonymousNeed,
     int? anonymousQuantity,
+    String? image,
   }) async {
     final Map<String, dynamic> payload;
     if (isAnonymous) {
@@ -102,6 +103,7 @@ class PostsRepositoryImpl implements PostsRepository {
         'urgent': urgent,
         if (description != null && description.trim().isNotEmpty)
           'description': description.trim(),
+        if (image != null && image.trim().isNotEmpty) 'image': image.trim(),
         if (neighborhoodId != null && neighborhoodId.isNotEmpty)
           'neighborhoodId': neighborhoodId,
       };
@@ -111,6 +113,23 @@ class PostsRepositoryImpl implements PostsRepository {
       return await _remote.createPost(payload);
     } on DioException catch (error) {
       throw mapDioException(error);
+    }
+  }
+
+  @override
+  Future<String> uploadRequestImage({
+    required String filePath,
+    required String fileName,
+  }) async {
+    try {
+      return await _remote.uploadRequestImage(
+        filePath: filePath,
+        fileName: fileName,
+      );
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    } on StateError {
+      throw const ServerFailure('تعذر رفع الصورة. حاول مرة أخرى.');
     }
   }
 

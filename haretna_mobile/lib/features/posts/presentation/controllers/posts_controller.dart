@@ -198,8 +198,19 @@ class PostsController extends StateNotifier<PostsState> {
     NeedCategory? anonymousCategory,
     NeedKind? anonymousNeed,
     int? anonymousQuantity,
+    String? imageFilePath,
+    String? imageFileName,
   }) async {
     try {
+      // Photos are for ordinary requests only; an anonymous request never
+      // uploads or references media.
+      String? image;
+      if (!isAnonymous && imageFilePath != null) {
+        image = await _repository.uploadRequestImage(
+          filePath: imageFilePath,
+          fileName: imageFileName ?? imageFilePath.split(RegExp(r'[\\/]')).last,
+        );
+      }
       await _repository.createRequest(
         isAnonymous: isAnonymous,
         urgent: urgent,
@@ -210,6 +221,7 @@ class PostsController extends StateNotifier<PostsState> {
         anonymousCategory: anonymousCategory,
         anonymousNeed: anonymousNeed,
         anonymousQuantity: anonymousQuantity,
+        image: image,
       );
       await loadFirstPage();
       return null;

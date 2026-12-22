@@ -347,6 +347,18 @@ class FakePostsRepository implements PostsRepository {
   int? lastAnonymousQuantity;
   String? lastNeighborhoodId;
   int createCount = 0;
+  String? lastImage;
+  bool? lastUrgent;
+  int uploadCount = 0;
+
+  @override
+  Future<String> uploadRequestImage({
+    required String filePath,
+    required String fileName,
+  }) async {
+    uploadCount++;
+    return '/api/media/fake-$fileName';
+  }
 
   @override
   Future<List<Post>> getPosts({
@@ -386,8 +398,11 @@ class FakePostsRepository implements PostsRepository {
     NeedCategory? anonymousCategory,
     NeedKind? anonymousNeed,
     int? anonymousQuantity,
+    String? image,
   }) async {
     createCount++;
+    lastImage = image;
+    lastUrgent = urgent;
     lastIsAnonymous = isAnonymous;
     lastTitle = title;
     lastDescription = description;

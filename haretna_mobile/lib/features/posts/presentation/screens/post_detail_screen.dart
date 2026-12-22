@@ -2,20 +2,38 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
+import '../../../../shared/widgets/back_navigation.dart';
+import '../../../../shared/widgets/haretna_notice.dart';
+import '../../../../shared/widgets/haretna_pill.dart';
+import '../../../../shared/widgets/haretna_section_card.dart';
+import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
-import '../../../swaps/data/repositories/swaps_repository_impl.dart';
 import '../../../map/presentation/widgets/neighborhood_preview_map.dart';
+import '../../../swaps/data/repositories/swaps_repository_impl.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
-import '../../../../shared/widgets/back_navigation.dart';
+
+/// Whether the signed-in viewer owns [post].
+///
+/// The server's `viewerIsOwner` flag is authoritative and is the only owner
+/// signal for anonymous requests (which never carry a requester identity);
+/// the author-id comparison covers older payloads without the flag.
+bool isPostOwner(Post post, String? viewerId) {
+  if (post.viewerIsOwner) return true;
+  final authorId = post.user?.id;
+  return !post.isAnonymous &&
+      authorId != null &&
+      authorId.isNotEmpty &&
+      authorId == viewerId;
+}
 
 /// Browse-only request detail.
 ///
 /// The mobile contract deliberately exposes no phone number, coordinates, or
-/// owner controls for anonymous requests. Helpers may apply to anonymous
+/// requester identity for anonymous requests. Helpers may apply to anonymous
 /// requests through the normal exchange endpoint; the requester stays
 /// anonymous (alias-only counterpart, identity/contact only through explicit
 /// consent grants), so no requester identity is ever rendered here.
@@ -102,6 +120,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       originNeighborhoodId: origin,
     ));
     final asyncPost = ref.watch(provider);
+    final c = context.haretna;
 
     return Scaffold(
       appBar: AppBar(
@@ -117,26 +136,51 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       ),
       body: asyncPost.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => _LoadError(
+        error: (error, _) => HaretnaStateView(
+          icon: Icons.inbox_outlined,
+          isError: true,
+          title: 'تعذر عرض الطلب',
           message: error is Failure
               ? error.message
               : 'تعذر تحميل الطلب أو لم يعد متاحاً.',
-          onRetry: () => ref.invalidate(provider),
+          actionLabel: 'إعادة المحاولة',
+          onAction: () => ref.invalidate(provider),
         ),
         data: (post) {
-          final isOwner =
-              !post.isAnonymous && post.user?.id != null && post.user!.id == user?.id;
+          final isOwner = isPostOwner(post, user?.id);
+          final photo = post.isAnonymous ? null : resolveMediaUrl(post.image);
           return RefreshIndicator(
-            color: AppColors.primary,
+            color: c.primary,
             onRefresh: () async => ref.invalidate(provider),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
               children: [
-                _HeaderCard(post: post),
+                if (photo != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(
+                        photo,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => ColoredBox(
+                          color: c.surfaceLow,
+                          child: Icon(
+                            Icons.image_not_supported_outlined,
+                            color: c.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _HeaderCard(post: post, isOwner: isOwner),
                 const SizedBox(height: 12),
-                _Section(
+                HaretnaSectionCard(
                   title: 'التفاصيل',
+                  icon: Icons.notes_rounded,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -146,11 +190,15 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                             : (post.description.isEmpty
                                 ? 'لم يضف صاحب الطلب وصفاً.'
                                 : post.description),
-                        style: const TextStyle(fontSize: 13.5, height: 1.6),
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.7,
+                          color: c.textPrimary,
+                        ),
                       ),
                       if (post.isAnonymous) ...[
-                        const SizedBox(height: 10),
-                        const _Notice(
+                        const SizedBox(height: 12),
+                        const HaretnaNotice(
                           icon: Icons.shield_outlined,
                           text:
                               'طلب مجهول: يعرض التطبيق التصنيف والكمية فقط. لا يُرسل أو يُعرض اسم أو هاتف أو صور أو إحداثيات.',
@@ -160,70 +208,83 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _Section(
+                HaretnaSectionCard(
                   title: 'المسافة والحي',
+                  icon: Icons.near_me_outlined,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
-                          const Icon(
-                            Icons.near_me_outlined,
-                            size: 18,
-                            color: AppColors.textMuted,
+                          HaretnaPill(
+                            label: post.distanceBand.label,
+                            icon: Icons.social_distance_outlined,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            post.distanceBand.label,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          HaretnaPill(
+                            label: post.neighborhood == null
+                                ? 'الحي غير معروض لهذا الطلب.'
+                                : '${post.neighborhood!.name}، ${post.neighborhood!.city}',
+                            icon: Icons.location_on_outlined,
+                            tone: HaretnaTone.neutral,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        post.neighborhood == null
-                            ? 'الحي غير معروض لهذا الطلب.'
-                            : '${post.neighborhood!.name}، ${post.neighborhood!.city}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
                       ),
                       NeighborhoodPreviewMap(
                         neighborhoodId: post.neighborhood?.id,
                       ),
-                      const SizedBox(height: 6),
-                      const Text(
+                      const SizedBox(height: 8),
+                      Text(
                         'المسافة تقريبية ضمن أربع فئات فقط. لا يستخدم التطبيق GPS ولا يعرض موقعاً مباشراً.',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           height: 1.5,
-                          color: AppColors.textMuted,
+                          color: c.textMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                if (isOwner)
-                  const _Notice(
+                const SizedBox(height: 20),
+                if (isOwner) ...[
+                  const HaretnaNotice(
+                    key: Key('owner_note'),
                     icon: Icons.person_outline,
+                    tone: HaretnaTone.primary,
                     text:
                         'هذا طلبك أنت. تابع العروض من "مبادلاتي"، ويمكن إعادة فتح الطلب الملغى من تفاصيل التبادل عندما يسمح الخادم بذلك.',
-                  )
-                else
+                  ),
+                  if (GoRouter.maybeOf(context) != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('owner_open_swaps'),
+                      onPressed: () => context.go('/swaps'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: const Text('عرض مبادلاتي'),
+                    ),
+                  ],
+                ] else
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _applying ? null : () => _apply(post),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                        backgroundColor: c.primaryFill,
+                        foregroundColor: c.onPrimaryFill,
+                      ),
                       icon: _applying
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: c.onPrimaryFill,
+                              ),
                             )
                           : const Icon(Icons.handshake_outlined),
                       label: Text(
@@ -233,7 +294,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   ),
                 if (post.isAnonymous && !isOwner) ...[
                   const SizedBox(height: 10),
-                  const _Notice(
+                  const HaretnaNotice(
                     key: Key('anonymous_apply_note'),
                     icon: Icons.visibility_off_outlined,
                     text:
@@ -251,200 +312,81 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
 
 class _HeaderCard extends StatelessWidget {
   final Post post;
+  final bool isOwner;
 
-  const _HeaderCard({required this.post});
+  const _HeaderCard({required this.post, required this.isOwner});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
     final displayTitle = post.isAnonymous
         ? (post.structuredSummary.isEmpty
             ? 'طلب مساعدة مجهول'
             : post.structuredSummary)
         : post.title;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _Pill(
-                  label: post.categoryLabel,
-                  color: AppColors.primarySurface,
-                  textColor: AppColors.primary,
-                ),
-                if (post.urgent)
-                  const _Pill(
-                    label: 'عاجل',
-                    color: AppColors.urgentHeroBg,
-                    textColor: AppColors.urgent,
-                  ),
-                if (post.isAnonymous)
-                  const _Pill(
-                    label: 'مجهول',
-                    color: AppColors.surfaceHigh,
-                    textColor: AppColors.textSecondary,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              displayTitle,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-                height: 1.4,
-              ),
-            ),
-            if (post.isAnonymous && post.structuredSummary.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              const Text(
-                'تصنيف منظم فقط — لا عنوان أو وصف حر.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Icon(
-                  Icons.schedule_rounded,
-                  size: 15,
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  relativeTime(post.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                if (!post.isAnonymous && post.user != null) ...[
-                  const SizedBox(width: 14),
-                  const Icon(
-                    Icons.person_outline_rounded,
-                    size: 15,
-                    color: AppColors.textMuted,
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      post.user!.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  final String label;
-  final Color color;
-  final Color textColor;
-
-  const _Pill({
-    required this.label,
-    required this.color,
-    required this.textColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          color: textColor,
-        ),
-      ),
-    );
-  }
-}
-
-class _Section extends StatelessWidget {
-  final String title;
-  final Widget child;
-
-  const _Section({required this.title, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  final IconData icon;
-  final String text;
-
-  const _Notice({super.key, required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
+    return HaretnaSectionCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: AppColors.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 12.5,
-                height: 1.55,
-                color: AppColors.textSecondary,
-              ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              HaretnaPill(label: post.categoryLabel, icon: Icons.sell_outlined),
+              if (post.urgent)
+                const HaretnaPill(
+                  label: 'عاجل',
+                  icon: Icons.priority_high_rounded,
+                  tone: HaretnaTone.urgent,
+                ),
+              if (post.isAnonymous)
+                const HaretnaPill(
+                  label: 'مجهول',
+                  icon: Icons.visibility_off_outlined,
+                  tone: HaretnaTone.neutral,
+                ),
+              if (isOwner)
+                const HaretnaPill(
+                  label: 'طلبك',
+                  icon: Icons.person_rounded,
+                  tone: HaretnaTone.gold,
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            displayTitle,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              height: 1.4,
+              color: c.textPrimary,
             ),
+          ),
+          if (post.isAnonymous && post.structuredSummary.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'تصنيف منظم فقط — لا عنوان أو وصف حر.',
+              style: TextStyle(fontSize: 13, color: c.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _Meta(
+                icon: Icons.schedule_rounded,
+                text: relativeTime(post.createdAt),
+              ),
+              if (!post.isAnonymous && post.user != null)
+                _Meta(
+                  icon: Icons.person_outline_rounded,
+                  text: post.user!.name,
+                ),
+            ],
           ),
         ],
       ),
@@ -452,31 +394,28 @@ class _Notice extends StatelessWidget {
   }
 }
 
-class _LoadError extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
+class _Meta extends StatelessWidget {
+  final IconData icon;
+  final String text;
 
-  const _LoadError({required this.message, required this.onRetry});
+  const _Meta({required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.inbox_outlined, size: 48, color: AppColors.textMuted),
-            const SizedBox(height: 10),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: onRetry,
-              child: const Text('إعادة المحاولة'),
-            ),
-          ],
+    final c = context.haretna;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: c.textMuted),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            text,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: c.textMuted),
+          ),
         ),
-      ),
+      ],
     );
   }
 }

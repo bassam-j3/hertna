@@ -67,6 +67,27 @@ class PostsRemoteDataSource {
     return PostModel.fromJson(data);
   }
 
+  /// Uploads an ordinary request's photo as a PUBLIC `REQUEST_IMAGE` object
+  /// and returns its server media path (e.g. `/api/media/<id>`), which is
+  /// sent as the post's `image`. Never used for anonymous requests.
+  Future<String> uploadRequestImage({
+    required String filePath,
+    required String fileName,
+  }) async {
+    final form = FormData.fromMap({
+      'visibility': 'PUBLIC',
+      'purpose': 'REQUEST_IMAGE',
+      'file': await MultipartFile.fromFile(filePath, filename: fileName),
+    });
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/uploads',
+      data: form,
+    );
+    final url = response.data?['url'];
+    if (url is! String || url.isEmpty) throw StateError('EMPTY_UPLOAD');
+    return url;
+  }
+
   Future<void> reopenPost(String postId, String cancelledSwapId) async {
     await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.postReopen(postId),

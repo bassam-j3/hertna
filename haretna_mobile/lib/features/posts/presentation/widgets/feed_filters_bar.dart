@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../domain/entities/category_filter.dart';
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
@@ -69,23 +69,32 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
     final state = ref.watch(postsControllerProvider);
     final neighborhoods =
         ref.watch(neighborhoodsProvider).valueOrNull ?? const <Neighborhood>[];
+    final c = context.haretna;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: TextField(
             key: widget.searchFieldKey,
             controller: _search,
             textInputAction: TextInputAction.search,
             onSubmitted: _controller.search,
             onChanged: (_) => setState(() {}),
+            style: TextStyle(fontSize: 14, color: c.textPrimary),
             decoration: InputDecoration(
               isDense: true,
+              filled: true,
+              fillColor: c.surfaceLow,
               hintText: 'ابحث في طلبات الجيران',
-              prefixIcon: const Icon(Icons.search_rounded),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              prefixIcon: Icon(Icons.search_rounded, color: c.textSecondary),
+              border: _pillBorder(Colors.transparent),
+              enabledBorder: _pillBorder(c.border.withValues(alpha: 0.6)),
+              focusedBorder: _pillBorder(c.primary, width: 1.5),
               suffixIcon: _search.text.isEmpty
                   ? null
                   : IconButton(
@@ -101,46 +110,67 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Row(
             children: [
-              const Icon(
-                Icons.location_on_outlined,
-                size: 18,
-                color: AppColors.textMuted,
-              ),
-              const SizedBox(width: 6),
               Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    key: widget.neighborhoodFieldKey,
-                    value: _neighborhoodValue(state, neighborhoods),
-                    isExpanded: true,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textPrimary,
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text(allNeighborhoodsLabel),
+                child: Container(
+                  padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
+                  decoration: BoxDecoration(
+                    color: c.surfaceLow,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 18,
+                        color: c.primary,
                       ),
-                      for (final row in neighborhoods)
-                        DropdownMenuItem(
-                          value: row.id,
-                          child: Text(
-                            row.displayName,
-                            overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            key: widget.neighborhoodFieldKey,
+                            value: _neighborhoodValue(state, neighborhoods),
+                            isExpanded: true,
+                            borderRadius: BorderRadius.circular(12),
+                            dropdownColor: c.card,
+                            icon: Icon(
+                              Icons.expand_more_rounded,
+                              color: c.textSecondary,
+                            ),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: '',
+                                child: Text(allNeighborhoodsLabel),
+                              ),
+                              for (final row in neighborhoods)
+                                DropdownMenuItem(
+                                  value: row.id,
+                                  child: Text(
+                                    row.displayName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) => _controller.setNeighborhood(
+                              value == null || value.isEmpty ? null : value,
+                            ),
                           ),
                         ),
+                      ),
                     ],
-                    onChanged: (value) => _controller.setNeighborhood(
-                      value == null || value.isEmpty ? null : value,
-                    ),
                   ),
                 ),
               ),
-              if (state.hasActiveFilters)
+              if (state.hasActiveFilters) ...[
+                const SizedBox(width: 4),
                 TextButton.icon(
                   key: const Key('reset_filters'),
                   onPressed: () {
@@ -150,11 +180,12 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
                   },
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    foregroundColor: AppColors.error,
+                    foregroundColor: c.error,
                   ),
                   icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
                   label: const Text(resetFiltersLabel),
                 ),
+              ],
             ],
           ),
         ),
@@ -178,24 +209,34 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
         ),
         _ChipStrip(
           key: const Key('band_chips'),
+          leading: 'المسافة:',
           children: [
             _FilterChoice(
               label: allDistancesLabel,
               selected: state.selectedBand == null,
+              outlined: true,
               onTap: () => _controller.setBand(null),
             ),
             for (final band in DistanceBand.values)
               _FilterChoice(
                 label: band.label,
                 selected: state.selectedBand == band,
+                outlined: true,
                 onTap: () => _controller.setBand(
                   state.selectedBand == band ? null : band,
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 10),
       ],
+    );
+  }
+
+  OutlineInputBorder _pillBorder(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(999),
+      borderSide: BorderSide(color: color, width: width),
     );
   }
 
@@ -211,31 +252,72 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
 class _ChipStrip extends StatelessWidget {
   final List<Widget> children;
 
-  const _ChipStrip({super.key, required this.children});
+  /// Optional muted caption before the chips (e.g. "المسافة:").
+  final String? leading;
+
+  const _ChipStrip({super.key, required this.children, this.leading});
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-      child: Row(children: children),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Row(
+        children: [
+          if (leading != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Text(
+                leading!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: context.haretna.textSecondary,
+                ),
+              ),
+            ),
+          ...children,
+        ],
+      ),
     );
   }
 }
 
+/// Stitch v2 filter pill. Category pills are solid (selected = secondary
+/// brown/orange, like the mock's "الكل"); distance pills are outlined
+/// (selected = green container, like the mock's radius control).
 class _FilterChoice extends StatelessWidget {
   final String label;
   final bool selected;
+  final bool outlined;
   final VoidCallback onTap;
 
   const _FilterChoice({
     required this.label,
     required this.selected,
     required this.onTap,
+    this.outlined = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
+    final scheme = Theme.of(context).colorScheme;
+    final Color background;
+    final Color selectedBackground;
+    final Color foreground;
+    final Color border;
+    if (outlined) {
+      background = c.card;
+      selectedBackground = c.primaryContainer;
+      foreground = selected ? c.onPrimaryContainer : c.textSecondary;
+      border = selected ? c.primaryContainer : c.border;
+    } else {
+      background = c.surfaceContainer;
+      selectedBackground = scheme.secondary;
+      foreground = selected ? scheme.onSecondary : c.textPrimary;
+      border = selected ? scheme.secondary : Colors.transparent;
+    }
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
       child: ChoiceChip(
@@ -245,17 +327,16 @@ class _FilterChoice extends StatelessWidget {
         showCheckmark: false,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         labelStyle: TextStyle(
-          fontSize: 12,
-          color:
-              selected ? AppColors.onPrimaryContainer : AppColors.textSecondary,
+          fontSize: 12.5,
+          color: foreground,
           fontWeight: selected ? FontWeight.bold : FontWeight.w500,
         ),
-        selectedColor: AppColors.primaryContainer,
-        backgroundColor: AppColors.surfaceLowest,
-        side: BorderSide(
-          color: selected ? AppColors.primary : AppColors.border,
-        ),
+        selectedColor: selectedBackground,
+        backgroundColor: background,
+        side: BorderSide(color: border),
       ),
     );
   }

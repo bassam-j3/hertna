@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:haretna_mobile/features/posts/data/models/post_model.dart';
 import 'package:haretna_mobile/features/posts/data/repositories/posts_repository_impl.dart';
+import 'package:haretna_mobile/features/posts/domain/entities/post.dart';
 import 'package:haretna_mobile/features/posts/presentation/screens/post_detail_screen.dart';
 import 'package:haretna_mobile/features/swaps/data/repositories/swaps_repository_impl.dart';
 
@@ -122,6 +123,118 @@ void main() {
   testWidgets('back button is present on the detail app bar', (tester) async {
     await pumpDetail(tester, samplePost.id);
     expect(find.byKey(const Key('app_back_button')), findsOneWidget);
+  });
+
+  test('viewerIsOwner is parsed and defaults to false when absent', () {
+    final base = {
+      'id': 'p10',
+      'title': '',
+      'description': '',
+      'category': '',
+      'urgent': false,
+      'location': '',
+      'isAnonymous': true,
+    };
+    expect(PostModel.fromJson(base).viewerIsOwner, isFalse);
+    expect(
+      PostModel.fromJson({...base, 'viewerIsOwner': true}).viewerIsOwner,
+      isTrue,
+    );
+    expect(
+      PostModel.fromJson({...base, 'viewerIsOwner': 'true'}).viewerIsOwner,
+      isFalse,
+    );
+  });
+
+  test('isPostOwner: server flag OR named-author id match', () {
+    expect(isPostOwner(samplePost, 'u2'), isTrue);
+    expect(isPostOwner(samplePost, 'u1'), isFalse);
+    expect(isPostOwner(samplePost, null), isFalse);
+    expect(isPostOwner(anonymousPost, 'u1'), isFalse);
+    const flagged = Post(
+      id: 'x',
+      title: '',
+      description: '',
+      category: '',
+      urgent: false,
+      location: '',
+      isAnonymous: true,
+      viewerIsOwner: true,
+    );
+    expect(isPostOwner(flagged, null), isTrue);
+  });
+
+  testWidgets('owner of an anonymous request sees owner actions, not Apply',
+      (tester) async {
+    useTallSurface(tester);
+    // Anonymous: no user object, so only the server flag marks ownership.
+    final mine = PostModel.fromJson({
+      'id': 'p11',
+      'title': '',
+      'description': '',
+      'category': '',
+      'urgent': false,
+      'location': '',
+      'isAnonymous': true,
+      'anonymousCategoryCode': 'MEDICAL',
+      'anonymousNeedCode': 'DELIVERY',
+      'anonymousQuantity': 2,
+      'distanceBand': 'SAME_NEIGHBORHOOD',
+      'viewerIsOwner': true,
+    });
+    expect(mine.user, isNull);
+    await tester.pumpWidget(
+      testApp(
+        child: const PostDetailScreen(postId: 'p11'),
+        overrides: [
+          authOverride(),
+          postsRepositoryProvider
+              .overrideWithValue(FakePostsRepository(posts: [mine])),
+          swapsRepositoryProvider.overrideWithValue(FakeSwapsRepository()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('تقديم عرض مساعدة'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byKey(const Key('anonymous_apply_note')), findsNothing);
+    expect(find.byKey(const Key('owner_note')), findsOneWidget);
+    expect(find.textContaining('هذا طلبك أنت'), findsOneWidget);
+  });
+
+  testWidgets('anonymous request without the owner flag still offers Apply',
+      (tester) async {
+    useTallSurface(tester);
+    final theirs = PostModel.fromJson({
+      'id': 'p12',
+      'title': '',
+      'description': '',
+      'category': '',
+      'urgent': false,
+      'location': '',
+      'isAnonymous': true,
+      'anonymousCategoryCode': 'FOOD',
+      'anonymousNeedCode': 'ITEM',
+      'anonymousQuantity': 1,
+      'viewerIsOwner': false,
+    });
+    await tester.pumpWidget(
+      testApp(
+        child: const PostDetailScreen(postId: 'p12'),
+        overrides: [
+          authOverride(),
+          postsRepositoryProvider
+              .overrideWithValue(FakePostsRepository(posts: [theirs])),
+          swapsRepositoryProvider.overrideWithValue(FakeSwapsRepository()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('تقديم عرض مساعدة'), findsOneWidget);
+    expect(find.byKey(const Key('owner_note')), findsNothing);
+    expect(find.byKey(const Key('anonymous_apply_note')), findsOneWidget);
   });
 
   testWidgets('named request from a neighbour offers Apply', (tester) async {

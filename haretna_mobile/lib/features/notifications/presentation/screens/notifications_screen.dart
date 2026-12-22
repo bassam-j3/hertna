@@ -2,53 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_colors.dart';
+import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
+import '../../../../shared/widgets/back_navigation.dart';
+import '../../../../shared/widgets/haretna_notice.dart';
+import '../../../../shared/widgets/haretna_pill.dart';
+import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/notification_item.dart';
 import '../controllers/notifications_controller.dart';
-import '../../../../shared/widgets/back_navigation.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
-
-  IconData _iconFor(String type) {
-    switch (type.toUpperCase()) {
-      case 'SWAP_REQUEST':
-      case 'SWAP_APPLICATION_CREATED':
-        return Icons.handshake_outlined;
-      case 'SWAP_ACCEPTED':
-        return Icons.check_circle_outline;
-      case 'SWAP_REJECTED':
-      case 'SWAP_CANCELLED':
-        return Icons.cancel_outlined;
-      case 'SWAP_COMPLETED':
-        return Icons.task_alt_rounded;
-      case 'DISPUTE':
-      case 'CASE':
-      case 'DECISION':
-        return Icons.gavel_outlined;
-      default:
-        return Icons.notifications_outlined;
-    }
-  }
-
-  Color _colorFor(String type) {
-    switch (type.toUpperCase()) {
-      case 'SWAP_ACCEPTED':
-      case 'SWAP_COMPLETED':
-        return AppColors.success;
-      case 'SWAP_REJECTED':
-      case 'SWAP_CANCELLED':
-        return AppColors.error;
-      case 'DISPUTE':
-      case 'CASE':
-      case 'DECISION':
-        return AppColors.urgent;
-      default:
-        return AppColors.primary;
-    }
-  }
 
   Future<void> _open(
     BuildContext context,
@@ -81,19 +46,22 @@ class NotificationsScreen extends ConsumerWidget {
     final state = ref.watch(notificationsControllerProvider);
     final controller = ref.read(notificationsControllerProvider.notifier);
     final auth = ref.watch(authControllerProvider);
+    final c = context.haretna;
 
     return Scaffold(
       appBar: AppBar(
         leading: const AppBackButton(),
         title: Row(
           children: [
-            const Text('الإشعارات'),
+            const Flexible(
+              child: Text('الإشعارات', overflow: TextOverflow.ellipsis),
+            ),
             if (state.unreadCount > 0) ...[
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.accent,
+                  color: c.accent,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
@@ -123,18 +91,18 @@ class NotificationsScreen extends ConsumerWidget {
                   _confirmClearAll(context, controller);
                 }
               },
-              itemBuilder: (context) => const [
+              itemBuilder: (context) => [
                 PopupMenuItem(
                   value: 'clear_all',
                   child: Row(
                     children: [
                       Icon(
                         Icons.delete_sweep_outlined,
-                        color: AppColors.error,
+                        color: context.haretna.error,
                         size: 20,
                       ),
-                      SizedBox(width: 8),
-                      Text('مسح الإشعارات القابلة للحذف'),
+                      const SizedBox(width: 8),
+                      const Text('مسح الإشعارات القابلة للحذف'),
                     ],
                   ),
                 ),
@@ -145,138 +113,59 @@ class NotificationsScreen extends ConsumerWidget {
       body: Column(
         children: [
           if (auth.isOffline)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: AppColors.urgentHeroBg,
-              child: const Text(
-                'وضع غير متصل: لا يمكن تحميل الإشعارات أو تعديلها.',
-                style: TextStyle(fontSize: 12),
-              ),
+            const HaretnaNotice(
+              icon: Icons.wifi_off_rounded,
+              tone: HaretnaTone.urgent,
+              margin: EdgeInsets.fromLTRB(16, 10, 16, 0),
+              text: 'وضع غير متصل: لا يمكن تحميل الإشعارات أو تعديلها.',
             ),
           if (state.errorMessage != null)
-            _Banner(
-              color: AppColors.errorContainer,
+            HaretnaNotice(
               icon: Icons.error_outline,
+              tone: HaretnaTone.error,
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               text: state.errorMessage!,
             ),
           if (state.noticeMessage != null)
-            _Banner(
-              color: AppColors.primarySurface,
+            HaretnaNotice(
               icon: Icons.info_outline,
+              tone: HaretnaTone.primary,
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               text: state.noticeMessage!,
             ),
           Expanded(
             child: state.isLoading && state.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : RefreshIndicator(
-                    color: AppColors.primary,
+                    color: c.primary,
                     onRefresh: controller.refresh,
                     child: state.isEmpty
-                        ? const _EmptyView()                        : ListView.separated(
+                        ? const HaretnaStateView(
+                            icon: Icons.notifications_none_rounded,
+                            title: 'لا توجد إشعارات',
+                            message:
+                                'تُنشأ الإشعارات فقط من أحداث حقيقية على الخادم. لا يوجد توليد إشعارات محلي.',
+                          )
+                        : ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                             itemCount: state.notifications.length,
                             separatorBuilder: (_, __) =>
-                                const Divider(height: 1, indent: 70),
+                                const SizedBox(height: 8),
                             itemBuilder: (context, index) {
                               final item = state.notifications[index];
-                              final color = _colorFor(item.type);
-                              final text = item.localized;
                               // Explicit RTL so punctuation of server text
                               // lands at the Arabic sentence end.
                               return Directionality(
                                 textDirection: TextDirection.rtl,
-                                child: ListTile(
-                                key: ValueKey(item.id),
-                                tileColor: item.isRead
-                                    ? null
-                                    : AppColors.primarySurface.withValues(
-                                        alpha: 0.55,
-                                      ),
-                                onTap: () => _open(context, ref, item),
-                                leading: CircleAvatar(
-                                  backgroundColor: color.withValues(alpha: 0.1),
-                                  child: Icon(
-                                    _iconFor(item.type),
-                                    color: color,
-                                    size: 21,
-                                  ),
+                                child: _NotificationTile(
+                                  key: ValueKey(item.id),
+                                  item: item,
+                                  actionsEnabled: !state.isActionLoading,
+                                  onTap: () => _open(context, ref, item),
+                                  onDelete: () =>
+                                      controller.deleteNotification(item.id),
                                 ),
-                                title: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        text.title,
-                                        textDirection: TextDirection.rtl,
-                                        textAlign: TextAlign.start,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: item.isRead
-                                              ? FontWeight.w600
-                                              : FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    if (!item.isRead)
-                                      Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: const BoxDecoration(
-                                          color: AppColors.primary,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (text.message.isNotEmpty)
-                                      Text(
-                                        text.message,
-                                        textDirection: TextDirection.rtl,
-                                        textAlign: TextAlign.start,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          height: 1.4,
-                                        ),
-                                      ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      relativeTime(item.createdAt),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                trailing: PopupMenuButton<String>(
-                                  enabled: !state.isActionLoading,
-                                  onSelected: (value) {
-                                    if (value == 'delete') {
-                                      controller.deleteNotification(item.id);
-                                    }
-                                  },
-                                  itemBuilder: (context) => const [
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.delete_outline,
-                                            size: 19,
-                                            color: AppColors.error,
-                                          ),
-                                          SizedBox(width: 8),
-                                          Text('حذف'),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                               );
                             },
                           ),
@@ -305,7 +194,9 @@ class NotificationsScreen extends ConsumerWidget {
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: dialogContext.haretna.error,
+            ),
             onPressed: () {
               Navigator.of(dialogContext).pop();
               controller.clearAll();
@@ -318,78 +209,190 @@ class NotificationsScreen extends ConsumerWidget {
   }
 }
 
-class _Banner extends StatelessWidget {
-  final Color color;
-  final IconData icon;
-  final String text;
+/// One notification row: tinted icon disc, localized title/message, relative
+/// time, unread dot and a per-item delete menu. Unread rows sit on the green
+/// tint surface.
+class _NotificationTile extends StatelessWidget {
+  final NotificationItem item;
+  final bool actionsEnabled;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
 
-  const _Banner({
-    required this.color,
-    required this.icon,
-    required this.text,
+  const _NotificationTile({
+    super.key,
+    required this.item,
+    required this.actionsEnabled,
+    required this.onTap,
+    required this.onDelete,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 17, color: AppColors.textSecondary),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 12, height: 1.4),
-            ),
-          ),
-        ],
-      ),
-    );
+  static IconData _iconFor(String type) {
+    switch (type.toUpperCase()) {
+      case 'SWAP_REQUEST':
+      case 'SWAP_APPLICATION_CREATED':
+        return Icons.handshake_outlined;
+      case 'SWAP_ACCEPTED':
+        return Icons.check_circle_outline;
+      case 'SWAP_REJECTED':
+      case 'SWAP_CANCELLED':
+        return Icons.cancel_outlined;
+      case 'SWAP_COMPLETED':
+        return Icons.task_alt_rounded;
+      case 'DISPUTE':
+      case 'CASE':
+      case 'DECISION':
+        return Icons.gavel_outlined;
+      default:
+        return Icons.notifications_outlined;
+    }
   }
-}
 
-class _EmptyView extends StatelessWidget {
-  const _EmptyView();
+  static Color _colorFor(HaretnaColors c, String type) {
+    switch (type.toUpperCase()) {
+      case 'SWAP_ACCEPTED':
+      case 'SWAP_COMPLETED':
+        return c.success;
+      case 'SWAP_REJECTED':
+      case 'SWAP_CANCELLED':
+        return c.error;
+      case 'DISPUTE':
+      case 'CASE':
+      case 'DECISION':
+        return c.accent;
+      default:
+        return c.primary;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: const [
-        SizedBox(height: 120),
-        Icon(
-          Icons.notifications_none_rounded,
-          size: 60,
-          color: AppColors.textMuted,
+    final c = context.haretna;
+    final color = _colorFor(c, item.type);
+    final text = item.localized;
+    final radius = BorderRadius.circular(14);
+    return Material(
+      color: item.isRead ? c.card : c.primarySurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: item.isRead
+              ? (context.isDarkMode
+                  ? c.border
+                  : c.border.withValues(alpha: 0.5))
+              : c.primary.withValues(alpha: 0.25),
         ),
-        SizedBox(height: 14),
-        Text(
-          'لا توجد إشعارات',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        SizedBox(height: 6),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 40),
-          child: Text(
-            'تُنشأ الإشعارات فقط من أحداث حقيقية على الخادم. لا يوجد توليد إشعارات محلي.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.5,
-              color: AppColors.textMuted,
-            ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 4, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(_iconFor(item.type), color: color, size: 21),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            text.title,
+                            textDirection: TextDirection.rtl,
+                            textAlign: TextAlign.start,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              height: 1.4,
+                              color: c.textPrimary,
+                              fontWeight: item.isRead
+                                  ? FontWeight.w600
+                                  : FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (!item.isRead)
+                          Container(
+                            key: const Key('notification_unread_dot'),
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsetsDirectional.only(start: 6),
+                            decoration: BoxDecoration(
+                              color: c.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (text.message.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        text.message,
+                        textDirection: TextDirection.rtl,
+                        textAlign: TextAlign.start,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(Icons.schedule_rounded,
+                            size: 13, color: c.textMuted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            relativeTime(item.createdAt),
+                            style:
+                                TextStyle(fontSize: 11.5, color: c.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                enabled: actionsEnabled,
+                tooltip: 'خيارات',
+                icon: Icon(Icons.more_vert_rounded, color: c.textMuted),
+                onSelected: (value) {
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline,
+                          size: 19,
+                          color: context.haretna.error,
+                        ),
+                        const SizedBox(width: 8),
+                        const Text('حذف'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

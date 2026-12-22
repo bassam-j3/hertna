@@ -108,6 +108,11 @@ class Post {
   final PublicNeighborhood? neighborhood;
   final DistanceBand distanceBand;
 
+  /// Server-computed: true only when the signed-in viewer authored this
+  /// request. The only owner signal for anonymous requests, which never
+  /// carry a requester identity. False when the server omits it.
+  final bool viewerIsOwner;
+
   const Post({
     required this.id,
     required this.title,
@@ -126,12 +131,14 @@ class Post {
     this.user,
     this.neighborhood,
     this.distanceBand = DistanceBand.unknown,
+    this.viewerIsOwner = false,
   });
 
   String get categoryLabel {
     if (isAnonymous) return anonymousCategory?.label ?? 'غير مصنف';
     final controlled = CategoryFilter.fromRaw(category);
-    return controlled?.label ?? (category.trim().isEmpty ? 'غير مصنف' : category);
+    return controlled?.label ??
+        (category.trim().isEmpty ? 'غير مصنف' : category);
   }
 
   String get structuredSummary {
