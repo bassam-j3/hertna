@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 
 import '../../../../shared/widgets/app_button.dart';
+import '../../../../shared/widgets/back_navigation.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/auth_ui.dart';
@@ -46,11 +47,22 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
     if (ok) context.go('/home');
   }
 
+  /// Pushed so Back returns here; that screen's messages must not follow.
+  Future<void> _open(String location) async {
+    final controller = ref.read(authControllerProvider.notifier);
+    controller.clearMessages();
+    await context.push(location);
+    if (mounted) controller.clearMessages();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('تفعيل الحساب')),
+    final scaffold = Scaffold(
+      appBar: AppBar(
+        leading: const AppBackButton(fallback: '/login'),
+        title: const Text('تفعيل الحساب'),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -62,7 +74,8 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                 const AuthHeader(
                   icon: Icons.vpn_key_outlined,
                   title: 'أهلاً بك في حارتنا',
-                  subtitle: 'رمز الإعداد يُسلّم لك حضوريًا أو عبر مسار اللجنة المشرف. لا تشاركه مع أي شخص آخر، ولا توجد رسائل SMS في هذه النسخة.',
+                  subtitle: 'أدخل رمز الإعداد الذي سلّمك إياه مشرف لجنة الحي لتفعيل حسابك، ثم اختر كلمة مرور جديدة (6 أحرف على الأقل).',
+                  note: 'الاسم ورقم الهاتف اختياريان إذا كان المشرف قد ربطهما بالرمز مسبقاً. لا تشارك الرمز مع أحد، ولن يصلك برسالة SMS.',
                 ),
                 if (state.errorMessage != null)
                   AuthNotice(text: state.errorMessage!, tone: AuthTone.error),
@@ -70,6 +83,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                   fieldKey: const Key('activation_token'),
                   controller: _tokenController,
                   label: 'رمز الإعداد',
+                  isRequired: true,
                   hint: 'الصق الرمز الذي سلّمك إياه المشرف',
                   prefixIcon: Icons.vpn_key_outlined,
                   validator: (value) =>
@@ -78,15 +92,20 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                 const SizedBox(height: 16),
                 AuthTextField(
                   controller: _nameController,
-                  label: 'الاسم (اختياري)',
-                  hint: 'إن تُرك فارغًا يُستخدم اسم افتراضي',
+                  label: 'الاسم',
+                  isRequired: false,
+                  hint: 'الاسم الذي يراه جيرانك',
+                  helper: 'إن تُرك فارغًا يُستخدم اسم افتراضي.',
                   prefixIcon: Icons.person_outline,
                 ),
                 const SizedBox(height: 16),
                 AuthTextField(
+                  fieldKey: const Key('activation_phone'),
                   controller: _phoneController,
-                  label: 'رقم الهاتف (اختياري إذا كان مرتبطًا بالرمز)',
+                  label: 'رقم الهاتف',
+                  isRequired: false,
                   hint: '09xxxxxxxx',
+                  helper: 'اتركه فارغًا إذا كان مرتبطًا بالرمز.',
                   prefixIcon: Icons.phone_outlined,
                   keyboardType: TextInputType.phone,
                 ),
@@ -95,6 +114,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                   fieldKey: const Key('activation_password'),
                   controller: _passwordController,
                   label: 'كلمة المرور الجديدة',
+                  isRequired: true,
                   hint: '6 أحرف على الأقل',
                   prefixIcon: Icons.lock_outline,
                   obscureText: _obscure,
@@ -115,8 +135,10 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                 ),
                 const SizedBox(height: 16),
                 AuthTextField(
+                  fieldKey: const Key('activation_confirm'),
                   controller: _confirmController,
                   label: 'تأكيد كلمة المرور',
+                  isRequired: true,
                   hint: 'أعد كتابة كلمة المرور',
                   prefixIcon: Icons.lock_reset_outlined,
                   obscureText: true,
@@ -140,7 +162,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                 TextButton(
                   onPressed: state.isSubmitting
                       ? null
-                      : () => context.go('/recovery-setup?mode=setup'),
+                      : () => _open('/recovery-setup?mode=setup'),
                   child: const Text('لدي رمز استعادة وأريد تعيين كلمة مرور'),
                 ),
               ],
@@ -149,5 +171,6 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
         ),
       ),
     );
+    return SecondaryRouteScope(fallback: '/login', child: scaffold);
   }
 }

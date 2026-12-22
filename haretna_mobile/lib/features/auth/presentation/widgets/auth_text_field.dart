@@ -12,6 +12,12 @@ class AuthTextField extends StatelessWidget {
   final TextInputType keyboardType;
   final String? Function(String?)? validator;
 
+  /// Shows 'مطلوب' or 'اختياري' next to the label; null shows neither.
+  final bool? isRequired;
+
+  /// Short guidance kept visible under the field.
+  final String? helper;
+
   const AuthTextField({
     super.key,
     required this.controller,
@@ -23,22 +29,40 @@ class AuthTextField extends StatelessWidget {
     this.keyboardType = TextInputType.text,
     this.validator,
     this.fieldKey,
+    this.isRequired,
+    this.helper,
   });
 
   final Key? fieldKey;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.haretna;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: context.haretna.textPrimary,
-          ),
+        Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+            if (isRequired != null)
+              Text(
+                isRequired! ? '* مطلوب' : '(اختياري)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isRequired! ? c.error : c.textSecondary,
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
         TextFormField(
@@ -50,6 +74,9 @@ class AuthTextField extends StatelessWidget {
           validator: validator,
           decoration: InputDecoration(
             hintText: hint,
+            helperText: helper,
+            helperMaxLines: 2,
+            helperStyle: TextStyle(fontSize: 12, color: c.textSecondary),
             prefixIcon: Icon(prefixIcon, color: context.haretna.primary, size: 22),
             suffixIcon: suffixIcon,
             filled: true,

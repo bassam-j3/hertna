@@ -121,17 +121,24 @@ class AuthCard extends StatelessWidget {
   }
 }
 
-/// Header for the secondary auth screens: emblem + title + explanation.
+/// Header for the secondary auth screens: emblem + title + instructions.
+///
+/// The text sits on a solid tint in the primary text colour: an earlier banner
+/// used one light green for both text and background and looked empty.
 class AuthHeader extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+
+  /// Optional second paragraph, shown with an info icon.
+  final String? note;
 
   const AuthHeader({
     super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.note,
   });
 
   @override
@@ -142,14 +149,7 @@ class AuthHeader extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 18),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [
-            c.primarySurface.withValues(alpha: context.isDarkMode ? 0.9 : 0.7),
-            c.card,
-          ],
-        ),
+        color: c.primarySurface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color:
@@ -188,11 +188,38 @@ class AuthHeader extends StatelessWidget {
           Text(
             subtitle,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 14,
               height: 1.65,
-              color: c.textSecondary,
+              color: c.textPrimary,
             ),
           ),
+          if (note != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: c.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    note!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.6,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

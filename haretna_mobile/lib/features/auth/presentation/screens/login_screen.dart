@@ -41,6 +41,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  /// Pushed so Back returns here; that screen's messages must not follow.
+  Future<void> _open(String location) async {
+    final controller = ref.read(authControllerProvider.notifier);
+    controller.clearMessages();
+    await context.push(location);
+    if (mounted) controller.clearMessages();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
@@ -208,12 +216,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           onPressed: state.isSubmitting
                               ? null
-                              : () {
-                                  ref
-                                      .read(authControllerProvider.notifier)
-                                      .clearMessages();
-                                  context.go('/activate');
-                                },
+                              : () => _open('/activate'),
                           icon: const Icon(Icons.vpn_key_outlined),
                           label: const Text('تفعيل حساب برمز إعداد'),
                         ),
@@ -221,12 +224,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         TextButton.icon(
                           onPressed: state.isSubmitting
                               ? null
-                              : () {
-                                  ref
-                                      .read(authControllerProvider.notifier)
-                                      .clearMessages();
-                                  context.go('/recover');
-                                },
+                              : () => _open('/recover'),
                           icon: const Icon(Icons.support_agent_rounded),
                           label: const Text('استعادة الوصول أو تغيير الهاتف'),
                         ),

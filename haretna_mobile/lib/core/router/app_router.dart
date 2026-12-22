@@ -24,10 +24,14 @@ import '../../shared/widgets/back_navigation.dart';
 final appRouterProvider = Provider<GoRouter>((ref) {
   // read + listen, never watch: watching would rebuild the GoRouter (back at
   // /splash, re-running the session check) on every auth state change.
+  //
+  // Only the status matters for redirects. Notifying on every change (a cleared
+  // message, a submit flag) refreshes the router, which can re-open a screen
+  // that is being popped at that moment.
   final authNotifier =
-      ValueNotifier<AuthState>(ref.read(authControllerProvider));
+      ValueNotifier<AuthStatus>(ref.read(authControllerProvider).status);
   ref.listen<AuthState>(authControllerProvider, (_, next) {
-    authNotifier.value = next;
+    authNotifier.value = next.status;
   });
   ref.onDispose(authNotifier.dispose);
 
@@ -46,7 +50,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/splash',
     refreshListenable: authNotifier,
     redirect: (BuildContext context, GoRouterState state) {
-      final authState = authNotifier.value;
+      final authState = AuthState(status: authNotifier.value);
       final location = state.matchedLocation;
       final isSplash = location == '/splash';
 

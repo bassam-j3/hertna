@@ -59,7 +59,7 @@ class AuthRepositoryImpl implements AuthRepository {
         setupToken: setupToken,
         password: password,
         name: name,
-        phone: phone,
+        phone: phone == null ? null : normalizeSyrianPhone(phone),
       );
       return await _adopt(result.session, result.owner);
     } on DioException catch (error) {
@@ -79,7 +79,11 @@ class AuthRepositoryImpl implements AuthRepository {
     String? newPhone,
   }) async {
     try {
-      await _remote.requestRecovery(phone: phone, mode: mode, newPhone: newPhone);
+      await _remote.requestRecovery(
+        phone: normalizeSyrianPhone(phone),
+        mode: mode,
+        newPhone: newPhone == null ? null : normalizeSyrianPhone(newPhone),
+      );
     } on DioException catch (error) {
       throw mapDioException(error);
     }

@@ -72,9 +72,10 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
     final signedIn = state.isAuthenticated;
+    final fallback = signedIn ? '/home' : '/login';
     final scaffold = Scaffold(
       appBar: AppBar(
-        leading: signedIn ? const AppBackButton() : null,
+        leading: AppBackButton(fallback: fallback),
         title: Text(
           widget.phoneChange ? 'إكمال تغيير الهاتف' : 'تعيين كلمة المرور',
         ),
@@ -107,7 +108,8 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
                 AuthTextField(
                   controller: _tokenController,
                   label: 'رمز الإعداد',
-                  hint: 'الصق الرمز المشرف',
+                  isRequired: true,
+                  hint: 'الصق الرمز الذي سلّمك إياه المشرف',
                   prefixIcon: Icons.vpn_key_outlined,
                   validator: (value) =>
                       value == null || value.trim().isEmpty ? 'أدخل الرمز' : null,
@@ -116,6 +118,7 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
                 AuthTextField(
                   controller: _passwordController,
                   label: 'كلمة المرور الجديدة',
+                  isRequired: true,
                   hint: '6 أحرف على الأقل',
                   prefixIcon: Icons.lock_outline,
                   obscureText: _obscure,
@@ -135,6 +138,7 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
                 AuthTextField(
                   controller: _confirmController,
                   label: 'تأكيد كلمة المرور',
+                  isRequired: true,
                   hint: 'أعد كتابة كلمة المرور',
                   prefixIcon: Icons.lock_reset_outlined,
                   obscureText: true,
@@ -169,6 +173,6 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
         ),
       ),
     );
-    return signedIn ? SecondaryRouteScope(child: scaffold) : scaffold;
+    return SecondaryRouteScope(fallback: fallback, child: scaffold);
   }
 }

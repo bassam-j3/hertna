@@ -158,7 +158,7 @@ void main() {
     });
   });
 
-  group('signed out (unchanged)', () {
+  group('signed out', () {
     testWidgets('recovery is reachable and protected routes go to login',
         (tester) async {
       final container = await pumpApp(tester, signedIn: false);
@@ -168,7 +168,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RecoveryScreen), findsOneWidget);
       expect(find.text('العودة لتسجيل الدخول'), findsOneWidget);
-      expect(find.byKey(const Key('app_back_button')), findsNothing);
+      expect(find.byKey(const Key('app_back_button')), findsOneWidget);
 
       await tester.ensureVisible(
           find.byKey(const Key('recovery_open_phone_change')));

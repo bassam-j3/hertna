@@ -59,23 +59,22 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
     if (ok) _formKey.currentState?.reset();
   }
 
-  /// Signed in, the setup screens are pushed so Back returns here and then
-  /// to Profile; signed out they replace the stack as before.
-  void _open(String location, {required bool signedIn}) {
-    if (signedIn) {
-      context.push(location);
-    } else {
-      context.go(location);
-    }
+  /// Pushed so Back returns here; that screen's messages must not follow.
+  Future<void> _open(String location) async {
+    final controller = ref.read(authControllerProvider.notifier);
+    controller.clearMessages();
+    await context.push(location);
+    if (mounted) controller.clearMessages();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
     final signedIn = state.isAuthenticated;
+    final fallback = signedIn ? '/home' : '/login';
     final scaffold = Scaffold(
       appBar: AppBar(
-        leading: signedIn ? const AppBackButton() : null,
+        leading: AppBackButton(fallback: fallback),
         title: const Text('استعادة الوصول'),
       ),
       body: SafeArea(
@@ -89,7 +88,8 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                 const AuthHeader(
                   icon: Icons.support_agent_rounded,
                   title: 'طلب مراجعة من لجنة الحي',
-                  subtitle: 'هذا طلب مراجعة وليس تسجيل دخول فوريًا. لا يوجد إرسال رسائل SMS؛ يراجع فريق اللجنة الطلب ويُصدر رمز إعداد عبر مسار مشرف. تعرض الواجهة دائمًا «تم استلام الطلب» ولا تؤكد وجود الحساب من عدمه.',
+                  subtitle: 'أدخل رقم هاتفك وأرسل الطلب. تراجعه لجنة الحي، ثم يسلّمك المشرف رمز إعداد لتعيين كلمة مرور جديدة.',
+                  note: 'لن تصلك رسالة SMS. تظهر عبارة «تم استلام الطلب» دائمًا، ولا تعني أن الرقم مسجّل.',
                 ),
                 if (state.errorMessage != null)
                   AuthNotice(
@@ -123,8 +123,10 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                 ),
                 const SizedBox(height: 16),
                 AuthTextField(
+                  fieldKey: const Key('recovery_phone'),
                   controller: _phoneController,
                   label: 'رقم الهاتف الحالي',
+                  isRequired: true,
                   hint: '09xxxxxxxx',
                   prefixIcon: Icons.phone_outlined,
                   keyboardType: TextInputType.phone,
@@ -136,6 +138,7 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                   AuthTextField(
                     controller: _newPhoneController,
                     label: 'رقم الهاتف الجديد',
+                    isRequired: true,
                     hint: '09xxxxxxxx',
                     prefixIcon: Icons.phone_iphone_rounded,
                     keyboardType: TextInputType.phone,
@@ -162,19 +165,13 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
                 const SizedBox(height: 8),
                 OutlinedButton(
                   key: const Key('recovery_open_setup'),
-                  onPressed: () => _open(
-                    '/recovery-setup?mode=setup',
-                    signedIn: signedIn,
-                  ),
+                  onPressed: () => _open('/recovery-setup?mode=setup'),
                   child: const Text('تعيين كلمة مرور برمز الاستعادة'),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(
                   key: const Key('recovery_open_phone_change'),
-                  onPressed: () => _open(
-                    '/recovery-setup?mode=phone-change',
-                    signedIn: signedIn,
-                  ),
+                  onPressed: () => _open('/recovery-setup?mode=phone-change'),
                   child: const Text('إكمال تغيير الهاتف برمز مشرف'),
                 ),
                 if (!signedIn) ...[
@@ -190,6 +187,6 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
         ),
       ),
     );
-    return signedIn ? SecondaryRouteScope(child: scaffold) : scaffold;
+    return SecondaryRouteScope(fallback: fallback, child: scaffold);
   }
 }
