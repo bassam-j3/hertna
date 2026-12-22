@@ -15,10 +15,10 @@ configuration.
 Deployment, secret ownership and staffing are operator decisions. This repository
 only encodes the safe defaults.
 
-> Parts of the W14 design (R2 adapter, scheduler, `/api/health`, single-origin
-> static serving, demo seed) are delivered by W14 stages 2-9. Where this runbook
-> and a checked-in descriptor disagree, the descriptor on the release revision
-> wins. Record the discrepancy as a finding.
+> All W14 parts (R2 adapter, scheduler, `/api/health`, single-origin static
+> serving, demo seed) are implemented on the release revision. Where this
+> runbook and a checked-in descriptor disagree, the descriptor on the release
+> revision wins. Record the discrepancy as a finding.
 
 ---
 
@@ -63,6 +63,11 @@ Never commit them.
 | `S3_PUBLIC_BUCKET` | yes | `haretna-public` |
 | `S3_PRIVATE_BUCKET` | yes | `haretna-private` |
 | `PILOT_DEMO_SEED` | yes | `disabled` on Render. The demo seed runs only from an operator laptop (§2.2). |
+| `DEPLOYMENT_TIER` | yes | `staging` for the QA/defense service |
+| `WEB_DIST_DIR` | yes | `../frontend/dist` (relative to `backend/`): enables same-origin web serving |
+| `DATABASE_POOL_MAX` | no | runtime pool size, default `5` (keep small on the Neon free tier) |
+| `RETENTION_ACTOR_ID` | recommended | ID of an admitted, uninvolved Super Admin acting as retention officer for the daily 30/180-day purges. Unset: due purges are only reported (`RETENTION_PENDING` log) and stay pending. |
+| `SCHEDULER_ENABLED` | no | jobs run automatically in production; `false` disables them |
 | `PORT` | provided by Render | do not override |
 
 Development-only variables (`STORAGE_PUBLIC_ROOT`, `STORAGE_PRIVATE_ROOT`,
@@ -150,6 +155,15 @@ No password exists in the repository, CI or the deployment descriptors.
 4. Bootstrap is an offline, one-time action. It is not a login bypass, and it
    does not create invitations or skip phone ownership.
 
+> **Known issue (found in W14, pre-existing since W12):** on a fresh W02 database
+> this script fails with `BOOTSTRAP_FAILED`, because it writes an already
+> `ADMITTED` Super Admin without the admission provenance the W02 triggers
+> require (`W02_ADMISSION_PROVENANCE_REQUIRED`), and without a canonical
+> neighborhood. For the W14 QA/defense staging environment, use the demo seed
+> (§2.2), which admits both Super Admins through the real provenance chain
+> (each admitted by the other). Fixing the real-pilot bootstrap is a deferred
+> gate (§9.2).
+
 ### 2.2 Demo seed (QA/defense data, laptop only)
 
 The QA/defense environment is populated by the W14 Arabic demo seed. It
@@ -166,6 +180,19 @@ initiative.
   the out-of-band delivery channel for QA (see [QA_HANDOFF.md](QA_HANDOFF.md)).
   Never commit them, paste them into tickets or chat logs, or store them in
   the repository.
+- Command, from `backend/` with dev dependencies installed and `NODE_ENV`
+  unset (the seed refuses `NODE_ENV=production`):
+
+  ```bash
+  PILOT_DEMO_SEED=enabled DEPLOYMENT_TIER=staging   DATABASE_URL='<Neon direct connection string>'   npx ts-node seed.ts
+  ```
+
+  It admits users through the real invitation/challenge/setup chain and creates
+  everything else through the public HTTP API of a temporary in-process app,
+  so every business rule and trigger applies. It ends by printing a suggested
+  `RETENTION_ACTOR_ID` (Super Admin 1); set it on Render.
+- A failed run leaves partial data and the zero-pilot-users guard then refuses
+  a rerun: restore an empty Neon branch and run again.
 - Unset `PILOT_DEMO_SEED` afterwards. To re-seed, restore an empty Neon branch.
   Never delete users by hand.
 
@@ -332,6 +359,9 @@ npx prisma validate
 npm.cmd run test:owned-guards
 npm.cmd test -- --testPathIgnorePatterns "test/e2e" --runInBand
 node test/run-owned.cjs e2e
+# R2/S3 adapter contract (CI runs it against the adobe/s3mock emulator; MinIO
+# images are no longer publicly pullable). Fails if S3_* are not set.
+npm.cmd run test:s3-contract
 
 # web (from frontend, then backend)
 npm.cmd run lint
@@ -406,6 +436,10 @@ These are documented decisions, not bugs:
 - **Independent external** code and security review, and written release authorization
   for real residents.
 - **Single-session revoke** (revoke-all exists).
+- A provenance-correct **first Super Admin bootstrap** for a fresh real-pilot
+  database (§2.1 known issue).
+- Rotation of the TestSprite API key that was committed before W14 (removed
+  from the scripts in W14; still present in git history).
 - Streaming storage interface, the legacy `userType`/`status` column drop, in-app chat,
   live GPS, and initiatives/admin on mobile.
 

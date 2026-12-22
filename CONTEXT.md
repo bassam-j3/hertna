@@ -46,35 +46,11 @@ A curator-created neighborhood activity (e.g., cleanup). Its lifecycle (`UPCOMIN
 ### Reserved (exists, unused in the pilot)
 Favorites, item alerts, initiative attendance, dispute phase `UNDER_REVIEW`, admission `INVITED`/`REVOKED`, request availability `ARCHIVED`, account `SUSPENDED`/`ARCHIVED`.
 
-### Post Type
-All posts are `REQUEST` (demand-driven). The `OFFER` enum value is kept in the database for future use but is never created by users.
+## Decisions
 
-## Key Decisions
+Decisions are not recorded here. See:
 
-### Phone-First Authentication
-Users register and login with phone number + password. Email is optional (nullable) for future recovery/notifications. No fake `phone@haretna.com` emails are created.
-
-### Privacy by Default
-- `GET /posts` and `GET /posts/:id` require JWT authentication
-- Post responses strip `phone` and exact `lat`/`lng` from user/post objects
-- Only authenticated users can browse posts
-
-### CORS Policy
-- Development: localhost:5173, localhost:5174 allowed
-- Production: Only origins listed in `CORS_ORIGINS` env var
-- `CORS_ORIGINS` must be set in production (throws error if unset)
-
-### Demand-Driven Model
-- All user-generated posts are `REQUEST` type
-- Backend `create()` forces `PostType.REQUEST` regardless of input
-- Frontend sends `type: 'REQUEST'` for all post creation
-
-### Swap Lifecycle
-- FSM enforced: `PENDING → ACCEPTED → ACTIVE → COMPLETED/CANCELLED`
-- `ACCEPTED → CANCELLED` is allowed (user can cancel after acceptance)
-- Illegal transitions rejected with 400 Bad Request
-
-### Storage Strategy
-- Primary: Supabase Storage (if credentials configured)
-- Fallback: Local file storage (automatic on Supabase failure)
-- CI: Uses local fallback (no Supabase credentials)
+- `docs/PILOT_SPEC.md` and `docs/PILOT_DECISIONS.md`: authoritative pilot behaviour.
+- `docs/adr/0001-role-admission-single-source-of-truth.md`: who a user is (`role`, `accountStatus`, `admission`).
+- `docs/adr/0002-single-origin-render-service.md`: one origin for the web app and the API.
+- `docs/adr/0003-private-r2-through-api-fail-closed.md`: private R2 storage, read through the API, fail closed.
