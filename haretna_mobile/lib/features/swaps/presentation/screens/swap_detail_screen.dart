@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/network/api_failure.dart' show swapFrozenMessage;
 import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
@@ -215,16 +216,16 @@ class SwapDetailScreen extends ConsumerWidget {
                           icon: Icons.check_circle_outline,
                           text: state.noticeMessage!,
                         ),
-                      _StatusCard(swap: swap),
                       if (swap.caseHold) ...[
-                        const SizedBox(height: 10),
                         const _Banner(
+                          key: Key('swap_frozen_banner'),
                           tone: SwapBannerTone.error,
                           icon: Icons.pause_circle_outline,
-                          text:
-                              'التبادل موقوف بسبب نزاع مفتوح. لا يمكن الإلغاء أو الإكمال العادي حتى يقرر فريق المراجعة.',
+                          text: swapFrozenMessage,
                         ),
+                        const SizedBox(height: 10),
                       ],
+                      _StatusCard(swap: swap),
                       const SizedBox(height: 12),
                       _Section(
                         title: 'الشروط',
@@ -315,35 +316,51 @@ class SwapDetailScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'يمكنك تقييم الطرف الآخر مرة واحدة على هذا التبادل المكتمل. يتحقق الخادم من الاكتمال الثنائي قبل قبول التقييم.',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.5,
-                                  color: context.haretna.textSecondary,
+                              if (swap.receivedRating != null) ...[
+                                _RatingTile(
+                                  key: const Key('rating_received'),
+                                  title: 'تقييم الطرف الآخر لك',
+                                  rating: swap.receivedRating!,
                                 ),
-                              ),
-                              const SizedBox(height: 10),
-                              FilledButton.icon(
-                                onPressed: state.isBusy
-                                    ? null
-                                    : () async {
-                                        final result =
-                                            await RatingSheet.show(context);
-                                        if (result == null ||
-                                            !context.mounted) {
-                                          return;
-                                        }
-                                        await ref
-                                            .read(provider.notifier)
-                                            .submitRating(
-                                              rating: result.rating,
-                                              comment: result.comment,
-                                            );
-                                      },
-                                icon: const Icon(Icons.star_outline_rounded),
-                                label: const Text('تقييم الطرف الآخر'),
-                              ),
+                                const SizedBox(height: 10),
+                              ],
+                              if (swap.givenRating != null)
+                                _RatingTile(
+                                  key: const Key('rating_given'),
+                                  title: 'تقييمك للطرف الآخر',
+                                  rating: swap.givenRating!,
+                                )
+                              else ...[
+                                Text(
+                                  'يمكنك تقييم الطرف الآخر مرة واحدة على هذا التبادل المكتمل. يتحقق الخادم من الاكتمال الثنائي قبل قبول التقييم.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.5,
+                                    color: context.haretna.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                FilledButton.icon(
+                                  onPressed: state.isBusy
+                                      ? null
+                                      : () async {
+                                          final result =
+                                              await RatingSheet.show(context);
+                                          if (result == null ||
+                                              !context.mounted) {
+                                            return;
+                                          }
+                                          await ref
+                                              .read(provider.notifier)
+                                              .submitRating(
+                                                rating: result.rating,
+                                                comment: result.comment,
+                                              );
+                                        },
+                                  icon: const Icon(Icons.star_outline_rounded),
+                                  label: const Text('تقييم الطرف الآخر'),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -364,34 +381,43 @@ class SwapDetailScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              OutlinedButton.icon(
-                                onPressed: state.isBusy
-                                    ? null
-                                    : () async {
-                                        final confirmed = await _confirm(
-                                          context,
-                                          title: 'فتح نزاع',
-                                          message:
-                                              'سيتم تجميد هذا التبادل وفتح حالة مراجعة. لا يمكن التراجع عن فتح النزاع من التطبيق.',
-                                          confirmLabel: 'فتح النزاع',
-                                          destructive: true,
-                                        );
-                                        if (!confirmed ||
-                                            !context.mounted) {
-                                          return;
-                                        }
-                                        final dispute = await ref
-                                            .read(provider.notifier)
-                                            .openDispute();
-                                        if (dispute != null &&
-                                            context.mounted) {
-                                          context
-                                              .push('/disputes/${dispute.id}');
-                                        }
-                                      },
-                                icon: const Icon(Icons.gavel_outlined),
-                                label: const Text('فتح نزاع'),
-                              ),
+                              if (swap.openCaseId != null)
+                                OutlinedButton.icon(
+                                  key: const Key('view_open_dispute'),
+                                  onPressed: () => context
+                                      .push('/disputes/${swap.openCaseId}'),
+                                  icon: const Icon(Icons.gavel_outlined),
+                                  label: const Text('عرض النزاع المفتوح'),
+                                )
+                              else if (!swap.caseHold)
+                                OutlinedButton.icon(
+                                  onPressed: state.isBusy
+                                      ? null
+                                      : () async {
+                                          final confirmed = await _confirm(
+                                            context,
+                                            title: 'فتح نزاع',
+                                            message:
+                                                'سيتم تجميد هذا التبادل وفتح حالة مراجعة. لا يمكن التراجع عن فتح النزاع من التطبيق.',
+                                            confirmLabel: 'فتح النزاع',
+                                            destructive: true,
+                                          );
+                                          if (!confirmed ||
+                                              !context.mounted) {
+                                            return;
+                                          }
+                                          final dispute = await ref
+                                              .read(provider.notifier)
+                                              .openDispute();
+                                          if (dispute != null &&
+                                              context.mounted) {
+                                            context
+                                                .push('/disputes/${dispute.id}');
+                                          }
+                                        },
+                                  icon: const Icon(Icons.gavel_outlined),
+                                  label: const Text('فتح نزاع'),
+                                ),
                             ],
                           ),
                         ),
@@ -888,8 +914,9 @@ class _ConfirmationSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final confirmations = swap.confirmationState;
     final status = swap.status;
-    final handoverOpen = status == SwapStatus.accepted;
-    final returnOpen = status == SwapStatus.active;
+    // A frozen step waits for the committee, not for a confirmation.
+    final handoverOpen = status == SwapStatus.accepted && !swap.caseHold;
+    final returnOpen = status == SwapStatus.active && !swap.caseHold;
     final termsPending = status == SwapStatus.pending;
 
     final steps = <({String label, _StepState state})>[
@@ -1322,7 +1349,9 @@ class _ActionsSection extends StatelessWidget {
       return Text(
         swap.status.isTerminal
             ? 'لا توجد إجراءات على تبادل منتهٍ.'
-            : 'لا توجد إجراءات متاحة لك في الحالة الحالية. أعد التحميل بعد تحديث الطرف الآخر.',
+            : swap.caseHold
+                ? 'لا إجراءات متاحة حتى صدور قرار اللجنة في النزاع.'
+                : 'لا توجد إجراءات متاحة لك في الحالة الحالية. أعد التحميل بعد تحديث الطرف الآخر.',
         style: TextStyle(
           fontSize: 12.5,
           height: 1.5,
@@ -1700,6 +1729,7 @@ class _Banner extends StatelessWidget {
   final String text;
 
   const _Banner({
+    super.key,
     required this.tone,
     required this.icon,
     required this.text,
@@ -1708,6 +1738,61 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SwapBanner(tone: tone, icon: icon, text: text);
+  }
+}
+
+/// A rating on this exchange: stars, score and the written comment.
+class _RatingTile extends StatelessWidget {
+  final String title;
+  final SwapRating rating;
+
+  const _RatingTile({super.key, required this.title, required this.rating});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.surfaceLow,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (var i = 1; i <= 5; i++)
+                Icon(
+                  i <= rating.rating
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  size: 20,
+                  color: c.brandGold,
+                ),
+              const SizedBox(width: 8),
+              Text(
+                '${rating.rating} من 5',
+                style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+              ),
+            ],
+          ),
+          if (rating.comment != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              rating.comment!,
+              style: const TextStyle(fontSize: 13, height: 1.5),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/photo_part.dart';
+import '../../domain/entities/swap.dart';
 import '../models/swap_model.dart';
 
 final swapsRemoteDataSourceProvider = Provider<SwapsRemoteDataSource>((ref) {
@@ -26,16 +27,16 @@ class SwapsRemoteDataSource {
     return MySwapsModel.fromJson(data);
   }
 
-  Future<SwapModel> fetchSwap(String id) async {
+  Future<SwapSnapshot> fetchSwap(String id) async {
     final response =
         await _dio.get<Map<String, dynamic>>(ApiEndpoints.swapDetail(id));
     final data = response.data;
-    final model = SwapModel.fromJson(data);
+    final model = SwapSnapshot.fromJson(data);
     if (model == null) throw StateError('EMPTY_SWAP');
     return model;
   }
 
-  Future<SwapModel> createApplication({
+  Future<SwapSnapshot> createApplication({
     required String postId,
     DateTime? startDate,
     DateTime? dueDate,
@@ -52,12 +53,12 @@ class SwapsRemoteDataSource {
         if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
       },
     );
-    final model = SwapModel.fromJson(response.data);
+    final model = SwapSnapshot.fromJson(response.data);
     if (model == null) throw StateError('EMPTY_SWAP');
     return model;
   }
 
-  Future<SwapModel> accept({
+  Future<SwapSnapshot> accept({
     required String swapId,
     required int termsVersion,
     required int expectedVersion,
@@ -69,7 +70,7 @@ class SwapsRemoteDataSource {
         'expectedVersion': expectedVersion,
       },
     );
-    final model = SwapModel.fromJson(response.data);
+    final model = SwapSnapshot.fromJson(response.data);
     if (model == null) throw StateError('EMPTY_SWAP');
     return model;
   }

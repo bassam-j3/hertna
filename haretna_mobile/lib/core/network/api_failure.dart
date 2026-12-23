@@ -3,6 +3,10 @@ import 'package:dio/dio.dart';
 import '../errors/failures.dart';
 import 'photo_part.dart';
 
+/// An open dispute freezes the exchange until the committee decides.
+const String swapFrozenMessage =
+    'التبادل مجمّد مؤقتاً لوجود نزاع مفتوح بانتظار قرار اللجنة';
+
 /// Arabic text for the server's closed list of refusal details (`detail`), and
 /// for the few `code`s that are specific enough on their own.
 const Map<String, String> _refusalMessages = {
@@ -23,6 +27,7 @@ const Map<String, String> _refusalMessages = {
       'لديك عرض قائم على هذا الطلب. تجده في "مبادلاتي".',
   'REQUEST_NOT_OPEN':
       'لم يعد هذا الطلب مفتوحاً لعروض جديدة. إذا أُلغي تبادل سابق عليه، فعلى صاحب الطلب إعادة فتحه أولاً.',
+  'CASE_OPEN': swapFrozenMessage,
   'VERSION_CHANGED':
       'عدّل الطرف الآخر هذا التبادل قبل لحظات. راجع الحالة الجديدة ثم أعد المحاولة.',
   'NEW_PHONE_INVALID': 'الرقم الجديد غير صالح أو مطابق لرقمك الحالي.',

@@ -178,6 +178,27 @@ class SwapConfirmationState {
   }
 }
 
+/// One rating on an exchange, shown to its two participants by role only.
+class SwapRating {
+  final int rating;
+  final String? comment;
+
+  const SwapRating({required this.rating, this.comment});
+
+  static SwapRating? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rating = raw['rating'];
+    if (rating is! num) return null;
+    final comment = raw['comment'];
+    return SwapRating(
+      rating: rating.toInt(),
+      comment: comment is String && comment.trim().isNotEmpty
+          ? comment.trim()
+          : null,
+    );
+  }
+}
+
 class SwapSnapshot {
   final String id;
   final String? title;
@@ -191,7 +212,16 @@ class SwapSnapshot {
   final SwapTerms? terms;
   final SwapTerms? proposedTerms;
   final SwapConfirmationState confirmationState;
+
+  /// An open dispute freezes the exchange (A48).
   final bool caseHold;
+
+  /// The dispute behind [caseHold]; null on older servers.
+  final String? openCaseId;
+
+  /// What the counterpart gave the viewer, and what the viewer gave.
+  final SwapRating? receivedRating;
+  final SwapRating? givenRating;
   final Set<SwapAction> allowedActions;
   final List<SwapTerms> termsHistory;
   final DateTime? createdAt;
@@ -217,6 +247,9 @@ class SwapSnapshot {
     this.updatedAt,
     this.postId,
     this.assistanceType,
+    this.openCaseId,
+    this.receivedRating,
+    this.givenRating,
   });
 
   String get displayTitle =>
@@ -239,15 +272,30 @@ class SwapSnapshot {
   /// decides; the terms cover snapshots where it is the other side's turn.
   bool get needsReturn =>
       (terms ?? proposedTerms)?.returnRequired == true ||
-      can(SwapAction.fulfillment);
+      allowedActions.contains(SwapAction.fulfillment);
 
-  bool can(SwapAction action) => allowedActions.contains(action);
+  bool can(SwapAction action) =>
+      allowedActions.contains(action) &&
+      !(caseHold && _frozenActions.contains(action));
+
+  /// Never offered during a dispute, even if an older server still lists them.
+  static const _frozenActions = {
+    SwapAction.accept,
+    SwapAction.decline,
+    SwapAction.proposeTerms,
+    SwapAction.withdraw,
+    SwapAction.acknowledgeTerms,
+    SwapAction.handover,
+    SwapAction.fulfillment,
+    SwapAction.cancel,
+  };
 
   /// One-sided confirmation of the current stage, phrased for the viewer:
   /// they confirmed and wait for the counterpart, or the reverse. Null when
   /// neither or both sides confirmed, or outside the handover/return
   /// stages.
   String? get partialConfirmationLabel {
+    if (caseHold) return null;
     final me = myRole.wire;
     final other = counterpartAlias ?? '';
     final c = confirmationState;
@@ -305,6 +353,11 @@ class SwapSnapshot {
     }
 
     final rawHistory = raw['termsHistory'];
+    final rawRatings = raw['ratings'];
+    final ratings = rawRatings is Map<String, dynamic>
+        ? rawRatings
+        : const <String, dynamic>{};
+    final openCaseId = raw['openCaseId'];
     final rawPostId = raw['postId'];
     return SwapSnapshot(
       id: id,
@@ -320,6 +373,10 @@ class SwapSnapshot {
       confirmationState:
           SwapConfirmationState.fromJson(raw['confirmationState']),
       caseHold: raw['caseHold'] == true,
+      openCaseId:
+          openCaseId is String && openCaseId.isNotEmpty ? openCaseId : null,
+      receivedRating: SwapRating.fromJson(ratings['received']),
+      givenRating: SwapRating.fromJson(ratings['given']),
       allowedActions: actions,
       termsHistory: rawHistory is List
           ? rawHistory

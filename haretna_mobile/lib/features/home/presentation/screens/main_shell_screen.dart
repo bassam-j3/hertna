@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/haretna_colors.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../posts/presentation/widgets/create_request_sheet.dart';
 
 /// Bottom navigation shell matching the Stitch "Haretna App" / v2 design:
@@ -32,6 +33,8 @@ class MainShellScreen extends ConsumerStatefulWidget {
 
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   StatefulNavigationShell get navigationShell => widget.navigationShell;
+
+  static const _profileBranch = 3;
 
   /// Running while a second Back press would exit.
   Timer? _exitTimer;
@@ -74,6 +77,11 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
 
     // Map index 3 to branch 2, index 4 to branch 3
     final branchIndex = index > 2 ? index - 1 : index;
+    // The tab stays mounted, so its numbers (ratings received meanwhile)
+    // would otherwise be those of the last sign-in.
+    if (branchIndex == _profileBranch) {
+      ref.read(authControllerProvider.notifier).refreshUser();
+    }
     navigationShell.goBranch(
       branchIndex,
       initialLocation: branchIndex == navigationShell.currentIndex,

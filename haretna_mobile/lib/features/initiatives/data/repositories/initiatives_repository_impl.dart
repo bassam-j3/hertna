@@ -47,8 +47,10 @@ class InitiativesRepositoryImpl implements InitiativesRepository {
     try {
       return await _remote.fetchVenue(id);
     } on DioException catch (error) {
-      // 403: the organizer has not consented to publishing the place.
-      if (error.response?.statusCode == 403) return null;
+      // The server answered: 403 means the organizer has not published a
+      // place, 404 that the initiative has ended. Neither is an error here.
+      final status = error.response?.statusCode;
+      if (status == 403 || status == 404) return null;
       throw mapDioException(error);
     }
   }

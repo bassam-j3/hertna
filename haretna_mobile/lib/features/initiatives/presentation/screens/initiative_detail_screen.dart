@@ -287,11 +287,11 @@ class _VenueCard extends ConsumerWidget {
         ),
         error: (_, __) => const InitiativeFact(
           icon: Icons.error_outline_rounded,
-          text: 'تعذر تحميل المكان. اسحب للأسفل للمحاولة مجدداً.',
+          text: 'تعذر الاتصال لتحميل المكان. اسحب للأسفل للمحاولة مجدداً.',
         ),
         data: (location) => InitiativeFact(
           icon: Icons.location_on_outlined,
-          text: location ?? 'لم ينشر المنظّم مكان اللقاء بعد.',
+          text: location ?? 'لم يُحدَّد مكان اللقاء بعد',
         ),
       ),
     );

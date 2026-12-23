@@ -19,6 +19,8 @@ import 'fakes/fake_repositories.dart';
 import 'fakes/json_adapter.dart';
 import 'helpers.dart';
 
+const _noVenue = 'لم يُحدَّد مكان اللقاء بعد';
+
 Initiative _item(
   String id, {
   InitiativeStatus status = InitiativeStatus.upcoming,
@@ -233,6 +235,31 @@ void main() {
       expect(repo.calls, ['join:a', 'leave:a']);
       expect(find.byKey(const Key('initiative_join')), findsOneWidget);
     });
+
+    // Joining must never end in a load error unless the network failed.
+    for (final (name, status, body, shown) in [
+      ('a place', 200, {'location': 'مركز الحي', 'venueVersion': 1}, 'مركز الحي'),
+      ('no place', 200, {'location': null, 'venueVersion': 1}, _noVenue),
+      ('a blank place', 200, {'location': '  ', 'venueVersion': 1}, _noVenue),
+      ('an unpublished place', 403, {'message': 'x'}, _noVenue),
+    ]) {
+      testWidgets('joining with $name shows "$shown"', (tester) async {
+        final adapter = JsonAdapter((_) => (status: status, body: body));
+        final repo = FakeInitiativesRepository([_item('a')])
+          ..venue = await tester.runAsync<String?>(
+            () => InitiativesRepositoryImpl(
+                    InitiativesRemoteDataSource(jsonDio(adapter)))
+                .getVenue('a'),
+          );
+        expect(adapter.requests.single.path, '/initiatives/a/venue');
+        await pumpApp(tester, repo);
+        await open(tester, 'a');
+        await tester.tap(find.byKey(const Key('initiative_join')));
+        await tester.pumpAndSettle();
+        expect(find.text(shown), findsOneWidget);
+        expect(find.textContaining('تعذر'), findsNothing);
+      });
+    }
 
     testWidgets('a refused join explains itself and changes nothing',
         (tester) async {

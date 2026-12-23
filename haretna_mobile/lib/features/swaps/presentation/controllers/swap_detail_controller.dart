@@ -5,6 +5,7 @@ import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/swaps_repository_impl.dart';
 import '../../domain/entities/swap.dart';
 import '../../domain/repositories/swaps_repository.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import 'swaps_controller.dart';
 
@@ -95,6 +96,8 @@ final swapDetailControllerProvider = StateNotifierProvider.autoDispose
       if (ref.exists(postsControllerProvider)) {
         ref.read(postsControllerProvider.notifier).refresh();
       }
+      // A completed exchange or a rating can change the profile numbers.
+      ref.read(authControllerProvider.notifier).refreshUser();
     },
   );
   controller.load();
@@ -520,7 +523,6 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
     return _run(
       () => repository.rate(swapId: swapId, rating: rating, comment: comment),
       successMessage: 'تم إرسال التقييم بعد تحقق الخادم من اكتمال التبادل.',
-      refresh: false,
     );
   }
 
