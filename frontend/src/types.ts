@@ -181,6 +181,12 @@ export interface ProposedTerms extends ExchangeTerms {
   acknowledgedBy: Array<'requester' | 'helper'>;
 }
 
+export interface SwapRating {
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
 export interface SwapSnapshot {
   id: string;
   /** Present only in the requester's own view; helper views never carry it. */
@@ -199,6 +205,10 @@ export interface SwapSnapshot {
     fulfillment: Array<'requester' | 'helper'>;
   };
   caseHold: boolean;
+  /** The open dispute behind `caseHold`. */
+  openCaseId?: string | null;
+  /** Between the two participants of this exchange only. */
+  ratings?: { received: SwapRating | null; given: SwapRating | null };
   allowedActions: string[];
   termsHistory: ProposedTerms[];
   createdAt: string;
@@ -352,6 +362,8 @@ export interface CommunityInitiative {
   time: string;
   status: InitiativeStatus;
   moderationStatus?: ModerationStatus;
+  /** The signed-in account created it, so somebody else must review it. */
+  organizedByMe?: boolean;
   version?: number;
   materialRevision?: number;
   maxParticipants: number | null;
@@ -370,7 +382,7 @@ export interface CommunityInitiative {
 }
 
 export interface InitiativeVenue {
-  location: string;
+  location: string | null;
   venueVersion: number;
 }
 
@@ -476,6 +488,14 @@ export interface RecoveryRecord {
   consumedAt: string | null;
   revokedAt: string | null;
   revocationReason: string | null;
+}
+
+/** A resident the server accepts as witness for one recovery case. */
+export interface RecoveryWitness {
+  id: string;
+  name: string;
+  phone: string;
+  relationshipFrom: string;
 }
 
 export interface NeighborhoodAssignment {

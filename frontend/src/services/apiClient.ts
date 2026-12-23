@@ -137,6 +137,14 @@ const FRIENDLY_CODES: Record<string, string> = {
  * It names the exact field or conflict, so it wins over the generic code text;
  * an unknown or missing detail falls back to that text.
  */
+/** The creator's own initiative needs somebody else's decision. */
+export const INITIATIVE_SELF_REVIEW_MESSAGE =
+  'لا يمكنك الموافقة على مبادرة قمت بإنشائها بنفسك؛ يجب أن يوافق عليها عضو لجنة آخر أو مدير النظام';
+
+/** An open dispute freezes the exchange until the committee decides. */
+export const SWAP_FROZEN_MESSAGE =
+  'التبادل مجمّد مؤقتاً لوجود نزاع مفتوح بانتظار قرار اللجنة';
+
 const DETAIL_MESSAGES: Record<string, string> = {
   TITLE_REQUIRED: 'اكتب عنوان الطلب.',
   CATEGORY_REQUIRED: 'اختر فئة الطلب.',
@@ -156,6 +164,12 @@ const DETAIL_MESSAGES: Record<string, string> = {
   REQUEST_NOT_OPEN: 'لم يعد هذا الطلب مفتوحاً لاستقبال عروض المساعدة.',
   NEW_PHONE_IN_USE:
     'رقم الهاتف الجديد مرتبط بحساب آخر، فلا يمكن اعتماد الطلب بهذا الرقم.',
+  INITIATIVE_SELF_REVIEW: INITIATIVE_SELF_REVIEW_MESSAGE,
+  CASE_OPEN: SWAP_FROZEN_MESSAGE,
+  WITNESS_NOT_ELIGIBLE:
+    'هذا الشاهد غير مؤهل. اختر ساكناً نشطاً من الحي نفسه انضم قبل تقديم الطلب.',
+  RELATIONSHIP_DATE_INVALID:
+    'تاريخ العلاقة السابقة غير مقبول. اختر تاريخاً ضمن المدة المبيّنة أسفل الحقل.',
   VERSION_CHANGED:
     'تغيّرت البيانات على الخادم. أعد تحميل الحالة قبل المحاولة مجدداً.',
 };

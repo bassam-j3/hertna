@@ -16,7 +16,7 @@ interface InitiativeDetailModalProps {
 }
 
 /** The meeting place as a joined participant sees it. */
-type VenueView = { location: string } | 'UNPUBLISHED' | 'FAILED';
+type VenueView = { location: string | null } | 'UNPUBLISHED' | 'FAILED';
 
 async function readVenue(id: string): Promise<VenueView | null> {
   try {
@@ -156,11 +156,10 @@ export function InitiativeDetailModal({
             <div className="rounded-2xl border border-primary/40 bg-primary-soft p-4 text-sm text-primary-deep">
               <p className="font-bold">مكان اللقاء</p>
               <p className="mt-1" data-testid="initiative-venue">
-                {venue === 'UNPUBLISHED'
-                  ? 'لم يُنشر المكان'
-                  : venue === 'FAILED'
-                    ? 'تعذر تحميل المكان الآن. أعد فتح التفاصيل لاحقاً.'
-                    : venue.location}
+                {venue === 'FAILED'
+                  ? 'تعذر الاتصال لتحميل المكان الآن. أعد فتح التفاصيل لاحقاً.'
+                  : (venue !== 'UNPUBLISHED' && venue.location?.trim()) ||
+                    'لم يُحدَّد مكان اللقاء بعد'}
               </p>
               <p className="mt-2 text-xs text-primary-deep">
                 لا يظهر هذا المكان إلا للأعضاء المنضمين بموجب موافقة النشر.
@@ -196,7 +195,8 @@ export function InitiativeDetailModal({
               )}
             {initiative.myMembership === 'JOINED' &&
               venue !== null &&
-              typeof venue === 'object' && (
+              typeof venue === 'object' &&
+              venue.location?.trim() && (
               <span className="rounded-2xl bg-primary-soft px-4 py-2.5 text-xs font-semibold text-primary-deep">
                 مكانك متاح ضمن الأعضاء
               </span>

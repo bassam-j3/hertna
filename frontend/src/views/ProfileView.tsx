@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { AuthService } from '../services/authService';
@@ -7,6 +7,7 @@ import { RatingService } from '../services/communityService';
 import { errorMessage } from '../services/apiClient';
 import { EditProfileModal } from '../components/profile/EditProfileModal';
 import { SupportTicketModal } from '../components/profile/SupportTicketModal';
+import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
 import { roleLabel } from '../utils/roles';
 import { clientClassLabel, transportLabel } from '../utils/labels';
 import type { AuthSession, Reputation } from '../types';
@@ -62,23 +63,33 @@ export function ProfileView() {
 
   // Reputation comes from the dedicated ratings projection (verified PILOT
   // completions only), not from client-side arithmetic.
+  const userId = currentUser?.id;
+  const shownUserId = useRef(userId);
+  shownUserId.current = userId;
+  const loadReputation = useCallback(
+    async (silent: boolean) => {
+      if (!userId) return;
+      try {
+        const row = await RatingService.reputation(userId);
+        if (shownUserId.current !== userId) return;
+        setReputation(row);
+        setReputationError(null);
+      } catch (err) {
+        // A failed silent read keeps the numbers on screen.
+        if (!silent && shownUserId.current === userId) {
+          setReputationError(errorMessage(err));
+        }
+      }
+    },
+    [userId],
+  );
   useEffect(() => {
-    const userId = currentUser?.id;
     setReputation(null);
     setReputationError(null);
-    if (!userId) return;
-    let active = true;
-    RatingService.reputation(userId)
-      .then((row) => {
-        if (active) setReputation(row);
-      })
-      .catch((err) => {
-        if (active) setReputationError(errorMessage(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, [currentUser?.id]);
+    void loadReputation(false);
+  }, [loadReputation]);
+  // A rating received meanwhile shows up without signing in again.
+  useVisibleRefresh(useCallback(() => void loadReputation(true), [loadReputation]));
 
   if (!currentUser) return null;
 

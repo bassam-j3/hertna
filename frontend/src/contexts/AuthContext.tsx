@@ -18,6 +18,8 @@ interface AuthContextValue {
   login: (phone: string, password: string) => Promise<void>;
   activate: (phone: string, password: string, token: string) => Promise<void>;
   refreshProfile: () => Promise<OwnerProfile | null>;
+  /** Re-reads the account's own numbers; a failed read changes nothing. */
+  refreshStats: () => Promise<void>;
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   ensureCsrf: () => Promise<void>;
@@ -67,6 +69,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return null;
     }
   }, [resetUserScopedState]);
+
+  const refreshStats = useCallback(async () => {
+    try {
+      const profile = await AuthService.me();
+      // A read that outlives its session must not bring the account back.
+      setCurrentUser((current) => (current?.id === profile.id ? profile : current));
+    } catch {
+      // Keep what is on screen; the session rules live in the API client.
+    }
+  }, []);
 
   // Establish the CSRF cookie before the first unsafe request, then attempt a
   // silent cookie-session restore. No token is ever read by application code.
@@ -223,6 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         login,
         activate,
         refreshProfile,
+        refreshStats,
         logout,
         logoutAllDevices,
         ensureCsrf,

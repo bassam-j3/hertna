@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { InitiativeService } from '../../services/initiativeService';
-import { errorMessage } from '../../services/apiClient';
+import {
+  errorMessage,
+  INITIATIVE_SELF_REVIEW_MESSAGE,
+} from '../../services/apiClient';
+import { Notice } from '../ui/Notice';
 import type { CommunityInitiative } from '../../types';
 import {
   INITIATIVE_STATUS_LABELS,
@@ -162,6 +166,7 @@ export function InitiativesModerationTable() {
                   {row.description}
                 </p>
               </div>
+              {!row.organizedByMe && (
               <div className="flex shrink-0 flex-wrap gap-2">
                 <button
                   type="button"
@@ -180,7 +185,13 @@ export function InitiativesModerationTable() {
                   رفض
                 </button>
               </div>
+              )}
             </div>
+            {row.organizedByMe && (
+              <Notice tone="warning" icon="info" className="mt-3">
+                {INITIATIVE_SELF_REVIEW_MESSAGE}
+              </Notice>
+            )}
             {rowError[row.id] && (
               <p role="alert" className="mt-2 rounded-xl bg-error-soft px-3 py-2 text-xs text-on-error-soft">
                 {rowError[row.id]}

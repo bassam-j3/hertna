@@ -6,6 +6,7 @@ import type {
   Neighborhood,
   NeighborhoodAssignment,
   RecoveryRecord,
+  RecoveryWitness,
 } from '../types';
 
 interface AssignmentsResponse {
@@ -70,6 +71,9 @@ export const AdminService = {
   invitations: () => apiFetch<InvitationRecord[]>('/admin/invitations'),
 
   recoveries: () => apiFetch<RecoveryRecord[]>('/admin/recoveries'),
+
+  recoveryWitnesses: (id: string) =>
+    apiFetch<RecoveryWitness[]>(`/admin/recoveries/${id}/witnesses`),
 
   phoneChanges: () => apiFetch<RecoveryRecord[]>('/admin/phone-changes'),
 };

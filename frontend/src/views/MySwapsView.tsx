@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { ExchangeService } from '../services/exchangeService';
 import { ItemService } from '../services/itemService';
-import { errorMessage } from '../services/apiClient';
+import { errorMessage, SWAP_FROZEN_MESSAGE } from '../services/apiClient';
 import { ASSISTANCE_TYPES, assistanceLabel } from '../utils/labels';
 import { ChatModal } from '../components/modals/ChatModal';
 import { RateNeighborModal } from '../components/modals/RateNeighborModal';
@@ -12,6 +12,7 @@ import { ReturnReminderModal } from '../components/modals/ReturnReminderModal';
 import type {
   AssistanceKind,
   MySwapsResponse,
+  SwapRating,
   SwapSnapshot,
   SwapStatus,
 } from '../types';
@@ -44,6 +45,18 @@ const BUCKETS: Array<{ id: string; label: string; statuses: SwapStatus[] }> = [
   { id: 'waiting', label: 'بانتظار', statuses: ['PENDING'] },
   { id: 'ended', label: 'منتهية', statuses: ['COMPLETED', 'CANCELLED'] },
 ];
+
+/** Never offered during an open dispute (A48). */
+const FROZEN_ACTIONS = new Set([
+  'accept',
+  'decline',
+  'proposeTerms',
+  'acknowledgeTerms',
+  'withdraw',
+  'handover',
+  'fulfillment',
+  'cancel',
+]);
 
 /** Only a loan has a step between the handover and completion. */
 function needsReturn(swap: SwapSnapshot): boolean {
@@ -136,6 +149,34 @@ function actionLabel(action: string): string {
 
 function aliasLabel(alias: string): string {
   return alias === 'requester' ? 'صاحب الطلب' : alias === 'helper' ? 'المساعد' : alias;
+}
+
+function RatingCard({
+  title,
+  rating,
+  testId,
+}: {
+  title: string;
+  rating: SwapRating;
+  testId: string;
+}) {
+  return (
+    <section data-testid={testId} className="rounded-2xl bg-low p-4">
+      <h3 className="text-[13px] font-bold text-ink">{title}</h3>
+      <p className="mt-1.5 flex items-center gap-2 text-sm text-ink-2">
+        <span aria-hidden="true" className="text-accent">
+          {'★'.repeat(rating.rating)}
+          {'☆'.repeat(5 - rating.rating)}
+        </span>
+        {rating.rating} من 5
+      </p>
+      {rating.comment && (
+        <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-ink [overflow-wrap:anywhere]">
+          {rating.comment}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function CounterpartDisclosure({
@@ -234,7 +275,9 @@ function SwapCard({
     }
   };
 
-  const can = (action: string) => swap.allowedActions.includes(action);
+  const can = (action: string) =>
+    swap.allowedActions.includes(action) &&
+    !(swap.caseHold && FROZEN_ACTIONS.has(action));
   const dueLabel = swap.terms?.dueAt
     ? new Date(swap.terms.dueAt).toLocaleString('ar-SY')
     : null;
@@ -392,8 +435,7 @@ function SwapCard({
           )}
           {swap.caseHold && (
             <Notice tone="error" icon="pause_circle">
-              التبادل موقوف بسبب قضية مفتوحة. بعض الإجراءات محجوبة حتى انتهاء
-              المراجعة.
+              <span data-testid="swap-frozen">{SWAP_FROZEN_MESSAGE}</span>
             </Notice>
           )}
 
@@ -477,8 +519,28 @@ function SwapCard({
             </p>
           </div>
 
+          {swap.status === 'COMPLETED' &&
+            (swap.ratings?.received || swap.ratings?.given) && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {swap.ratings.received && (
+                  <RatingCard
+                    testId="rating-received"
+                    title="تقييم الطرف الآخر لك"
+                    rating={swap.ratings.received}
+                  />
+                )}
+                {swap.ratings.given && (
+                  <RatingCard
+                    testId="rating-given"
+                    title="تقييمك للطرف الآخر"
+                    rating={swap.ratings.given}
+                  />
+                )}
+              </div>
+            )}
+
           <div className="flex flex-wrap gap-2">
-            {swap.terms && dueLabel && (
+            {swap.terms && dueLabel && !swap.caseHold && (
               <button
                 type="button"
                 onClick={() => setReminderOpen(true)}
@@ -651,7 +713,18 @@ function SwapCard({
                 onChanged={onReload}
               />
             )}
-            {swap.status !== 'COMPLETED' && swap.status !== 'CANCELLED' && (
+            {swap.openCaseId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/disputes/${swap.openCaseId}`)}
+                className="btn btn-outline"
+              >
+                عرض النزاع المفتوح
+              </button>
+            )}
+            {!swap.caseHold &&
+              swap.status !== 'COMPLETED' &&
+              swap.status !== 'CANCELLED' && (
               <button
                 type="button"
                 disabled={busy !== null}
@@ -670,7 +743,7 @@ function SwapCard({
                 فتح قضية
               </button>
             )}
-            {swap.status === 'COMPLETED' && (
+            {swap.status === 'COMPLETED' && !swap.ratings?.given && (
               <button
                 type="button"
                 onClick={() => setRatingOpen(true)}
@@ -681,7 +754,7 @@ function SwapCard({
             )}
           </div>
 
-          {termsOpen && (
+          {termsOpen && can('proposeTerms') && (
             <form onSubmit={submitTerms} className="space-y-3 rounded-2xl border border-line p-4">
               <p className="text-sm font-bold text-ink">اقتراح شروط متبادلة</p>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -789,7 +862,7 @@ function SwapCard({
 }
 
 export function MySwapsView() {
-  const { currentUser, selectedNeighborhood } = useAuth();
+  const { currentUser, selectedNeighborhood, refreshStats } = useAuth();
   const [searchParams] = useSearchParams();
   const focusedId = searchParams.get('swap');
   const [data, setData] = useState<MySwapsResponse>({
@@ -808,6 +881,8 @@ export function MySwapsView() {
     try {
       const rows = await ExchangeService.mySwaps();
       setData(rows);
+      // The header shows the account's own score and completed exchanges.
+      void refreshStats();
       if (focusedId) {
         if (rows.asBorrower.some((row) => row.id === focusedId)) setTab('requester');
         else if (rows.asLender.some((row) => row.id === focusedId)) setTab('helper');
@@ -818,7 +893,7 @@ export function MySwapsView() {
     } finally {
       setLoading(false);
     }
-  }, [focusedId]);
+  }, [focusedId, refreshStats]);
 
   useEffect(() => {
     void load();

@@ -75,6 +75,21 @@ const OPEN_ID = '1a2b3c4d-0000-4000-8000-000000000002';
 const CHANGE_ID = '9f8e7d6c-0000-4000-8000-000000000003';
 const LATER_ID = 'bbbbbbbb-0000-4000-8000-000000000004';
 
+const WITNESSES = [
+  {
+    id: '44444444-4444-4444-8444-444444444444',
+    name: 'أم سامر',
+    phone: '+963900000011',
+    relationshipFrom: '2026-10-01T09:00:30.000Z',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444445',
+    name: 'أبو ياسين',
+    phone: '+963900000012',
+    relationshipFrom: '2026-10-02T09:00:30.000Z',
+  },
+];
+
 type Handler = (route: Route) => unknown;
 
 /** Serves `routes` (keyed "METHOD /path") and empty lists for other reads. */
@@ -184,6 +199,8 @@ test.describe('Staff recovery queue', () => {
     await mockApi(page, 'super_admin', {
       'GET /admin/recoveries': (route) =>
         route.fulfill({ json: [recoveryCase(OPEN_ID, { mode: 'LOST_PHONE' })] }),
+      [`GET /admin/recoveries/${OPEN_ID}/witnesses`]: (route) =>
+        route.fulfill({ json: WITNESSES }),
       [`POST /admin/recoveries/${OPEN_ID}/authorize`]: (route) =>
         route.fulfill({
           status: 409,
@@ -192,11 +209,79 @@ test.describe('Staff recovery queue', () => {
     });
     await openRecoveries(page);
     const card = caseCard(page, OPEN_ID);
-    await card.getByLabel('معرف الشاهد (UUID)').fill('44444444-4444-4444-8444-444444444444');
+    await card.getByLabel('الشاهد من سكان الحي').selectOption(WITNESSES[0].id);
     await card.getByLabel('مرجع التوكيل').fill('مرجع اصطناعي');
     await card.getByLabel('تاريخ العلاقة السابقة').fill('2026-01-01T10:00');
     await card.getByRole('button', { name: 'اعتماد الاسترداد وإصدار رمز الإعداد' }).click();
     await expect(card.getByRole('alert')).toContainText('رقم الهاتف الجديد مرتبط بحساب آخر');
+  });
+
+  test('the card leads with the account holder and offers witnesses by name', async ({
+    page,
+  }) => {
+    let sent: Record<string, unknown> | null = null;
+    await mockApi(page, 'super_admin', {
+      'GET /admin/recoveries': (route) =>
+        route.fulfill({
+          json: [
+            recoveryCase(OPEN_ID, {
+              mode: 'LOST_PHONE',
+              subjectName: 'أبو خالد',
+              normalizedPhone: '+963925711909',
+            }),
+          ],
+        }),
+      [`GET /admin/recoveries/${OPEN_ID}/witnesses`]: (route) =>
+        route.fulfill({ json: WITNESSES }),
+      [`POST /admin/recoveries/${OPEN_ID}/authorize`]: (route) => {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: { setupToken: 'synthetic-setup' } });
+      },
+    });
+    await openRecoveries(page);
+    const card = caseCard(page, OPEN_ID);
+    await expect(card.getByTestId('recovery-subject')).toHaveText('أبو خالد • +963925711909');
+
+    // Plain Arabic fields; nobody types an identifier.
+    await expect(card.getByText('UUID')).toHaveCount(0);
+    await expect(card.getByText('وقت توثيق هاتف الشاهد')).toHaveCount(0);
+    await expect(card).toContainText('رقم المحضر أو التوثيق الصادر عن لجنة الحي');
+    await expect(card).toContainText('تاريخ معرفة الشاهد بصاحب الحساب أو أول تعامل موثّق');
+
+    const witness = card.getByLabel('الشاهد من سكان الحي');
+    await expect(witness.locator('option')).toHaveText([
+      'اختر الشاهد',
+      'أم سامر — +963900000011',
+      'أبو ياسين — +963900000012',
+    ]);
+    const search = card.getByLabel('ابحث عن شاهد بالاسم أو الهاتف');
+    await search.fill('ياسين');
+    await expect(witness.locator('option')).toHaveCount(2);
+    await witness.selectOption({ label: 'أبو ياسين — +963900000012' });
+    await search.fill('لا أحد');
+    await expect(witness).toHaveValue(WITNESSES[1].id);
+    await expect(card).toContainText('المقبول: من');
+
+    await card.getByLabel('مرجع التوكيل').fill('محضر 12');
+    await card.getByLabel('تاريخ العلاقة السابقة').fill('2026-11-01T10:00');
+    await card.getByRole('button', { name: 'اعتماد الاسترداد وإصدار رمز الإعداد' }).click();
+    await expect(card).toContainText('synthetic-setup');
+    expect(sent).toMatchObject({
+      attestorId: WITNESSES[1].id,
+      attestationReference: 'محضر 12',
+    });
+    expect(sent).not.toHaveProperty('attestorPhoneVerifiedAt');
+  });
+
+  test('a case with no eligible witness says so', async ({ page }) => {
+    await mockApi(page, 'super_admin', {
+      'GET /admin/recoveries': (route) =>
+        route.fulfill({ json: [recoveryCase(OPEN_ID, { mode: 'LOST_PHONE' })] }),
+    });
+    await openRecoveries(page);
+    await expect(caseCard(page, OPEN_ID).getByTestId('no-witnesses')).toContainText(
+      'لا يوجد ساكن مؤهل للشهادة',
+    );
   });
 
   test('the queue refreshes silently, keeps typed evidence, and survives a failed read', async ({
@@ -297,11 +382,18 @@ test.describe('Initiative venue', () => {
     await expect(page.getByTestId('initiative-venue')).toHaveText('ساحة اصطناعية');
   });
 
-  test('a refused venue reads as not published', async ({ page }) => {
+  test('a published but empty place is no error', async ({ page }) => {
+    await openInitiative(page, (route) =>
+      route.fulfill({ json: { location: null, venueVersion: 1 } }),
+    );
+    await expect(page.getByTestId('initiative-venue')).toHaveText('لم يُحدَّد مكان اللقاء بعد');
+  });
+
+  test('a refused venue reads as not set yet', async ({ page }) => {
     await openInitiative(page, (route) =>
       route.fulfill({ status: 403, json: { message: 'INITIATIVE_VENUE_UNAVAILABLE' } }),
     );
-    await expect(page.getByTestId('initiative-venue')).toHaveText('لم يُنشر المكان');
+    await expect(page.getByTestId('initiative-venue')).toHaveText('لم يُحدَّد مكان اللقاء بعد');
   });
 });
 

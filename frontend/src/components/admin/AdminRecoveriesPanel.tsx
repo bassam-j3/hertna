@@ -7,6 +7,7 @@ import { useVisibleRefresh } from '../../hooks/useVisibleRefresh';
 import { statusLabel } from '../../utils/labels';
 import type { RecoveryRecord } from '../../types';
 import { Notice } from '../ui/Notice';
+import { WitnessFields, type WitnessEvidence } from './WitnessFields';
 
 interface ChallengeState {
   id: string;
@@ -14,11 +15,7 @@ interface ChallengeState {
   verified: boolean;
 }
 
-interface EvidenceState {
-  attestorId: string;
-  attestationReference: string;
-  relationshipEstablishedAt: string;
-  attestorPhoneVerifiedAt: string;
+interface EvidenceState extends WitnessEvidence {
   useLostPhoneForExisting: boolean;
 }
 
@@ -35,7 +32,6 @@ const emptyEvidence = (): EvidenceState => ({
   attestorId: '',
   attestationReference: '',
   relationshipEstablishedAt: '',
-  attestorPhoneVerifiedAt: '',
   useLostPhoneForExisting: false,
 });
 
@@ -219,7 +215,7 @@ export function AdminRecoveriesPanel({
           !form.relationshipEstablishedAt
         ) {
           throw new Error(
-            'فقدان الهاتف يحتاج شاهداً ومرجع توكيل وتاريخ علاقة سابقة لفتح الحالة.',
+            'اختر الشاهد، واكتب مرجع التوكيل، وحدد تاريخ العلاقة السابقة.',
           );
         }
         body.attestorId = form.attestorId.trim();
@@ -227,11 +223,6 @@ export function AdminRecoveriesPanel({
         body.relationshipEstablishedAt = new Date(
           form.relationshipEstablishedAt,
         ).toISOString();
-        if (form.attestorPhoneVerifiedAt) {
-          body.attestorPhoneVerifiedAt = new Date(
-            form.attestorPhoneVerifiedAt,
-          ).toISOString();
-        }
       } else if (row.mode === 'PHONE_CHANGE') {
         if (!newChallenge?.verified) {
           throw new Error('تحقق أولاً من تحدي الهاتف الجديد.');
@@ -256,11 +247,6 @@ export function AdminRecoveriesPanel({
           body.relationshipEstablishedAt = new Date(
             form.relationshipEstablishedAt,
           ).toISOString();
-          if (form.attestorPhoneVerifiedAt) {
-            body.attestorPhoneVerifiedAt = new Date(
-              form.attestorPhoneVerifiedAt,
-            ).toISOString();
-          }
         }
       }
       const response =
@@ -347,7 +333,14 @@ export function AdminRecoveriesPanel({
               className="rounded-2xl border border-line bg-card p-4 shadow-sm"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0">
+                  <h3
+                    data-testid="recovery-subject"
+                    className="mb-2 text-base font-bold leading-7 text-ink [overflow-wrap:anywhere]"
+                  >
+                    {row.subjectName && <>{row.subjectName} • </>}
+                    <bdi dir="ltr">{row.normalizedPhone}</bdi>
+                  </h3>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-container px-2.5 py-1 text-[11px] font-bold text-ink-2">
                       {MODE_LABELS[row.mode] ?? row.mode}
@@ -361,13 +354,11 @@ export function AdminRecoveriesPanel({
                       </span>
                     )}
                   </div>
-                  {row.subjectName && (
-                    <p className="mt-2 text-sm font-bold text-ink">{row.subjectName}</p>
+                  {row.newNormalizedPhone && (
+                    <p className="mt-2 text-xs text-ink-2">
+                      الرقم الجديد المطلوب: <bdi dir="ltr">{row.newNormalizedPhone}</bdi>
+                    </p>
                   )}
-                  <p className="mt-2 font-mono text-xs text-ink-2" dir="ltr">
-                    {row.normalizedPhone}
-                    {row.newNormalizedPhone ? ` → ${row.newNormalizedPhone}` : ''}
-                  </p>
                   <p className="mt-1 text-xs text-ink-2">
                     {neighborhoods.find((n) => n.id === row.neighborhoodId)?.name ?? row.neighborhoodId}
                     {' · '}أُنشئت: {new Date(row.createdAt).toLocaleString('ar-SY')}
@@ -467,61 +458,11 @@ export function AdminRecoveriesPanel({
                   {(row.mode === 'LOST_PHONE' ||
                     (row.mode === 'PHONE_CHANGE' &&
                       form.useLostPhoneForExisting)) && (
-                    <div className="grid gap-2 rounded-xl border border-accent/40 bg-warn-soft p-3 text-xs sm:grid-cols-2">
-                      <p className="sm:col-span-2 text-on-warn-soft">
-                        يتطلب شاهداً مؤهلاً في الحي وعلاقة سابقة موثقة. لا تملأ
-                        هذه الحقول من دون تحقق فعلي.
-                      </p>
-                      <label className="flex flex-col gap-1 text-on-warn-soft">
-                        معرف الشاهد (UUID)
-                        <input
-                          value={form.attestorId}
-                          onChange={(event) =>
-                            updateEvidence(row.id, { attestorId: event.target.value })
-                          }
-                          className={inputClass}
-                          dir="ltr"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-on-warn-soft">
-                        مرجع التوكيل
-                        <input
-                          value={form.attestationReference}
-                          onChange={(event) =>
-                            updateEvidence(row.id, {
-                              attestationReference: event.target.value,
-                            })
-                          }
-                          className={inputClass}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-on-warn-soft">
-                        تاريخ العلاقة السابقة
-                        <input
-                          type="datetime-local"
-                          value={form.relationshipEstablishedAt}
-                          onChange={(event) =>
-                            updateEvidence(row.id, {
-                              relationshipEstablishedAt: event.target.value,
-                            })
-                          }
-                          className={inputClass}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-on-warn-soft">
-                        وقت توثيق هاتف الشاهد (اختياري)
-                        <input
-                          type="datetime-local"
-                          value={form.attestorPhoneVerifiedAt}
-                          onChange={(event) =>
-                            updateEvidence(row.id, {
-                              attestorPhoneVerifiedAt: event.target.value,
-                            })
-                          }
-                          className={inputClass}
-                        />
-                      </label>
-                    </div>
+                    <WitnessFields
+                      row={row}
+                      value={form}
+                      onChange={(patch) => updateEvidence(row.id, patch)}
+                    />
                   )}
 
                   {setups[row.id] ? (
