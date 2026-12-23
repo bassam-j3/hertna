@@ -37,6 +37,7 @@ export function SearchView() {
           neighborhoods={neighborhoods}
           posts={feed.posts}
           selectedNeighborhoodId={selectedNeighborhoodId}
+          focusNeighborhoodId={feed.neighborhoodId || selectedNeighborhoodId}
           onSelectNeighborhood={setSelectedNeighborhoodId}
           onOpenPost={(post) => setSelectedPostId(post.id)}
         />

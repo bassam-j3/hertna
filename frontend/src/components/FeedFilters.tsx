@@ -53,7 +53,7 @@ export function FeedFilters({
   feed: RequestFeed;
   showScope?: boolean;
 }) {
-  const { neighborhoods, selectedNeighborhood } = useAuth();
+  const { neighborhoods, selectedNeighborhood, refreshNeighborhoods } = useAuth();
   const [text, setText] = useState(feed.search);
   const mine = feed.scope === 'mine';
 
@@ -125,8 +125,9 @@ export function FeedFilters({
             value={feed.neighborhoodId}
             onChange={feed.setNeighborhoodId}
             neighborhoods={neighborhoods}
-            emptyLabel="كل الأحياء"
-            allowEmpty
+            onOpen={refreshNeighborhoods}
+            emptyLabel="كل الأحياء المفعّلة"
+            allLabel="كل الأحياء المفعّلة"
             className="field h-11 flex-[1_1_10rem] !rounded-full !py-0 font-semibold"
           />
         )}

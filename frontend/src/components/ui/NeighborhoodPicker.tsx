@@ -68,7 +68,7 @@ export function NeighborhoodBrowser({
           ))}
         </div>
       )}
-      {groups.length === 0 && (
+      {neighborhoods.length > 0 && groups.length === 0 && (
         <p role="status" className="py-6 text-center text-sm text-ink-2">
           لا يوجد حي بهذا الاسم.
         </p>
@@ -97,7 +97,8 @@ export function NeighborhoodPicker({
   onChange,
   neighborhoods,
   emptyLabel = 'اختر الحي',
-  allowEmpty = false,
+  allLabel,
+  onOpen,
   className = 'field !min-h-12',
   testId,
 }: {
@@ -107,8 +108,10 @@ export function NeighborhoodPicker({
   neighborhoods: Neighborhood[];
   /** Shown while nothing is chosen. */
   emptyLabel?: string;
-  /** Offers `emptyLabel` as a choice (e.g. every neighborhood). */
-  allowEmpty?: boolean;
+  /** Offers this label as the choice of every neighborhood (`''`). */
+  allLabel?: string;
+  /** Reads the list again; called on opening and on retry. */
+  onOpen?: () => void;
   className?: string;
   testId?: string;
 }) {
@@ -117,7 +120,7 @@ export function NeighborhoodPicker({
   const current = selected ? neighborhoodLabel(selected) : emptyLabel;
   const choose = (id: string) => {
     setOpen(false);
-    if (id !== value) onChange(id);
+    onChange(id);
   };
   const option = (id: string, text: string) => (
     <button
@@ -139,7 +142,10 @@ export function NeighborhoodPicker({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true);
+          onOpen?.();
+        }}
         aria-haspopup="dialog"
         aria-label={`${label}: ${current}`}
         data-testid={testId}
@@ -152,10 +158,24 @@ export function NeighborhoodPicker({
       {open && (
         <Modal title={label} onClose={() => setOpen(false)}>
           <div className="space-y-3">
-            {allowEmpty && option('', emptyLabel)}
+            {allLabel && option('', allLabel)}
+            {neighborhoods.length === 0 && (
+              <p role="status" className="text-center text-sm text-ink-2">
+                لم تصل قائمة الأحياء بعد.{' '}
+                {onOpen && (
+                  <button
+                    type="button"
+                    className="font-bold text-primary underline"
+                    onClick={onOpen}
+                  >
+                    إعادة المحاولة
+                  </button>
+                )}
+              </p>
+            )}
             <NeighborhoodBrowser
               neighborhoods={neighborhoods}
-              initialCity={selected?.city}
+              initialCity={selected?.city ?? null}
               renderRow={(row) => option(row.id, row.name)}
             />
           </div>

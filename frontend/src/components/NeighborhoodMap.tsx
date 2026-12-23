@@ -119,12 +119,16 @@ export function NeighborhoodMap({
   neighborhoods,
   posts,
   selectedNeighborhoodId,
+  focusNeighborhoodId,
   onSelectNeighborhood,
   onOpenPost,
 }: {
   neighborhoods: Neighborhood[];
   posts: RequestPost[];
+  /** Where distances are measured from. */
   selectedNeighborhoodId: string;
+  /** Where the map looks. */
+  focusNeighborhoodId: string;
   onSelectNeighborhood: (id: string) => void;
   onOpenPost: (post: RequestPost) => void;
 }) {
@@ -157,7 +161,7 @@ export function NeighborhoodMap({
   const dragged = useRef(false);
   const travel = useRef(0);
 
-  const home = places.find((place) => place.row.id === selectedNeighborhoodId) ?? places[0];
+  const home = places.find((place) => place.row.id === focusNeighborhoodId) ?? places[0];
   const hasPlaces = places.length > 0;
   const homeX = home?.point.x;
   const homeY = home?.point.y;

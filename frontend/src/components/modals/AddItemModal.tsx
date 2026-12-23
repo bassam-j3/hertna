@@ -59,7 +59,13 @@ function ChoiceTile({
  * only while open, so every opening starts from a clean form.
  */
 export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
-  const { neighborhoods, selectedNeighborhoodId, ensureCsrf } = useAuth();
+  const {
+    currentUser,
+    neighborhoods,
+    selectedNeighborhoodId,
+    refreshNeighborhoods,
+    ensureCsrf,
+  } = useAuth();
   const formId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const [anonymous, setAnonymous] = useState(false);
@@ -69,7 +75,12 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
   // No default: the requester states what they need.
   const [assistanceType, setAssistanceType] = useState<AssistanceKind | null>(null);
   const [urgent, setUrgent] = useState(false);
-  const [neighborhoodId, setNeighborhoodId] = useState(selectedNeighborhoodId);
+  // One's own neighborhood, even while browsing another one.
+  const [neighborhoodId, setNeighborhoodId] = useState(() =>
+    neighborhoods.some((row) => row.id === currentUser?.neighborhoodId)
+      ? (currentUser?.neighborhoodId ?? '')
+      : selectedNeighborhoodId,
+  );
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -318,6 +329,7 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
             label="الحي"
             value={neighborhoodId}
             onChange={setNeighborhoodId}
+            onOpen={refreshNeighborhoods}
             neighborhoods={neighborhoods}
           />
         </div>

@@ -27,6 +27,13 @@ interface AuthContextValue {
   logoutAllDevices: () => Promise<void>;
   ensureCsrf: () => Promise<void>;
   neighborhoods: Neighborhood[];
+  /** Reads the list again; rows already shown stay if it fails. */
+  refreshNeighborhoods: () => void;
+  /** Home and map filter; '' shows every neighborhood. */
+  feedNeighborhoodId: string;
+  setFeedNeighborhoodId: (id: string) => void;
+  /** Shows a neighborhood's requests and measures from it; '' goes home. */
+  switchNeighborhood: (id: string) => void;
   selectedNeighborhoodId: string;
   setSelectedNeighborhoodId: (id: string) => void;
   selectedNeighborhood: Neighborhood | null;
@@ -54,6 +61,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [neighborhoods, setNeighborhoods] = useState<Neighborhood[]>([]);
   const [selectedNeighborhoodId, setSelectedNeighborhoodIdState] =
     useState('');
+  const [feedNeighborhoodId, setFeedNeighborhoodId] = useState('');
+  const [neighborhoodsRead, setNeighborhoodsRead] = useState(0);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const lastUserId = useRef<string | null>(null);
 
@@ -62,6 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setCurrentUser(null);
     setNeighborhoods([]);
     setSelectedNeighborhoodIdState('');
+    setFeedNeighborhoodId('');
     setIsLoginModalOpen(true);
   }, []);
 
@@ -137,11 +147,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       lastUserId.current = null;
       setNeighborhoods([]);
       setSelectedNeighborhoodIdState('');
+      setFeedNeighborhoodId('');
       return;
     }
     if (lastUserId.current !== currentUser.id) {
       lastUserId.current = currentUser.id;
       setSelectedNeighborhoodIdState('');
+      setFeedNeighborhoodId('');
     }
     let active = true;
     ItemService.neighborhoods()
@@ -149,12 +161,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (active) setNeighborhoods(rows);
       })
       .catch(() => {
-        if (active) setNeighborhoods([]);
+        // Keep the rows already loaded; opening a picker reads again.
       });
     return () => {
       active = false;
     };
-  }, [currentUser]);
+  }, [currentUser, neighborhoodsRead]);
+
+  const refreshNeighborhoods = useCallback(
+    () => setNeighborhoodsRead((value) => value + 1),
+    [],
+  );
 
   useEffect(() => {
     if (!currentUser) return;
@@ -224,6 +241,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setSelectedNeighborhoodIdState(id);
   }, []);
 
+  const homeNeighborhoodId = currentUser?.neighborhoodId ?? '';
+  const switchNeighborhood = useCallback(
+    (id: string) => {
+      setFeedNeighborhoodId(id);
+      setSelectedNeighborhoodIdState(id || homeNeighborhoodId);
+    },
+    [homeNeighborhoodId],
+  );
+
   const selectedNeighborhood =
     neighborhoods.find((row) => row.id === selectedNeighborhoodId) ?? null;
   const status = currentUser?.verificationStatus ?? 'VERIFIED';
@@ -265,6 +291,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         logoutAllDevices,
         ensureCsrf,
         neighborhoods,
+        refreshNeighborhoods,
+        feedNeighborhoodId,
+        setFeedNeighborhoodId,
+        switchNeighborhood,
         selectedNeighborhoodId,
         setSelectedNeighborhoodId,
         selectedNeighborhood,

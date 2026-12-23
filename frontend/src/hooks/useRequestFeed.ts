@@ -19,11 +19,15 @@ const MAX_AUTO_PAGES = 5;
  * (see `CATEGORIES` for why). Distance bands are always the server's.
  */
 export function useRequestFeed(reloadKey: number = 0) {
-  const { selectedNeighborhoodId } = useAuth();
+  const {
+    selectedNeighborhoodId,
+    feedNeighborhoodId: neighborhoodId,
+    setFeedNeighborhoodId: setNeighborhoodId,
+    switchNeighborhood,
+  } = useAuth();
   const [scope, setScopeState] = useState<FeedScope>('all');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<CategoryCode | null>(null);
-  const [neighborhoodId, setNeighborhoodId] = useState('');
   const [band, setBand] = useState<DistanceBand | null>(null);
 
   const [posts, setPosts] = useState<RequestPost[]>([]);
@@ -105,6 +109,15 @@ export function useRequestFeed(reloadKey: number = 0) {
     }
   }, [filtering, hasMore, loading, visible.length, pages, offset, fetchPage]);
 
+  // The header can pick a neighborhood while 'طلباتي' is open; that choice is
+  // about other people's requests, so it leaves that list.
+  useEffect(() => {
+    if (neighborhoodId === '') return;
+    setScopeState('all');
+    // Seen from itself, a neighborhood has only one band.
+    if (neighborhoodId === selectedNeighborhoodId) setBand(null);
+  }, [neighborhoodId, selectedNeighborhoodId]);
+
   const setScope = (next: FeedScope) => {
     if (next === scope) return;
     setPosts([]);
@@ -132,7 +145,7 @@ export function useRequestFeed(reloadKey: number = 0) {
       setScope('all');
       setSearch('');
       setCategory(null);
-      setNeighborhoodId('');
+      switchNeighborhood('');
       setBand(null);
     },
     hasActiveFilters: filtering || search !== '' || scope === 'mine',

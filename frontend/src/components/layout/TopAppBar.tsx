@@ -14,7 +14,8 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
     currentUser,
     neighborhoods,
     selectedNeighborhoodId,
-    setSelectedNeighborhoodId,
+    switchNeighborhood,
+    refreshNeighborhoods,
     isSuperAdmin,
     isCommittee,
     logout,
@@ -71,16 +72,18 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
 
           <div
             className="flex h-9 min-w-0 items-center gap-1 rounded-full bg-low ps-2.5 dark:bg-container"
-            title="المسافة تُحسب من مركز هذا الحي، وليس من موقعك الشخصي"
+            title="تُعرض طلبات الحي الذي تختاره، وتُحسب المسافة من مركزه وليس من موقعك الشخصي"
           >
             <Icon name="location_on" className="fill shrink-0 text-base leading-none text-primary" />
             <NeighborhoodPicker
-              label="الحي المرجعي"
+              label="تغيير الحي"
               testId="neighborhood-select"
               value={selectedNeighborhoodId}
-              onChange={setSelectedNeighborhoodId}
+              onChange={switchNeighborhood}
+              onOpen={refreshNeighborhoods}
               neighborhoods={neighborhoods}
-              emptyLabel="لا توجد أحياء متاحة"
+              emptyLabel="اختر الحي"
+              allLabel="كل الأحياء المفعّلة"
               className="h-9 max-w-36 rounded-full pe-2 text-[13px] font-semibold text-ink sm:max-w-44"
             />
           </div>

@@ -286,10 +286,10 @@ export function LoginModal() {
               </button>
             ))}
           </div>
-          <h1 id="login-heading" className="text-lg font-extrabold text-ink">
+          <h1 id="login-heading" className="text-center text-lg font-extrabold text-ink">
             {intro[tab].title}
           </h1>
-          <p className="mb-4 mt-0.5 text-[13px] leading-6 text-ink-2">{intro[tab].text}</p>
+          <p className="mb-4 mt-0.5 text-center text-[13px] leading-6 text-ink-2">{intro[tab].text}</p>
 
           {tab === 'login' && (
             <form className="space-y-4" onSubmit={submitLogin}>
