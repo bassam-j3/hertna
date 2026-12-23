@@ -1,5 +1,9 @@
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
-import { makeW07Fixture, type W07Fixture } from './helpers/w07-fixtures';
+import {
+  makeW07Fixture,
+  type W07Actor,
+  type W07Fixture,
+} from './helpers/w07-fixtures';
 import { MutableUtcClock } from './helpers/test-adapters';
 
 function payload(response: { body: unknown }): Record<string, unknown> {
@@ -27,7 +31,17 @@ describe('W07 dispute appeal', () => {
     await owned?.close();
   });
 
-  async function makeDonationCase() {
+  async function confirmHandover(swapId: string, actor: W07Actor) {
+    const response = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/handover`)
+      .set('Authorization', await fx.bearer(actor))
+      .send({ termsVersion: 1 });
+    expect(response.status).toBe(201);
+    return payload(response);
+  }
+
+  async function makeDonationCase(confirmedBefore: W07Actor[] = []) {
     const postId = await fx.createPost(fx.requester.id);
     const swapId = await fx.createSwap(postId);
     await fx.proposeTerms(swapId, {
@@ -36,6 +50,7 @@ describe('W07 dispute appeal', () => {
       conditions: 'w07 donation',
     });
     await fx.acceptTerms(swapId);
+    for (const actor of confirmedBefore) await confirmHandover(swapId, actor);
     const caseId = await fx.openCase(swapId);
     return { postId, swapId, caseId };
   }
@@ -86,15 +101,29 @@ describe('W07 dispute appeal', () => {
 
   it('records decision, APP+SUPERVISED notices, appeal, review, finalize RESUME', async () => {
     const { swapId, caseId } = await makeDonationCase();
-    // Statements are recorded during the case but move nothing until it ends.
+    // The open case refuses new statements (A48). Statements an older server
+    // recorded during a case still take effect when it ends.
     for (const actor of [fx.helper, fx.requester]) {
       const response = await fx
         .http()
         .post(`/api/swaps/${swapId}/handover`)
         .set('Authorization', await fx.bearer(actor))
         .send({});
-      expect(response.status).toBe(201);
-      expect(payload(response).completed).toBe(false);
+      expect(response.status).toBe(409);
+      expect(payload(response).detail).toBe('CASE_OPEN');
+      await owned.prisma.exchangeConfirmation.create({
+        data: {
+          swapId,
+          phase: 'HANDOVER',
+          termsVersion: 1,
+          participantId: actor.id,
+          speakerId: actor.id,
+          recordedById: actor.id,
+          source: 'SELF',
+          statementReference: 'handover',
+          statedAt: clock.now(),
+        },
+      });
     }
     // assign adjudicator
     const assign = await fx
@@ -250,6 +279,55 @@ describe('W07 dispute appeal', () => {
     });
     expect(swap.caseHeld).toBe(false);
     expect(swap.status).toBe('COMPLETED');
+  }, 120000);
+
+  it('gives the handover back to both sides once the case ends in RESUME', async () => {
+    clock.set(fx.t0.getTime());
+    const { swapId, caseId } = await makeDonationCase([fx.helper]);
+    const staff = async (path: string, by: W07Actor, body: object) => {
+      const response = await fx
+        .http()
+        .post(`/api/admin/disputes/${caseId}/${path}`)
+        .set('Authorization', await fx.bearer(by))
+        .send(body);
+      expect(response.status).toBe(201);
+      return payload(response);
+    };
+    const requesterView = async () =>
+      payload(
+        await fx
+          .http()
+          .get(`/api/swaps/${swapId}`)
+          .set('Authorization', await fx.bearer(fx.requester)),
+      );
+    await staff('assignments', fx.superAdmin, {
+      userId: fx.homeCommittee.id,
+      purpose: 'ADJUDICATION',
+      conflictCheckedById: fx.superAdmin.id,
+      conflictReference: 'ref-resume',
+    });
+    const decision = await staff('decisions', fx.homeCommittee, {
+      reason: 'r',
+      outcome: 'RESUME',
+    });
+    for (const party of [fx.requester, fx.helper]) {
+      await staff('notices', fx.homeCommittee, {
+        decisionId: decision.id,
+        partyId: party.id,
+        transport: 'APP',
+        verificationReference: 'v',
+      });
+    }
+    // A provisional decision does not lift the freeze.
+    expect((await requesterView()).allowedActions).not.toContain('handover');
+
+    clock.set(fx.at(9, 1).getTime());
+    await staff('finalize', fx.superAdmin, {});
+    const resumed = await requesterView();
+    expect(resumed).toMatchObject({ caseHold: false, openCaseId: null });
+    expect(resumed.allowedActions).toContain('handover');
+    const done = await confirmHandover(swapId, fx.requester);
+    expect(done.completed).toBe(true);
   }, 120000);
 
   it('finalizes CLOSE_UNFULFILLED and cancels swap+post', async () => {

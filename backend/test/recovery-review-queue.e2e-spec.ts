@@ -37,9 +37,11 @@ describe('recovery and phone-change requests reach the review queue', () => {
 
   beforeAll(async () => {
     const clock = new MutableUtcClock();
-    clock.set(Date.now());
+    // Everyone below joined an hour before the first request.
+    clock.set(Date.now() - 3_600_000);
     owned = await createOwnedApp({ clock });
     fx = await makeW07Fixture(owned.prisma, owned.app.getHttpServer(), clock);
+    clock.set(Date.now());
     superAuth = await fx.bearer(fx.superAdmin);
     committeeAuth = await fx.bearer(fx.homeCommittee);
     otherCommitteeAuth = await fx.bearer(fx.foreignCommittee);
@@ -194,6 +196,82 @@ describe('recovery and phone-change requests reach the review queue', () => {
       .send({ verificationReference: 'queue-test' });
     requireStatus(approval, 409);
     expect(body(approval).detail).toBe('NEW_PHONE_IN_USE');
+  });
+
+  it('names the account holder and lists eligible witnesses to Super Admin only', async () => {
+    const { requester, helper, outsider } = fx;
+    await owned.prisma.user.update({
+      where: { id: outsider.id },
+      data: { accountStatus: 'SUSPENDED' },
+    });
+    requireStatus(
+      await requestSignedIn(requester, { mode: 'LOST_PHONE' }),
+      201,
+    );
+    const mine = (r: Row) =>
+      r.subjectUserId === requester.id && r.mode === 'LOST_PHONE';
+    const names = await owned.prisma.user.findMany({
+      where: { id: { in: [requester.id, helper.id] } },
+      select: { id: true, name: true },
+    });
+    const nameOf = (id: string) => names.find((u) => u.id === id)?.name;
+    const row = (await queue(superAuth)).find(mine);
+    expect(row?.subjectName).toBe(nameOf(requester.id));
+    expect((await queue(committeeAuth)).find(mine)).not.toHaveProperty(
+      'subjectName',
+    );
+
+    const path = `/api/admin/recoveries/${String(row?.id)}`;
+    const witnesses = (auth: string) =>
+      fx.http().get(`${path}/witnesses`).set('Authorization', auth);
+    requireStatus(await witnesses(committeeAuth), 403);
+    const listed = await witnesses(superAuth);
+    requireStatus(listed, 200);
+    const rows = listed.body as Row[];
+    const witness = rows.find((r) => r.id === helper.id);
+    requireCondition(
+      witness?.phone === helper.phone && witness?.name === nameOf(helper.id),
+      'WITNESS_ROW',
+    );
+    // Never earlier than the witness joining, never after the request.
+    const from = new Date(String(witness?.relationshipFrom));
+    const account = await owned.prisma.user.findUniqueOrThrow({
+      where: { id: helper.id },
+      select: { createdAt: true },
+    });
+    expect(from.getTime()).toBeGreaterThanOrEqual(account.createdAt.getTime());
+    expect(from.getTime()).toBeLessThan(
+      new Date(String(row?.createdAt)).getTime(),
+    );
+    for (const id of [
+      requester.id,
+      outsider.id,
+      fx.superAdmin.id,
+      fx.foreignCommittee.id,
+    ]) {
+      expect(rows.some((r) => r.id === id)).toBe(false);
+    }
+
+    const authorize = (attestorId: string, relationshipEstablishedAt: Date) =>
+      fx.http().post(`${path}/authorize`).set('Authorization', superAuth).send({
+        verificationReference: 'queue-test',
+        attestorId,
+        attestationReference: 'محضر 12',
+        relationshipEstablishedAt,
+      });
+    const ineligible = await authorize(outsider.id, from);
+    requireStatus(ineligible, 400);
+    expect(body(ineligible).detail).toBe('WITNESS_NOT_ELIGIBLE');
+    const tooEarly = await authorize(
+      helper.id,
+      new Date(from.getTime() - 1000),
+    );
+    requireStatus(tooEarly, 400);
+    expect(body(tooEarly).detail).toBe('RELATIONSHIP_DATE_INVALID');
+    // Whoever the list offers, on a date it allows, is accepted.
+    const approved = await authorize(helper.id, from);
+    requireStatus(approved, 201);
+    expect(typeof body(approved).setupToken).toBe('string');
   });
 
   it('limits a committee member to the assigned neighborhood', async () => {

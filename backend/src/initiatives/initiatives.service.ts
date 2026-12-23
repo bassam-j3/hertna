@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -97,10 +98,13 @@ interface SafeInitiativeRow {
   updatedAt: Date;
   materialLockedAt: Date | null;
   cancellationReason: string | null;
+  organizerId: string;
 }
 
 @Injectable()
 export class InitiativesService {
+  private readonly logger = new Logger(InitiativesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
@@ -138,6 +142,28 @@ export class InitiativesService {
       decipher.final(),
     ]);
     return plaintext.toString('utf8');
+  }
+
+  /**
+   * The published meeting place. The key comes from JWT_SECRET, so a rotated
+   * secret (or a demo seed run from another machine) leaves an unreadable
+   * copy. The same row keeps the text it was encrypted from, and the caller
+   * has already passed the consent and membership checks, so that is served
+   * instead of failing. Null when no place was written.
+   */
+  private publishedVenue(row: {
+    protectedVenue: Uint8Array | null;
+    location: string;
+  }): string | null {
+    let location = row.location;
+    if (row.protectedVenue) {
+      try {
+        location = this.decryptVenue(Buffer.from(row.protectedVenue));
+      } catch {
+        this.logger.warn('Initiative venue key mismatch; using stored text');
+      }
+    }
+    return location.trim() || null;
   }
 
   // ---------- helpers ----------
@@ -228,14 +254,13 @@ export class InitiativesService {
     neighborhoodId: string,
     organizerId: string,
   ) {
-    if (actor.userId === organizerId) {
-      throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
-    }
-    const user = await this.loadUser(tx, actor.userId);
     // An uninvolved current PILOT Super Admin, or an assigned committee member.
-    if (this.isSuperAdmin(user)) return;
-    const ok = await this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
-    if (!ok) throw new ForbiddenException('INITIATIVE_CURATION_UNAVAILABLE');
+    await this.assertCurator(tx, actor, neighborhoodId);
+    if (actor.userId === organizerId) {
+      throw new ForbiddenException(
+        withDetail('INITIATIVE_CURATION_UNAVAILABLE', 'INITIATIVE_SELF_REVIEW'),
+      );
+    }
   }
 
   private async isAuthorizedNeighborhoodActor(
@@ -249,7 +274,11 @@ export class InitiativesService {
     return this.isAssignedCommittee(tx, actor.userId, neighborhoodId);
   }
 
-  private safeInitiative(row: SafeInitiativeRow, myMembership: string) {
+  private safeInitiative(
+    row: SafeInitiativeRow,
+    myMembership: string,
+    viewerId: string,
+  ) {
     return {
       id: row.id,
       title: row.title,
@@ -277,6 +306,8 @@ export class InitiativesService {
         : null,
       participantCount: row._count?.participants ?? row.participantCount ?? 0,
       myMembership,
+      // Only about the viewer: the organizer is never named to others.
+      organizedByMe: row.organizerId === viewerId,
       scheduledStartAt: row.scheduledStartAt,
       scheduledEndAt: row.scheduledEndAt,
       timeZone: row.timeZone,
@@ -423,6 +454,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...created, _count: { participants: count }, neighborhood },
         membership,
+        actor.userId,
       );
     });
   }
@@ -630,6 +662,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }
@@ -707,6 +740,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }
@@ -784,6 +818,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }
@@ -831,6 +866,7 @@ export class InitiativesService {
         this.safeInitiative(
           { ...init, _count: { participants: count } },
           membership,
+          actor.userId,
         ),
       );
     }
@@ -878,6 +914,7 @@ export class InitiativesService {
     const view = this.safeInitiative(
       { ...init, _count: { participants: count } },
       membership,
+      actor.userId,
     ) as Record<string, unknown>;
     if (!authorized) {
       delete view.moderationStatus;
@@ -924,8 +961,10 @@ export class InitiativesService {
       throw new ForbiddenException('INITIATIVE_VENUE_UNAVAILABLE');
     }
 
-    const location = this.decryptVenue(Buffer.from(init.protectedVenue));
-    return { location, venueVersion: init.venueVersion };
+    return {
+      location: this.publishedVenue(init),
+      venueVersion: init.venueVersion,
+    };
   }
 
   // ---------- join ----------
@@ -1146,6 +1185,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }
@@ -1195,6 +1235,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }
@@ -1322,6 +1363,7 @@ export class InitiativesService {
       return this.safeInitiative(
         { ...updated, _count: { participants: count } },
         membership,
+        actor.userId,
       );
     });
   }

@@ -12,6 +12,7 @@ import {
   SwapStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { OutboxService } from '../outbox/outbox.service';
 import { CreateRatingDto } from './dto/create-rating.dto';
 import { RATING_BROWSE_SELECT } from '../common/projections/resource.projections';
 import { isStructurallySafeAnonymousPost } from '../common/projections/post.projections';
@@ -44,7 +45,10 @@ function isUniqueViolation(error: unknown): boolean {
 
 @Injectable()
 export class RatingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /**
    * One rating per author per verified completed exchange. Author and target
@@ -175,7 +179,7 @@ export class RatingsService {
       if (duplicate) throw new ConflictException(NOT_AVAILABLE);
 
       try {
-        return await tx.rating.create({
+        const { id, ...rating } = await tx.rating.create({
           data: {
             rating: createRatingDto.rating,
             comment: createRatingDto.comment,
@@ -186,6 +190,16 @@ export class RatingsService {
           },
           select: RATING_BROWSE_SELECT,
         });
+        // Only the rated participant is told (A48).
+        await this.outbox.write(tx, {
+          dedupKey: `rating:received:${id}`,
+          eventType: 'RATING_RECEIVED',
+          aggregateType: 'RATING',
+          aggregateId: id,
+          aggregateVersion: 1,
+          purpose: 'EXCHANGE',
+        });
+        return { id, ...rating };
       } catch (error) {
         // The partial unique index is the second defense for concurrent posts.
         if (isUniqueViolation(error)) {

@@ -168,6 +168,14 @@ export class AdminController {
     return this.credentials.getRecovery(req.user, id);
   }
 
+  @Get('recoveries/:id/witnesses')
+  recoveryWitnesses(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.credentials.recoveryWitnesses(req.user, id);
+  }
+
   @Post('recoveries/:id/authorize')
   authorizeRecovery(
     @Request() req: AuthenticatedRequest,

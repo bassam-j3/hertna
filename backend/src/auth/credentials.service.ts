@@ -1163,6 +1163,62 @@ export class CredentialsService {
     }));
   }
 
+  /**
+   * Residents who can vouch for the account holder of one case: the rules of
+   * `buildLostPhoneEvidence`, so everyone listed is acceptable. Names and
+   * phones make this a system-administration read, like the user list.
+   */
+  async recoveryWitnesses(
+    actor: AuthenticatedActor,
+    id: string,
+  ): Promise<unknown[]> {
+    await this.requireCanonicalSuperAdmin(actor);
+    const rc = await this.prisma.recoveryCase.findUnique({
+      where: { id },
+      select: { subjectUserId: true, neighborhoodId: true, createdAt: true },
+    });
+    if (!rc) throw new NotFoundException('ADMIN_RESOURCE_UNAVAILABLE');
+    const before = { lt: rc.createdAt };
+    const rows = await this.prisma.user.findMany({
+      where: {
+        id: { notIn: [rc.subjectUserId, actor.userId] },
+        recordContract: 'PILOT',
+        legacyFrozen: false,
+        admission: 'ADMITTED',
+        accountStatus: 'ACTIVE',
+        archivedAt: null,
+        status: 'active',
+        neighborhoodId: rc.neighborhoodId,
+        createdAt: before,
+        admittedAt: before,
+        phoneVerifiedAt: before,
+      },
+      select: {
+        id: true,
+        name: true,
+        normalizedPhone: true,
+        phone: true,
+        createdAt: true,
+        admittedAt: true,
+        phoneVerifiedAt: true,
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      phone: r.normalizedPhone ?? r.phone,
+      // The earliest relationship date the approval accepts for them.
+      relationshipFrom: new Date(
+        Math.max(
+          ...[r.createdAt, r.admittedAt, r.phoneVerifiedAt].map((d) =>
+            d ? d.getTime() : 0,
+          ),
+        ),
+      ),
+    }));
+  }
+
   async getRecovery(actor: AuthenticatedActor, id: string): Promise<unknown> {
     const rc = await this.prisma.recoveryCase.findUnique({
       where: { id },
@@ -1615,7 +1671,9 @@ export class CredentialsService {
       witness.phoneVerifiedAt === null ||
       witness.admittedAt === null
     ) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
+      throw new BadRequestException(
+        withDetail('ADMIN_RESOURCE_UNAVAILABLE', 'WITNESS_NOT_ELIGIBLE'),
+      );
     }
 
     const attestorPhoneVerifiedAt =
@@ -1626,7 +1684,9 @@ export class CredentialsService {
       attestorId === actor.userId ||
       attestorId === inPersonVerifierId
     ) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
+      throw new BadRequestException(
+        withDetail('ADMIN_RESOURCE_UNAVAILABLE', 'WITNESS_NOT_ELIGIBLE'),
+      );
     }
     // in-person verifier staff jurisdiction
     await this.requireStaffForNeighborhood(actor, rc.neighborhoodId);
@@ -1634,17 +1694,15 @@ export class CredentialsService {
     if (inPersonVerifierId === rc.subjectUserId) {
       throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
     }
-    if (witness.createdAt > relationshipEstablishedAt) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
-    }
-    if (witness.admittedAt > relationshipEstablishedAt) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
-    }
-    if (attestorPhoneVerifiedAt > relationshipEstablishedAt) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
-    }
-    if (relationshipEstablishedAt >= rc.createdAt) {
-      throw new BadRequestException('ADMIN_RESOURCE_UNAVAILABLE');
+    if (
+      witness.createdAt > relationshipEstablishedAt ||
+      witness.admittedAt > relationshipEstablishedAt ||
+      attestorPhoneVerifiedAt > relationshipEstablishedAt ||
+      relationshipEstablishedAt >= rc.createdAt
+    ) {
+      throw new BadRequestException(
+        withDetail('ADMIN_RESOURCE_UNAVAILABLE', 'RELATIONSHIP_DATE_INVALID'),
+      );
     }
 
     return {

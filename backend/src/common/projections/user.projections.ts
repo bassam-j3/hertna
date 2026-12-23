@@ -49,7 +49,13 @@ export const OWNER_PROFILE_SELECT = {
   userType: true,
   receivedRatings: {
     where: VERIFIED_PILOT_RATING,
-    select: { rating: true },
+    select: {
+      rating: true,
+      targetUserId: true,
+      swapItem: {
+        select: { lenderId: true, post: { select: { isAnonymous: true } } },
+      },
+    },
   },
   asLenderSwaps: {
     where: VERIFIED_PILOT_COMPLETION,
@@ -93,11 +99,25 @@ export interface ReputationSummary {
  * and zero counts, never a seeded trust score or a fabricated help total.
  */
 export function reputationSummary(rows: {
-  receivedRatings: { rating: number }[];
+  receivedRatings: {
+    rating: number;
+    targetUserId: string;
+    swapItem: {
+      lenderId: string;
+      post: { isAnonymous: boolean } | null;
+    } | null;
+  }[];
   asLenderSwaps: { id: string }[];
 }): ReputationSummary {
-  const ratingCount = rows.receivedRatings.length;
-  const total = rows.receivedRatings.reduce((sum, row) => sum + row.rating, 0);
+  // The same rule as the public aggregate (`RatingsService.reputationFor`):
+  // what an anonymous requester received counts nowhere (A41).
+  const counted = rows.receivedRatings.filter(
+    (row) =>
+      row.swapItem?.post?.isAnonymous === false ||
+      row.swapItem?.lenderId === row.targetUserId,
+  );
+  const ratingCount = counted.length;
+  const total = counted.reduce((sum, row) => sum + row.rating, 0);
   return {
     ratingAverage:
       ratingCount === 0 ? null : Math.round((total / ratingCount) * 100) / 100,

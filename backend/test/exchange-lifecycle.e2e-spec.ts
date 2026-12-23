@@ -503,7 +503,7 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     expect(satisfied).toHaveLength(2);
   });
 
-  it('blocks completion while a case hold is active', async () => {
+  it('freezes every step while a dispute is open', async () => {
     const postId = await fx.createPost(fx.requester.id, 'W06 case held');
     const swapId = await apply(postId);
     await propose(swapId, {
@@ -515,30 +515,61 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
 
     expect((await handover(swapId, fx.helper, 2)).status).toBe(201);
 
-    await owned.prisma.$transaction([
-      owned.prisma.disputeCase.create({
-        data: {
-          swapId,
-          neighborhoodId: fx.neighborhoodId,
-          openedById: fx.requester.id,
-          purpose: 'ADJUDICATION',
-          phase: 'OPEN',
-          held: true,
-          version: 1,
-        },
-      }),
-      owned.prisma.swapItem.update({
-        where: { id: swapId },
-        data: { caseHeld: true, version: { increment: 1 } },
-      }),
-    ]);
+    const opened = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/disputes`)
+      .set(await bearer(fx.requester))
+      .send({ purpose: 'ADJUDICATION' });
+    expect(opened.status).toBe(201);
 
-    const second = await handover(swapId, fx.requester, 3);
-    expect(second.status).toBe(201);
-    expect(payload(second)).toMatchObject({
-      bothConfirmed: true,
-      completed: false,
+    // The dispute is the reason given, even to an app holding old data.
+    for (const expected of [2, 3]) {
+      const second = await handover(swapId, fx.requester, expected);
+      expect(second.status).toBe(409);
+      expect(payload(second).detail).toBe('CASE_OPEN');
+    }
+    const refused = async (
+      actor: W06Actor,
+      action: string,
+      body: Record<string, unknown>,
+    ) => {
+      const response = await fx
+        .http()
+        .post(`/api/swaps/${swapId}/${action}`)
+        .set(await bearer(actor))
+        .send(body);
+      expect(response.status).toBe(409);
+      expect(payload(response).detail).toBe('CASE_OPEN');
+    };
+    await refused(fx.requester, 'cancel', {});
+    await refused(fx.helper, 'terms', {
+      assistanceKind: 'DONATION',
+      returnRequired: false,
     });
+    const viewOf = async (actor: W06Actor) =>
+      payload(
+        await fx
+          .http()
+          .get(`/api/swaps/${swapId}`)
+          .set(await bearer(actor)),
+      );
+    for (const actor of [fx.requester, fx.helper]) {
+      const view = await viewOf(actor);
+      expect(view.caseHold).toBe(true);
+      expect(view.openCaseId).toBe(payload(opened).id);
+      for (const action of [
+        'handover',
+        'fulfillment',
+        'proposeTerms',
+        'acknowledgeTerms',
+        'cancel',
+      ]) {
+        expect(view.allowedActions).not.toContain(action);
+      }
+    }
+    expect(
+      await owned.prisma.exchangeConfirmation.count({ where: { swapId } }),
+    ).toBe(1);
     const held = await owned.prisma.swapItem.findUniqueOrThrow({
       where: { id: swapId },
     });
@@ -549,6 +580,40 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
       (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
         .status,
     ).toBe('ACCEPTED');
+  });
+
+  it('freezes the return of a loan while a dispute is open', async () => {
+    const postId = await fx.createPost(fx.requester.id, 'W06 held loan');
+    const swapId = await apply(postId);
+    await propose(swapId, {
+      assistanceKind: 'LOAN',
+      returnRequired: true,
+      dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+      conditions: 'W06 held loan',
+    });
+    expect((await accept(swapId, 1, 1)).status).toBe(201);
+    for (const actor of [fx.helper, fx.requester]) {
+      expect((await handover(swapId, actor, 2)).status).toBe(201);
+    }
+    const opened = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/disputes`)
+      .set(await bearer(fx.helper))
+      .send({ purpose: 'ADJUDICATION' });
+    expect(opened.status).toBe(201);
+    const returned = await fx
+      .http()
+      .post(`/api/swaps/${swapId}/fulfillment`)
+      .set(await bearer(fx.requester))
+      .send({ termsVersion: 1 });
+    expect(returned.status).toBe(409);
+    expect(payload(returned).detail).toBe('CASE_OPEN');
+    const view = await fx
+      .http()
+      .get(`/api/swaps/${swapId}`)
+      .set(await bearer(fx.requester));
+    expect(payload(view)).toMatchObject({ status: 'ACTIVE', caseHold: true });
+    expect(payload(view).allowedActions).not.toContain('fulfillment');
   });
 
   it('finishes exchanges left waiting for the removed step, but not loans', async () => {

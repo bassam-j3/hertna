@@ -4,6 +4,7 @@ import {
   type W08Actor,
   type W08Fixture,
 } from './helpers/w08-fixtures';
+import { InitiativesService } from '../src/initiatives/initiatives.service';
 import { MutableUtcClock } from './helpers/test-adapters';
 
 function payload(response: { body: unknown }): Record<string, unknown> {
@@ -135,6 +136,54 @@ describe('W08 initiative lifecycle', () => {
       .set('Authorization', await fx.bearer(HOME_COMMITTEE))
       .send({ materialRevision: 1, expectedVersion: 1 });
     expect(selfApprove.status).toBe(403);
+  });
+
+  it('tells the organizer why, and lets a colleague or Super Admin approve', async () => {
+    const as = async (actor: W08Actor) => ({
+      Authorization: await fx.bearer(actor),
+    });
+    for (const reviewer of [REVIEWER, fx.superAdmin]) {
+      const created = await fx
+        .http()
+        .post('/api/initiatives')
+        .set(await as(HOME_COMMITTEE))
+        .send(initBody({ neighborhoodId: fx.neighborhoodId }));
+      expect(created.status).toBe(201);
+      const id = payload(created).id as string;
+      const decide = async (actor: W08Actor, decision: string) =>
+        fx
+          .http()
+          .post(`/api/initiatives/${id}/${decision}`)
+          .set(await as(actor))
+          .send({ materialRevision: 1, expectedVersion: 1 });
+      const listedFor = async (actor: W08Actor) => {
+        const list = await fx
+          .http()
+          .get('/api/initiatives')
+          .set(await as(actor));
+        return (list.body as Record<string, unknown>[]).find(
+          (row) => row.id === id,
+        );
+      };
+
+      // Both see it waiting; only its organizer is marked as such.
+      expect((await listedFor(HOME_COMMITTEE))?.organizedByMe).toBe(true);
+      expect((await listedFor(reviewer))?.organizedByMe).toBe(false);
+
+      for (const decision of ['approve', 'reject']) {
+        const own = await decide(HOME_COMMITTEE, decision);
+        expect(own.status).toBe(403);
+        expect(payload(own).detail).toBe('INITIATIVE_SELF_REVIEW');
+      }
+      const foreign = await decide(FOREIGN_COMMITTEE, 'approve');
+      expect(foreign.status).toBe(403);
+      expect(payload(foreign)).not.toHaveProperty('detail');
+
+      const approved = await decide(reviewer, 'approve');
+      expect(approved.status).toBe(200);
+      expect(payload(approved).moderationStatus).toBe('APPROVED');
+      expect(await listedFor(REQUESTER)).toBeDefined();
+    }
   });
 
   it('stale materialRevision/expectedVersion 409', async () => {
@@ -293,6 +342,49 @@ describe('W08 initiative lifecycle', () => {
     const venueBody = payload(venueRes);
     expect(venueBody.location).toBeDefined();
     expect(venueBody.venueVersion).toBeDefined();
+    expect(venueBody.location).toBe(body.location);
+  });
+
+  it('GET /venue still answers when the place was encrypted under another JWT_SECRET', async () => {
+    // A rotated secret, or demo data seeded from another machine.
+    const service = owned.app.get<InitiativesService>(
+      InitiativesService,
+    ) as unknown as {
+      venueKey(): Buffer;
+    };
+    const otherSecret = jest
+      .spyOn(service, 'venueKey')
+      .mockReturnValue(Buffer.alloc(32, 7));
+    const body = initBody({ neighborhoodId: fx.neighborhoodId });
+    const createRes = await fx
+      .http()
+      .post('/api/initiatives')
+      .set('Authorization', await fx.bearer(HOME_COMMITTEE))
+      .send(body);
+    otherSecret.mockRestore();
+    expect(createRes.status).toBe(201);
+    const initId = payload(createRes).id as string;
+    await fx
+      .http()
+      .post(`/api/initiatives/${initId}/approve`)
+      .set('Authorization', await fx.bearer(REVIEWER))
+      .send({ materialRevision: 1, expectedVersion: 1 });
+    const joinRes = await fx
+      .http()
+      .put(`/api/initiatives/${initId}/membership`)
+      .set('Authorization', await fx.bearer(REQUESTER))
+      .send();
+    expect(joinRes.status).toBe(200);
+    const readVenue = async (actor: W08Actor) =>
+      fx
+        .http()
+        .get(`/api/initiatives/${initId}/venue`)
+        .set('Authorization', await fx.bearer(actor));
+    const recovered = await readVenue(REQUESTER);
+    expect(recovered.status).toBe(200);
+    expect(payload(recovered).location).toBe(body.location);
+    // The rules on who may read it are unchanged.
+    expect((await readVenue(OUTSIDER)).status).toBe(403);
   });
 
   it('deny non-member venue retrieval 403', async () => {

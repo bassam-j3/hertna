@@ -48,6 +48,11 @@ describe('Arabic notification copy', () => {
       LOAN_DUE_SOON: 'URGENT',
       LOAN_DUE_DATE: 'URGENT',
       LOAN_OVERDUE: 'URGENT',
+      RATING_RECEIVED_1: 'SYSTEM',
+      RATING_RECEIVED_2: 'SYSTEM',
+      RATING_RECEIVED_3: 'SYSTEM',
+      RATING_RECEIVED_4: 'SYSTEM',
+      RATING_RECEIVED_5: 'SYSTEM',
     });
     expect(FALLBACK_COPY.type).toBe('SYSTEM');
   });

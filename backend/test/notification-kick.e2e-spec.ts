@@ -144,6 +144,131 @@ describe('Notifications are delivered right after the action', () => {
     expect(await unread(requester)).toBe(before + 2);
   });
 
+  describe('a rating reaches the rated participant', () => {
+    const post = async (actor: W06Actor, path: string, body: Body) => {
+      const response = await fx
+        .http()
+        .post(path)
+        .set(await bearer(actor))
+        .send(body);
+      expect(response.status).toBe(201);
+      return response.body as Body;
+    };
+    const read = async (actor: W06Actor, path: string) => {
+      const response = await fx
+        .http()
+        .get(path)
+        .set(await bearer(actor));
+      expect(response.status).toBe(200);
+      return response.body as Body;
+    };
+    const completedExchange = async (request: Body) => {
+      const created = await post(requester, '/api/posts', {
+        category: 'أدوات',
+        ...request,
+      });
+      const swapId = String(
+        (await post(helper, '/api/swaps', { postId: created.id })).id,
+      );
+      await post(helper, `/api/swaps/${swapId}/terms`, {
+        assistanceKind: 'SERVICE',
+        returnRequired: false,
+      });
+      await post(requester, `/api/swaps/${swapId}/accept`, { termsVersion: 1 });
+      for (const actor of [helper, requester]) {
+        await post(actor, `/api/swaps/${swapId}/handover`, { termsVersion: 1 });
+      }
+      // Setup only: let the exchange's own notices land before counting.
+      const deadline = Date.now() + 5000;
+      while (
+        (await owned.prisma.outboxEvent.count({
+          where: { status: { in: ['PENDING', 'PROCESSING'] } },
+        })) > 0 &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return swapId;
+    };
+    const reputation = async (actor: W06Actor) => {
+      const me = await read(actor, '/api/auth/me');
+      return [me.ratingAverage, me.ratingCount];
+    };
+
+    it('notifies B, counts it unread, and shows score and comment', async () => {
+      const swapId = await completedExchange({
+        title: 'طلب تجريبي للتقييم',
+        description: 'rating synthetic',
+      });
+      const copy = NOTICE_COPY.RATING_RECEIVED_4;
+      const before = await unread(helper);
+      const authorBefore = await unread(requester);
+      await post(requester, '/api/ratings', {
+        swapId,
+        rating: 4,
+        comment: 'مساعدة ممتازة',
+      });
+
+      const [notice, ...rest] = await waitFor(helper, copy.title, 0);
+      expect(rest).toEqual([]);
+      expect(notice).toMatchObject({
+        title: 'تلقّيت تقييماً جديداً',
+        message: copy.message,
+        read: false,
+        deepLink: `/exchanges/${swapId}`,
+      });
+      expect(copy.message).toContain('4 من 5');
+      expect(await unread(helper)).toBe(before + 1);
+      // The author is not told about their own rating.
+      expect(await unread(requester)).toBe(authorBefore);
+
+      const given = { rating: 4, comment: 'مساعدة ممتازة' };
+      const helperView = await read(helper, `/api/swaps/${swapId}`);
+      expect(helperView.ratings).toMatchObject({
+        received: given,
+        given: null,
+      });
+      const authorView = await read(requester, `/api/swaps/${swapId}`);
+      expect(authorView.ratings).toMatchObject({ received: null, given });
+      expect(await reputation(helper)).toEqual([4, 1]);
+    });
+
+    it('tells an anonymous requester without touching their public score', async () => {
+      const swapId = await completedExchange({
+        title: 'طلب مجهول للتقييم',
+        description: 'anonymous rating synthetic',
+        isAnonymous: true,
+      });
+      const score = await reputation(requester);
+      const copy = NOTICE_COPY.RATING_RECEIVED_2;
+      await post(helper, '/api/ratings', {
+        swapId,
+        rating: 2,
+        comment: 'تعليق على طلب مجهول',
+      });
+      const notices = await waitFor(requester, copy.title, 0);
+      expect(notices.map((row) => row.message)).toEqual([copy.message]);
+      const own = await read(requester, `/api/swaps/${swapId}`);
+      expect(own.ratings).toMatchObject({
+        received: { rating: 2, comment: 'تعليق على طلب مجهول' },
+      });
+      expect(await reputation(requester)).toEqual(score);
+
+      // Nothing the helper or the public can read names the requester.
+      const helperView = await read(helper, `/api/swaps/${swapId}`);
+      const { name } = await owned.prisma.user.findUniqueOrThrow({
+        where: { id: requester.id },
+        select: { name: true },
+      });
+      for (const secret of [requester.id, name, requester.phone]) {
+        expect(JSON.stringify(helperView)).not.toContain(secret);
+      }
+      expect(JSON.stringify(await read(helper, '/api/ratings'))).not.toContain(
+        'تعليق على طلب مجهول',
+      );
+    });
+  });
+
   it('keeps unread-count owner-scoped and in step with read-all', async () => {
     const markAll = await fx
       .http()

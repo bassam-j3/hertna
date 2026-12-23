@@ -79,12 +79,24 @@ const PARTICIPANT_SNAPSHOT_INCLUDE = {
   confirmations: true,
   termsAcknowledgments: true,
   obligations: { where: { status: 'OPEN' }, select: { id: true } },
+  cases: { where: { held: true }, select: { id: true }, take: 1 },
+  ratings: {
+    where: { recordContract: 'PILOT', legacyFrozen: false },
+    select: {
+      rating: true,
+      comment: true,
+      createdAt: true,
+      authorId: true,
+      targetUserId: true,
+    },
+  },
 } satisfies Prisma.SwapItemInclude;
 
 type ParticipantSwap = Prisma.SwapItemGetPayload<{
   include: typeof PARTICIPANT_SNAPSHOT_INCLUDE;
 }>;
 type ParticipantTerms = ParticipantSwap['terms'][number];
+type ParticipantRating = ParticipantSwap['ratings'][number];
 
 @Injectable()
 export class SwapsService {
@@ -135,6 +147,15 @@ export class SwapsService {
     }
   }
 
+  /** An open dispute freezes every ordinary step until it is resolved (A48). */
+  private assertNotHeld(swap: { caseHeld: boolean }) {
+    if (swap.caseHeld) {
+      throw new ConflictException(
+        withDetail('SWAP_RESOURCE_UNAVAILABLE', 'CASE_OPEN'),
+      );
+    }
+  }
+
   private async getUser(userId: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!u) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
@@ -176,32 +197,43 @@ export class SwapsService {
       swap.status !== SwapStatus.CANCELLED
     ) {
       if (swap.status === SwapStatus.PENDING) {
-        if (role === 'requester' && !swap.caseHeld) {
-          allowedActions.push('accept', 'decline');
-        }
-        if (role === 'helper') {
-          allowedActions.push('proposeTerms');
-          if (!swap.caseHeld) allowedActions.push('withdraw');
+        if (!swap.caseHeld) {
+          allowedActions.push(
+            ...(role === 'requester'
+              ? ['accept', 'decline']
+              : ['proposeTerms', 'withdraw']),
+          );
         }
       } else {
-        if (role === 'helper') allowedActions.push('proposeTerms');
+        if (role === 'helper' && !swap.caseHeld) {
+          allowedActions.push('proposeTerms');
+        }
         const latestVersion =
           swap.terms && swap.terms.length > 0
             ? swap.terms[swap.terms.length - 1].version
             : 0;
-        if (currentVersion && latestVersion > currentVersion) {
+        if (
+          !swap.caseHeld &&
+          currentVersion &&
+          latestVersion > currentVersion
+        ) {
           const ownAck = (swap.termsAcknowledgments ?? []).some(
             (a) =>
               a.participantId === userId && a.termsVersion === latestVersion,
           );
           if (!ownAck) allowedActions.push('acknowledgeTerms');
         }
-        if (swap.status === SwapStatus.ACCEPTED && !ownHandover) {
+        if (
+          swap.status === SwapStatus.ACCEPTED &&
+          !swap.caseHeld &&
+          !ownHandover
+        ) {
           allowedActions.push('handover');
         }
         // Only a loan has a step after the handover: the confirmed return.
         if (
           swap.status === SwapStatus.ACTIVE &&
+          !swap.caseHeld &&
           !ownFulfillment &&
           (swap.currentAcceptedTerms?.returnRequired ||
             (swap.obligations?.length ?? 0) > 0)
@@ -279,6 +311,20 @@ export class SwapsService {
 
     const proposedTerms = mapTermsFull(latestTerms);
 
+    // Shown to the two participants only, and by role, never by name: this is
+    // how an anonymous requester sees a rating that stays out of every public
+    // list and average (A41).
+    const ratingWhere = (match: (r: ParticipantRating) => boolean) => {
+      const row = (swap.ratings ?? []).find(match);
+      return row
+        ? {
+            rating: row.rating,
+            comment: row.comment,
+            createdAt: row.createdAt,
+          }
+        : null;
+    };
+
     const termsHistory = (swap.terms ?? []).map((t) => ({
       version: t.version,
       assistanceKind: t.assistanceKind,
@@ -316,6 +362,11 @@ export class SwapsService {
           .map((c) => aliasOf(c.participantId)),
       },
       caseHold: swap.caseHeld,
+      openCaseId: swap.caseHeld ? (swap.cases?.[0]?.id ?? null) : null,
+      ratings: {
+        received: ratingWhere((r) => r.targetUserId === userId),
+        given: ratingWhere((r) => r.authorId === userId),
+      },
       allowedActions,
       termsHistory,
       createdAt: swap.createdAt,
@@ -555,6 +606,7 @@ export class SwapsService {
       const role = this.roleOf(swap, userId);
       if (role !== 'helper')
         throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (
         swap.status === SwapStatus.COMPLETED ||
@@ -649,11 +701,10 @@ export class SwapsService {
       }
       if (swap.status !== SwapStatus.PENDING)
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       if (expectedVersion !== undefined && swap.version !== expectedVersion) {
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
       }
-      if (swap.caseHeld)
-        throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
 
       // lock post
       if (swap.postId) await this.lockPost(tx, swap.postId);
@@ -795,6 +846,7 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       const role = this.roleOf(swap, userId);
       if (!role) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (
         swap.status !== SwapStatus.ACCEPTED &&
@@ -895,6 +947,7 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       const role = this.roleOf(swap, userId);
       if (!role) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (
         swap.status !== SwapStatus.ACCEPTED &&
@@ -995,6 +1048,7 @@ export class SwapsService {
       if (swap.status === SwapStatus.COMPLETED) {
         return this.alreadyCompleted();
       }
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (swap.status !== SwapStatus.ACTIVE) {
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
@@ -1057,7 +1111,7 @@ export class SwapsService {
         },
       });
       const both = fulfills.length >= 2;
-      if (both && !swap.caseHeld) {
+      if (both) {
         // satisfy all open obligations for this swap first
         const borrowerFulfillment = fulfills.find(
           (f) => f.participantId === swap.borrowerId,
@@ -1110,7 +1164,7 @@ export class SwapsService {
         recorded: true,
         phase: 'FULFILLMENT',
         bothConfirmed: both,
-        completed: both && !swap.caseHeld,
+        completed: both,
       };
     });
   }
@@ -1144,6 +1198,7 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       if (swap.lenderId !== userId)
         throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (swap.status !== SwapStatus.PENDING)
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
@@ -1174,6 +1229,7 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       if (swap.borrowerId !== userId)
         throw new ForbiddenException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (swap.status !== SwapStatus.PENDING)
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
@@ -1204,10 +1260,9 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       const role = this.roleOf(swap, userId);
       if (!role) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+      this.assertNotHeld(swap);
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (swap.status !== SwapStatus.ACCEPTED)
-        throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
-      if (swap.caseHeld)
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
       // first handover claim blocks
       const handoverCount = await tx.exchangeConfirmation.count({

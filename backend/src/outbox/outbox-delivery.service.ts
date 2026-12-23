@@ -49,7 +49,21 @@ export interface NoticeCopy {
 // here, while event and notification types stay machine codes. Exchange
 // events reach both participants, so the wording stays role-neutral. Rows
 // written before this change keep their original English text.
+const RATING_COPY = Object.fromEntries(
+  [1, 2, 3, 4, 5].map((score): [string, NoticeCopy] => [
+    `RATING_RECEIVED_${score}`,
+    {
+      title: 'تلقّيت تقييماً جديداً',
+      message: `قيّمك الطرف الآخر بدرجة ${score} من 5 في مبادلة مكتملة، والتفاصيل في صفحة المبادلة.`,
+      type: 'SYSTEM',
+    },
+  ]),
+);
+
 export const NOTICE_COPY: Record<string, NoticeCopy> = {
+  // The score is part of the event type so that a retried delivery, which
+  // knows only that type, writes the same text.
+  ...RATING_COPY,
   SWAP_APPLICATION_CREATED: {
     title: 'عرض مساعدة جديد',
     message: 'قُدّم عرض مساعدة جديد في مبادلة تشارك فيها.',
@@ -541,6 +555,35 @@ export class OutboxDeliveryService {
         }
       }
       return plans;
+    }
+
+    // A rating is news for the rated participant only, never for its author.
+    if (event.aggregateType === 'RATING') {
+      const rating = await tx.rating.findUnique({
+        where: { id: event.aggregateId },
+        select: {
+          rating: true,
+          targetUserId: true,
+          swapItem: {
+            select: { id: true, version: true, recordContract: true },
+          },
+        },
+      });
+      const swap = rating?.swapItem;
+      if (!rating || swap?.recordContract !== 'PILOT' || !swap.version) {
+        throw new UnsupportedAggregateError();
+      }
+      return [
+        {
+          recipientId: rating.targetUserId,
+          aggregateType: 'EXCHANGE',
+          aggregateId: swap.id,
+          aggregateVersion: swap.version,
+          eventType: `RATING_RECEIVED_${rating.rating}`,
+          dueVersion: null,
+          deadlineAt: null,
+        },
+      ];
     }
 
     if (event.aggregateType === 'CONSENT_GRANT') {
