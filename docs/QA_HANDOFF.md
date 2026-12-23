@@ -45,7 +45,7 @@ enter real personal data.
 | --- | --- | --- | --- |
 | `user` (مستخدم) | 6 QA: أبو خالد، أم سامر (الميدان)، سامي (المزة)، ليلى (الشعلان)، رنا (الحاضر - حماة)، نور (القصور - حماة) | web + mobile | requests, applying, exchanges, consent, disputes, ratings, notifications |
 | `user`, lifecycle demo | 2: تجريبي — وليد، تجريبي — هالة (الميدان) | web + mobile | the seeded rated exchange and dispute/appeal only; not for general QA |
-| `committee` (عضو لجنة) | 1, assigned to الميدان | web | moderation of the assigned neighborhood only, initiative curation and review, dispute handling |
+| `committee` (عضو لجنة) | 1, assigned to الميدان | web | moderation of the assigned neighborhood only, initiative curation and review (not of initiatives they created: Super Admin approves those), dispute handling |
 | `super_admin` (مدير النظام) | 2 | web | invitations, roles, blocking, appeals, second-reviewer approvals |
 
 Two super_admins exist on purpose: appeals and initiative approval need a

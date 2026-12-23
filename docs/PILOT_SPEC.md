@@ -76,7 +76,7 @@ Store refresh hashes and consumed-token lineage. Reuse revokes the affected sess
 | Own authenticated profile | Own verified phone/account facts, current sessions/capabilities where needed | Password hash, challenge/refresh/reset secrets, unrestricted internal user records |
 | Unrelated authenticated browse | REQUEST fields, canonical neighborhood/centroid, distance band, truthful availability | Phone, private user/post coordinates, precise meeting/venue data |
 | Anonymous request browse, detail, favorites, alerts, nested objects | Author-written title/description (A42) or generated structured content; no identifying author fields | Author/account IDs, names, avatars, profile/rating links, personal aggregates, photos, tags/location strings |
-| Participant exchange list/detail | Exchange aliases, own role, status, accepted terms, confirmations, case hold, allowed actions | Automatically embedded counterpart phone/name/avatar/meeting point or unrestricted `User` objects |
+| Participant exchange list/detail | Exchange aliases, own role, status, accepted terms, confirmations, case hold with its open case ID, ratings received and given (score, comment), allowed actions | Automatically embedded counterpart phone/name/avatar/meeting point or unrestricted `User` objects |
 | Authorized counterpart disclosure read | Only independently granted scopes, matching current data versions and state | Reciprocal or assumed consent; private profile link that expands the identity grant |
 | Moderation lists | Minimal scoped identifiers/coarse facts and case metadata needed for work | Automatic private files/contact/location via global or committee role |
 | Evidence read | Assigned reviewer original, or explicit shared/redacted participant variant | Public URLs, bucket keys, restricted originals in counterpart lists |
@@ -126,11 +126,11 @@ Confirmations record participant, phase (`HANDOVER`/`FULFILLMENT`), accepted ter
 | ACTIVE loan / report return (`fulfillment`) | Each participant for self | Actual return; current accepted terms | First stays ACTIVE; both yield COMPLETED if no case/appeal hold; request FULFILLED |
 | ACCEPTED with claim or ACTIVE / ordinary cancel | Neither | Handover reported | Denied; use dispute/return process |
 | Nonterminal / open dispute | Participant; authorized staff intake for verified claimant | Exchange linkage, jurisdiction, assignment/conflict rules | Case hold; swap lifecycle unchanged |
-| Under case hold / evidence, handover or return statement | Participant for self or assigned supervised recorder | Authorized actual statement, private evidence policy | Record only; no ordinary completion/reassignment |
+| Under case hold / evidence or supervised statement | Participant for evidence; assigned supervised recorder for statements | Authorized actual statement, private evidence policy | Record only; no ordinary completion/reassignment. Every ordinary participant step is refused with `CASE_OPEN` (A48) |
 | Under case hold / final outcome | Assigned moderation module | Appeal requirements complete; truthful statements; locked current exchange | Resume or justified unfulfilled CANCELLED; successful completion only via verified bilateral lifecycle evidence |
 | COMPLETED/CANCELLED / lifecycle command | Nobody | Terminal | Denied; no resurrection or terms/consent renewal |
 
-A case held on ACCEPTED may collect handover evidence; RESUME then applies a handover both sides confirmed (A45). Final reconciliation applies permitted stages in order, never a direct ACCEPTED-to-COMPLETED jump. Terminal case/history reports may be recorded without changing terminal swap status; they do not revive matching or consent.
+A case held on ACCEPTED may collect supervised handover evidence; RESUME then applies a handover both sides confirmed (A45, A48). Final reconciliation applies permitted stages in order, never a direct ACCEPTED-to-COMPLETED jump. Terminal case/history reports may be recorded without changing terminal swap status; they do not revive matching or consent.
 
 All request availability, swap status, confirmations, case holds, grants, and transactional notification events use one shared locking/version discipline. Parent request lock precedes swap/case rows; stable child lock ordering prevents competing winners, accept/cancel races, dispute/complete races, and lost acknowledgments. Reads followed by unconditional update-by-ID are insufficient. Persist database uniqueness as a second defense. Stale/conflicting versions return 409 with safe current state; clients refetch, not fabricate success.
 
@@ -163,7 +163,7 @@ An `ExchangeObligation` tracks required return and actual verified return indepe
 
 ### Ratings and real metrics
 
-One integer 1-5 counterpart rating per author per verified COMPLETED exchange. Derive target from authenticated participation; reject unrelated/self/cancelled/unfulfilled/duplicate ratings and out-of-range/fractional values. Require exchange ID. Completed-help count counts verified completed exchanges where the user was helper; rating mean/count use actual eligible ratings. Empty mean is null, count/help count is zero. Phone verification is not trustworthiness. Anonymous browse suppresses personal aggregates, author-linked ratings/comments, and profile traversal. Legacy unilateral COMPLETED statuses or synthetic defaults are not verified completion; quarantine ambiguous ratings/history from successful metrics.
+One integer 1-5 counterpart rating per author per verified COMPLETED exchange. Derive target from authenticated participation; reject unrelated/self/cancelled/unfulfilled/duplicate ratings and out-of-range/fractional values. Require exchange ID. Completed-help count counts verified completed exchanges where the user was helper; rating mean/count use actual eligible ratings. Empty mean is null, count/help count is zero. The rated person, and nobody else, is notified (A48). Phone verification is not trustworthiness. Anonymous browse suppresses personal aggregates, author-linked ratings/comments, and profile traversal. Legacy unilateral COMPLETED statuses or synthetic defaults are not verified completion; quarantine ambiguous ratings/history from successful metrics.
 
 ### Durable media and private evidence
 
@@ -233,6 +233,7 @@ Common mutation contract: actor from authenticated server context; validated whi
 | `POST /auth/recovery/request`, `POST /auth/credentials/setup` | Generic supervised intake, single-use authorized proof/reset completion; no account enumeration |
 | `POST /admin/invitations` | Super Admin only; normalized phone, neighborhood; secret delivered once through supervised process, audit redacted |
 | `POST /admin/phone-challenges`, `POST /admin/phone-challenges/:id/verify` | Authorized supervised delivery/verification; account/purpose binding, bounded attempts, no reusable verified flag |
+| `GET /admin/recoveries/:id/witnesses` | Super Admin; residents of the case's neighborhood the approval would accept as witness: ID, name, phone, earliest accepted relationship date |
 | `POST /admin/recoveries/:id/authorize` | Super Admin; minimal verified proof/independent attestation; issues claimant-only single-use setup authority |
 | `POST /admin/phone-changes/:id/authorize`, `POST /auth/phone-change/complete` | Existing/new proof or lost-phone process; atomic unique change, revocation/version invalidation |
 | `PATCH /admin/users/:id/role`, `PUT /admin/users/:id/neighborhood-assignments` | Super Admin exclusive; validated target and assignments, current authorization checked |
@@ -251,7 +252,7 @@ Cookie CSRF acquisition is `GET /auth/csrf` with non-secret token bound to pre-a
 | `POST /swaps/:id/terms` | Helper immutable proposal/amendment; kind inherited from the request (A46); accepted current version remains until bilateral agreement |
 | `POST /swaps/:id/accept` | Requester accepts exact `termsVersion` and current swap/request version; atomic winner/competitor transaction |
 | `POST /swaps/:id/terms/:version/acknowledgments` | Self acknowledgment of exact amendment, no participant-ID spoofing |
-| `POST /swaps/:id/handover`, `POST /swaps/:id/fulfillment` | Self actual statement on accepted terms version; ordered bilateral progression, record-only under case hold. `fulfillment` is the return of a loan; for a donation/service it is a deprecated no-op kept for older apps (A45) |
+| `POST /swaps/:id/handover`, `POST /swaps/:id/fulfillment` | Self actual statement on accepted terms version; ordered bilateral progression, refused with `CASE_OPEN` under case hold (A48). `fulfillment` is the return of a loan; for a donation/service it is a deprecated no-op kept for older apps (A45) |
 | `POST /swaps/:id/withdraw`, `/decline`, `/cancel` | Actor-specific stage-aware reasoned command; /cancel only before any handover claim |
 | `PUT /swaps/:id/disclosures/:scope` | Own identity/phone/current-data or chosen meeting snapshot revision; no auto-grant |
 | `PUT /swaps/:id/consents/:scope`, `DELETE /swaps/:id/consents/:scope` | Own directional grant/revocation bound to explicit data version; no reciprocal effect |

@@ -210,7 +210,7 @@ Requested by the product owner on 2026-12-23. Supersedes the separate fulfillmen
 
 A loan keeps one more step, the return, because the handover starts a loan rather than ending it. It stays ACTIVE until both confirm the return, so due-date reminders and disputes about unreturned items keep working. The apps call this step "تأكيد الإرجاع"; it uses the existing fulfillment records and route.
 
-While a case holds an exchange, handover statements are recorded only; if the case ends in RESUME, a handover confirmed by both sides then takes effect. Exchanges that were waiting for the removed step are finished by a background job. Older apps that still send it get a success answer without effect.
+While a case holds an exchange, the participants' own statements are refused (A48); if the case ends in RESUME, a handover both sides had confirmed then takes effect. Exchanges that were waiting for the removed step are finished by a background job. Older apps that still send it get a success answer without effect.
 
 ### A46 — The requester chooses the kind of help (2026-12-23)
 
@@ -224,6 +224,15 @@ Requested by the product owner on 2026-12-23. Supersedes the "no kind selector a
 ### A47 — Reference neighborhoods of four governorates (2026-12-23)
 
 Requested by the product owner on 2026-12-23. The pilot list covers Damascus (with adjoining towns such as جرمانا and صحنايا), Homs, Aleppo and Hama, in `backend/src/neighborhoods/reference-neighborhoods.ts`. Centers are coarse public ones from OpenStreetMap (© OpenStreetMap contributors, ODbL), rounded to about 100 m; the four rows marked `estimated` (مشروع دمر، الحمرا في حمص، الشهباء في حلب، الكرامة في حماة) are not mapped there by name and were placed by hand. `scripts/sync-neighborhoods.ts` adds the list to a database in use without touching any other data. A12 and A32 are unchanged: distances stay centroid bands, with no GPS.
+
+### A48 — An open dispute freezes the exchange; ratings reach the rated person (2026-12-23)
+
+Requested by the product owner on 2026-12-23. While a dispute is open, no participant step is offered or accepted: terms, acceptance, withdrawal, cancellation, handover and return are refused with 409 and the detail `CASE_OPEN`, and `allowedActions` leaves them out. This replaces the "recorded only" rule for the participants' own statements. A statement supervised by an assigned recorder is still recorded inside the case. RESUME lifts the freeze. Both apps show «التبادل مجمّد مؤقتاً لوجود نزاع مفتوح بانتظار قرار اللجنة» and link to the open dispute (`openCaseId`).
+
+- A rating notifies the rated person only («تلقّيت تقييماً جديداً» with the score). The notice names nobody; the comment is read on the exchange, whose snapshot carries `ratings.received` and `ratings.given`. What an anonymous requester receives reaches them privately but counts in no average, including the one on their own profile (A41).
+- The creator of an initiative never reviews it. The refusal carries `INITIATIVE_SELF_REVIEW`, and `organizedByMe` lets the web say so before anyone tries. Any other committee member of the neighborhood, or Super Admin, decides.
+- The witness for a lost phone is chosen from the residents the approval would accept (`GET /admin/recoveries/:id/witnesses`, Super Admin only). The witness's phone verification time is read from the server's record, not typed.
+- A meeting place written under another `JWT_SECRET` cannot be decrypted. The server then answers with the initiative's stored location instead of an error.
 
 ## Previously confirmed scope
 

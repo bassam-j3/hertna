@@ -54,7 +54,7 @@ Never commit them.
 | `DEPLOYMENT_TIER` | yes | `staging` for the QA/defense release |
 | `DATABASE_URL` | yes | Neon **pooled** connection string (host contains `-pooler`), `sslmode=require`. Runtime only. |
 | `DIRECT_DATABASE_URL` | yes | Neon **direct** (non-pooled) connection string, used **only** by `prisma migrate deploy`. |
-| `JWT_SECRET` | yes | generated (e.g. `openssl rand -hex 64`). Never the sample value or another environment's value. |
+| `JWT_SECRET` | yes | generated (e.g. `openssl rand -hex 64`). Never the sample value or another environment's value. Rotating it makes stored initiative meeting places undecryptable; the server then shows the initiative's location text (A48). |
 | `CORS_ORIGINS` | yes | the exact Render HTTPS origin (e.g. `https://<service>.onrender.com`). No `*`, no localhost. |
 | `COOKIE_SECURE` | yes | exactly `true`. The API refuses to boot otherwise. |
 | `S3_ENDPOINT` | yes | `https://<account-id>.r2.cloudflarestorage.com` |
