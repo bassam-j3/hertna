@@ -1,3 +1,5 @@
+import type { AssistanceKind } from '../types';
+
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'نشط',
   CONSUMED: 'مستهلك',
@@ -34,9 +36,18 @@ const VISIBILITY_LABELS: Record<string, string> = {
 };
 
 const ASSISTANCE_LABELS: Record<string, string> = {
-  LOAN: 'استعارة',
+  LOAN: 'إعارة',
   DONATION: 'تبرع',
   SERVICE: 'خدمة',
+};
+
+/** In the order the request form offers them. */
+export const ASSISTANCE_TYPES: AssistanceKind[] = ['DONATION', 'LOAN', 'SERVICE'];
+
+export const ASSISTANCE_ICONS: Record<AssistanceKind, string> = {
+  DONATION: 'redeem',
+  LOAN: 'sync_alt',
+  SERVICE: 'handshake',
 };
 
 const ACCOUNT_STATUS_LABELS: Record<string, string> = {

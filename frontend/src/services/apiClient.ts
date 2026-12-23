@@ -142,6 +142,11 @@ const DETAIL_MESSAGES: Record<string, string> = {
   CATEGORY_REQUIRED: 'اختر فئة الطلب.',
   DESCRIPTION_INVALID: 'تفاصيل الطلب غير صالحة. راجع النص وأعد المحاولة.',
   NEIGHBORHOOD_INVALID: 'الحي المختار غير متاح. اختر حياً من القائمة.',
+  ASSISTANCE_TYPE_INVALID: 'اختر نوع المساعدة المطلوبة.',
+  ASSISTANCE_TYPE_LOCKED:
+    'لا يمكن تغيير نوع المساعدة وهناك عروض بانتظار ردك.',
+  ASSISTANCE_TYPE_MISMATCH:
+    'صاحب الطلب هو من يحدد نوع المساعدة. أعد تحميل الصفحة ثم أرسل الشروط.',
   ANONYMOUS_MEDIA_NOT_ALLOWED:
     'لا يمكن إرفاق صورة أو وسوم أو موقع بطلب مجهول، لأنها قد تكشف هويتك.',
   PHOTO_TYPE_UNSUPPORTED: 'نوع الصورة غير مدعوم. استخدم JPG أو PNG أو WEBP.',

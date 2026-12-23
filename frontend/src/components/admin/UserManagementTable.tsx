@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { NeighborhoodBrowser } from '../ui/NeighborhoodPicker';
 import { AdminService } from '../../services/adminService';
 import { errorMessage } from '../../services/apiClient';
 import { roleLabel } from '../../utils/roles';
@@ -273,9 +274,11 @@ export function UserManagementTable() {
                       {assignmentsError}
                     </p>
                   )}
-                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                    {neighborhoods.map((row) => (
-                      <label key={row.id} className="flex items-center gap-2 rounded-xl bg-card px-3 py-2 text-xs">
+                  <div className="mt-2 max-h-96 overflow-y-auto p-1">
+                    <NeighborhoodBrowser
+                      neighborhoods={neighborhoods}
+                      renderRow={(row) => (
+                      <label className="flex items-center gap-2 rounded-xl bg-card px-3 py-2 text-xs">
                         <input
                           type="checkbox"
                           checked={selectedNeighborhoods.includes(row.id)}
@@ -289,7 +292,8 @@ export function UserManagementTable() {
                         />
                         {row.name} — {row.city}
                       </label>
-                    ))}
+                      )}
+                    />
                   </div>
                   <button
                     type="button"

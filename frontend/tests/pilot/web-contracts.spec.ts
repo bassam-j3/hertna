@@ -355,7 +355,14 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       const dialog = rPage.getByRole('dialog');
       await dialog.getByLabel('عنوان الطلب').fill(title);
       await dialog.getByLabel('تفاصيل مفيدة').fill('طلب تجريبي اصطناعي للاختبار.');
-      await expect(dialog.getByLabel('الحي')).toHaveValue(pilot.neighborhoodId);
+      await expect(dialog.getByRole('button', { name: /^الحي: / })).toHaveAttribute(
+        'data-value',
+        pilot.neighborhoodId,
+      );
+      // The type of help is the requester's to state; nothing is assumed.
+      await dialog.getByRole('button', { name: 'نشر الطلب' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('اختر نوع المساعدة المطلوبة.');
+      await dialog.locator('label', { hasText: 'تبرع' }).click();
       const created = rPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/posts$/));
       await dialog.getByRole('button', { name: 'نشر الطلب' }).click();
       const createdResponse = await created;
@@ -373,6 +380,7 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       await anonDialog.getByRole('switch', { name: 'طلب مجهول الهوية' }).check();
       await expect(anonDialog.getByText('يُخفي اسمك ورقم هاتفك وصورتك الشخصية')).toBeVisible();
       await expect(anonDialog.getByText('لا يمكن إرفاق صورة بطلب مجهول')).toBeVisible();
+      await anonDialog.locator('label', { hasText: 'إعارة' }).click();
       await anonDialog.getByLabel('عنوان الطلب').fill(anonymousTitle);
       await anonDialog.getByLabel('تفاصيل مفيدة').fill(anonymousDescription);
       const anonCreated = rPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/posts$/));
@@ -383,10 +391,13 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       expect(anonPayload).toEqual({
         ...namedPayload,
         isAnonymous: true,
+        assistanceType: 'LOAN',
         title: anonymousTitle,
         description: anonymousDescription,
       });
+      expect(namedPayload.assistanceType).toBe('DONATION');
       expect(Object.keys(anonPayload).sort()).toEqual([
+        'assistanceType',
         'category',
         'description',
         'isAnonymous',
@@ -411,6 +422,7 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       await hPage.reload();
       const card = hPage.getByRole('button', { name: `فتح الطلب: ${title}` });
       await expect(card).toBeVisible();
+      await expect(card).toContainText('تبرع');
       await card.click();
       const applied = hPage.waitForResponse((row) => isApi(row, 'POST', /^\/api\/swaps$/));
       await hPage.getByRole('button', { name: 'تقدّم للمساعدة' }).click();
@@ -453,7 +465,10 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       expect(JSON.stringify(helperRows)).not.toContain(postId);
 
       await hCard.getByRole('button', { name: 'اقتراح شروط', exact: true }).click();
-      await hCard.getByLabel('نوع المساعدة').selectOption('DONATION');
+      // The requester's type is shown locked, with no return date to fill in.
+      await expect(hCard.getByTestId('locked-assistance-type')).toContainText('تبرع');
+      await expect(hCard.getByRole('combobox')).toHaveCount(0);
+      await expect(hCard.getByLabel(/^موعد الإعادة/)).toHaveCount(0);
       await hCard.getByLabel('الشروط', { exact: true }).fill('تبرع تجريبي اصطناعي.');
       await swapAction(hPage, hCard, 'إرسال المقترح', /^\/api\/swaps\/[^/]+\/terms$/);
 
@@ -503,6 +518,36 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       await helper.context.close();
     }
   });
+});
+
+test.describe('Logout', () => {
+  for (const from of ['header', 'profile'] as const) {
+    test(`the ${from} button ends the session and returns to the login screen`, async ({
+      browser,
+    }) => {
+      requireFixture(pilot, 'pilot (admitted PILOT browser actors)');
+      const { context, page, errors } = await loginAs(browser, pilot.helper);
+      try {
+        await page.goto('/profile');
+        const scope = page.getByRole(from === 'header' ? 'banner' : 'main');
+        const loggedOut = page.waitForResponse((row) =>
+          isApi(row, 'POST', /^\/api\/auth\/logout$/),
+        );
+        await scope.getByRole('button', { name: 'تسجيل الخروج', exact: true }).click();
+        expect((await loggedOut).status()).toBeLessThan(300);
+        await expect(page.getByTestId('login-screen')).toBeVisible();
+        expect(pathOf(page.url())).toBe('/');
+        expect((await context.cookies()).some((row) => row.name === 'access_token')).toBe(false);
+
+        // The session is gone on the server too, not only on this screen.
+        await page.goto('/profile');
+        await expect(page.getByTestId('login-screen')).toBeVisible();
+        errors.assertClean();
+      } finally {
+        await context.close();
+      }
+    });
+  }
 });
 
 test.describe('W14 recovery request from the mobile app', () => {

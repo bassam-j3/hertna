@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh';
 import { NotificationService } from '../../services/communityService';
 import { NotificationModal } from '../modals/NotificationModal';
 import { Icon } from '../ui/Icon';
+import { NeighborhoodPicker } from '../ui/NeighborhoodPicker';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { NAV_ITEMS } from './navigation';
 
@@ -16,7 +17,10 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
     setSelectedNeighborhoodId,
     isSuperAdmin,
     isCommittee,
+    logout,
   } = useAuth();
+  const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
   const { pathname } = useLocation();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -35,6 +39,13 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
   }, [loadUnread, pathname]);
 
   useVisibleRefresh(loadUnread);
+
+  const signOut = async () => {
+    setLoggingOut(true);
+    await logout();
+    // The next person to sign in starts at home, not on this account's page.
+    navigate('/');
+  };
 
   const navItems = isCommittee
     ? [
@@ -58,27 +69,21 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
             </span>
           </Link>
 
-          <label className="flex h-9 min-w-0 items-center gap-1 rounded-full bg-low ps-2.5 focus-within:outline-2 focus-within:outline-primary dark:bg-container">
+          <div
+            className="flex h-9 min-w-0 items-center gap-1 rounded-full bg-low ps-2.5 dark:bg-container"
+            title="المسافة تُحسب من مركز هذا الحي، وليس من موقعك الشخصي"
+          >
             <Icon name="location_on" className="fill shrink-0 text-base leading-none text-primary" />
-            <span className="sr-only">الحي المرجعي</span>
-            <select
-              id="origin-neighborhood"
-              data-testid="neighborhood-select"
+            <NeighborhoodPicker
+              label="الحي المرجعي"
+              testId="neighborhood-select"
               value={selectedNeighborhoodId}
-              onChange={(event) => setSelectedNeighborhoodId(event.target.value)}
-              className="h-9 w-36 min-w-0 truncate rounded-full !bg-transparent pe-1 text-[13px] font-semibold text-ink outline-none md:w-auto sm:max-w-44"
-              title="المسافة تُحسب من مركز هذا الحي، وليس من موقعك الشخصي"
-            >
-              {neighborhoods.length === 0 && (
-                <option value="">لا توجد أحياء متاحة</option>
-              )}
-              {neighborhoods.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} — {row.city}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={setSelectedNeighborhoodId}
+              neighborhoods={neighborhoods}
+              emptyLabel="لا توجد أحياء متاحة"
+              className="h-9 max-w-36 rounded-full pe-2 text-[13px] font-semibold text-ink sm:max-w-44"
+            />
+          </div>
 
           <nav
             className="hidden flex-1 items-center justify-center gap-1 md:flex"
@@ -141,6 +146,17 @@ export function TopAppBar({ onAdd }: { onAdd: () => void }) {
                 <Icon name="person" />
               )}
             </Link>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              disabled={loggingOut}
+              aria-label="تسجيل الخروج"
+              title="تسجيل الخروج"
+              className="flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-bold text-error transition hover:bg-error/10 disabled:opacity-60"
+            >
+              <Icon name="logout" className="-scale-x-100 text-xl leading-none" />
+              <span className="hidden xl:inline">تسجيل الخروج</span>
+            </button>
           </div>
         </div>
       </header>

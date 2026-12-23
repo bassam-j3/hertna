@@ -7,6 +7,7 @@ import {
   postTitle,
   relativeTime,
 } from '../utils/requests';
+import { AssistanceTypePill } from './ui/AssistanceTypePill';
 import { Icon } from './ui/Icon';
 import { Pill } from './ui/Pill';
 
@@ -64,6 +65,7 @@ export function FeedCard({ post, onOpen, showAvailability = false }: FeedCardPro
                 عاجل
               </Pill>
             )}
+            <AssistanceTypePill type={post.assistanceType} />
             <Pill icon={postCategoryIcon(post)}>{postCategoryLabel(post)}</Pill>
             {post.isAnonymous && (
               <Pill tone="neutral" icon="visibility_off">
@@ -104,7 +106,10 @@ export function FeedCard({ post, onOpen, showAvailability = false }: FeedCardPro
                 <span className="flex items-center gap-1 text-xs text-ink-2">
                   <Icon name="location_on" className="text-[14px] leading-none" />
                   <span className="truncate">
-                    {post.neighborhood?.name || 'حي غير محدد'} •{' '}
+                    {post.neighborhood
+                      ? `${post.neighborhood.name}، ${post.neighborhood.city}`
+                      : 'حي غير محدد'}{' '}
+                    •{' '}
                     {DISTANCE_BAND_LABELS[post.distanceBand]}
                   </span>
                 </span>

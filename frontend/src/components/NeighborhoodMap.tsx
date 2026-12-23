@@ -30,6 +30,7 @@ const DEFAULT_ZOOM = 13;
 const COMPACT_WIDTH = 600;
 /** Below this zoom the neighborhoods of a city merge into one marker. */
 const CLUSTER_ZOOM = 11;
+const NAMES_ZOOM = DEFAULT_ZOOM + 1;
 const AREA_RADIUS_METERS = 500;
 const DRAG_THRESHOLD = 5;
 const PAN_STEP = 60;
@@ -392,6 +393,13 @@ export function NeighborhoodMap({
                   const count = place.posts.length;
                   const urgent = place.posts.some((post) => post.urgent);
                   const isActive = place.row.id === activeId;
+                  // Dozens of names overlap in a city center: places without
+                  // requests show theirs only when zoomed in.
+                  const named =
+                    count > 0 ||
+                    isActive ||
+                    place.row.id === selectedNeighborhoodId ||
+                    view.zoom >= NAMES_ZOOM;
                   return (
                     <button
                       key={place.row.id}
@@ -401,6 +409,7 @@ export function NeighborhoodMap({
                       style={toScreen(place.point)}
                       onClick={() => activate(place)}
                       aria-pressed={isActive}
+                      title={place.row.name}
                       aria-label={`${place.row.name}: ${count} طلب${urgent ? '، منها عاجل' : ''}`}
                       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 rounded-xl p-1 ${
                         isActive ? 'z-20' : count > 0 ? 'z-10' : ''
@@ -417,10 +426,12 @@ export function NeighborhoodMap({
                       >
                         {count > 0 ? count : <Icon name="location_on" className="text-sm leading-none" />}
                       </span>
-                      <span className="whitespace-nowrap rounded-full bg-card/95 px-2 py-0.5 text-[11px] font-semibold text-ink shadow-sm">
-                        {place.row.id === selectedNeighborhoodId && '★ '}
-                        {place.row.name}
-                      </span>
+                      {named && (
+                        <span className="whitespace-nowrap rounded-full bg-card/95 px-2 py-0.5 text-[11px] font-semibold text-ink shadow-sm">
+                          {place.row.id === selectedNeighborhoodId && '★ '}
+                          {place.row.name}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

@@ -2,8 +2,7 @@
  * Wire types for the live Haretna pilot contracts.
  *
  * The web client deliberately models what the API returns, not the legacy
- * demo objects. In particular: there is no loan/gift post selector, no raw
- * distance, no counterpart phone in exchange snapshots, and initiative status
+ * demo objects. In particular: there is no raw distance, no counterpart phone in exchange snapshots, and initiative status
  * is kept in its uppercase wire form until a presentation helper maps it.
  */
 
@@ -63,6 +62,8 @@ export interface RequestPost {
   description: string;
   category: string;
   type: 'REQUEST';
+  /** What the requester asked for (A46); null on requests from older apps. */
+  assistanceType?: AssistanceKind | null;
   urgent: boolean;
   location: string;
   image: string | null;
@@ -87,6 +88,7 @@ export interface RequestPost {
  */
 export interface CreatePostInput {
   type: 'REQUEST';
+  assistanceType: AssistanceKind;
   isAnonymous: boolean;
   title: string;
   category: string;
@@ -184,6 +186,8 @@ export interface SwapSnapshot {
   /** Present only in the requester's own view; helper views never carry it. */
   postId?: string | null;
   title: string | null;
+  /** The request's own type, which the terms inherit; null if never stated. */
+  assistanceType?: AssistanceKind | null;
   status: SwapStatus;
   version: number;
   myRole: 'requester' | 'helper';

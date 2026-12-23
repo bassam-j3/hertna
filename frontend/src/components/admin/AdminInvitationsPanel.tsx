@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { NeighborhoodPicker } from '../ui/NeighborhoodPicker';
 import { AdminService } from '../../services/adminService';
 import { AuthService } from '../../services/authService';
 import { errorMessage } from '../../services/apiClient';
@@ -205,21 +206,16 @@ export function AdminInvitationsPanel() {
                 required
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-              الحي
-              <select
+            <div className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+              <span aria-hidden="true">الحي</span>
+              <NeighborhoodPicker
+                label="الحي"
                 value={neighborhoodId}
-                onChange={(event) => setNeighborhoodId(event.target.value)}
+                onChange={setNeighborhoodId}
+                neighborhoods={neighborhoods}
                 className={inputClass}
-                required
-              >
-                {neighborhoods.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name} — {row.city}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
             <button
               type="submit"
               disabled={createBusy}

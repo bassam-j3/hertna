@@ -13,6 +13,7 @@ import {
   postCategoryLabel,
   postTitle,
 } from '../../utils/requests';
+import { AssistanceTypePill } from '../ui/AssistanceTypePill';
 import { Icon } from '../ui/Icon';
 import { Modal } from '../ui/Modal';
 import { Notice } from '../ui/Notice';
@@ -188,6 +189,7 @@ export function ItemDetailModal({ postId, onClose, onApplied }: ItemDetailModalP
                   عاجل
                 </Pill>
               )}
+              <AssistanceTypePill type={post.assistanceType} />
               <Pill icon={postCategoryIcon(post)}>{postCategoryLabel(post)}</Pill>
               {post.isAnonymous && (
                 <Pill tone="neutral" icon="visibility_off">
@@ -216,7 +218,7 @@ export function ItemDetailModal({ postId, onClose, onApplied }: ItemDetailModalP
             <Fact
               icon="location_on"
               label="الحي والمسافة التقريبية"
-              value={`${post.neighborhood?.name ?? 'حي غير محدد'} • ${DISTANCE_BAND_LABELS[post.distanceBand]}`}
+              value={`${post.neighborhood ? `${post.neighborhood.name}، ${post.neighborhood.city}` : 'حي غير محدد'} • ${DISTANCE_BAND_LABELS[post.distanceBand]}`}
             />
             <Fact
               icon="schedule"

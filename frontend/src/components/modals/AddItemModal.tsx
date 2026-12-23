@@ -3,10 +3,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ItemService, PHOTO_ACCEPT, photoProblem } from '../../services/itemService';
 import { errorMessage } from '../../services/apiClient';
-import type { RequestPost } from '../../types';
+import type { AssistanceKind, RequestPost } from '../../types';
+import { ASSISTANCE_ICONS, ASSISTANCE_TYPES, assistanceLabel } from '../../utils/labels';
 import { REQUEST_CATEGORIES } from '../../utils/requests';
 import { Icon } from '../ui/Icon';
 import { Modal } from '../ui/Modal';
+import { NeighborhoodPicker } from '../ui/NeighborhoodPicker';
 import { Notice } from '../ui/Notice';
 
 interface AddItemModalProps {
@@ -14,13 +16,15 @@ interface AddItemModalProps {
   onCreated: (post: RequestPost) => void;
 }
 
-function UrgencyTile({
+function ChoiceTile({
+  name,
   icon,
   label,
   selected,
   urgent = false,
   onSelect,
 }: {
+  name: string;
   icon: string;
   label: string;
   selected: boolean;
@@ -38,7 +42,7 @@ function UrgencyTile({
     >
       <input
         type="radio"
-        name="request-urgency"
+        name={name}
         className="sr-only"
         checked={selected}
         onChange={onSelect}
@@ -62,6 +66,8 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<string>('أدوات');
+  // No default: the requester states what they need.
+  const [assistanceType, setAssistanceType] = useState<AssistanceKind | null>(null);
   const [urgent, setUrgent] = useState(false);
   const [neighborhoodId, setNeighborhoodId] = useState(selectedNeighborhoodId);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -100,6 +106,10 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
       setError('أدخل عنوان الطلب.');
       return;
     }
+    if (!assistanceType) {
+      setError('اختر نوع المساعدة المطلوبة.');
+      return;
+    }
     if (!neighborhoodId) {
       setError('اختر الحي من قائمة الأحياء المفعّلة.');
       return;
@@ -111,6 +121,7 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
         !anonymous && photo ? await ItemService.uploadRequestImage(photo) : undefined;
       const created = await ItemService.createPost({
         type: 'REQUEST',
+        assistanceType,
         isAnonymous: anonymous,
         title: title.trim(),
         category,
@@ -129,7 +140,7 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
   return (
     <Modal
       title="طلب مساعدة جديد"
-      description="كل منشور هنا طلب مساعدة. تُحدَّد طبيعة المساعدة لاحقاً في شروط التبادل."
+      description="حدد نوع المساعدة التي تحتاجها؛ يلتزم بها من يعرض المساعدة."
       onClose={close}
       footer={
         <>
@@ -198,6 +209,28 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
             required
           />
         </label>
+
+        <fieldset>
+          <legend className="mb-2 text-[13.5px] font-semibold text-ink-2">
+            نوع المساعدة المطلوبة
+          </legend>
+          <div className="grid grid-cols-3 gap-2.5">
+            {ASSISTANCE_TYPES.map((type) => (
+              <ChoiceTile
+                key={type}
+                name="request-assistance"
+                icon={ASSISTANCE_ICONS[type]}
+                label={assistanceLabel(type)}
+                selected={assistanceType === type}
+                onSelect={() => setAssistanceType(type)}
+              />
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs leading-5 text-ink-2">
+            التبرع لا يُعاد، والإعارة تُعاد في موعد يُتفق عليه، والخدمة عمل يقدمه
+            الجار.
+          </p>
+        </fieldset>
 
         <fieldset>
           <legend className="mb-2 text-[13.5px] font-semibold text-ink-2">الفئة</legend>
@@ -279,33 +312,28 @@ export function AddItemModal({ onClose, onCreated }: AddItemModalProps) {
           />
         </div>
 
-        <label className="flex flex-col gap-1.5 text-[13.5px] font-semibold text-ink-2">
-          <span>الحي</span>
-          <select
-            className="field !min-h-12"
+        <div className="flex flex-col gap-1.5 text-[13.5px] font-semibold text-ink-2">
+          <span aria-hidden="true">الحي</span>
+          <NeighborhoodPicker
+            label="الحي"
             value={neighborhoodId}
-            onChange={(event) => setNeighborhoodId(event.target.value)}
-            required
-          >
-            <option value="">اختر الحي</option>
-            {neighborhoods.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name} — {row.city}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setNeighborhoodId}
+            neighborhoods={neighborhoods}
+          />
+        </div>
 
         <fieldset>
           <legend className="mb-2 text-[13.5px] font-semibold text-ink-2">الأولوية</legend>
           <div className="grid grid-cols-2 gap-2.5">
-            <UrgencyTile
+            <ChoiceTile
+              name="request-urgency"
               icon="schedule"
               label="عادي"
               selected={!urgent}
               onSelect={() => setUrgent(false)}
             />
-            <UrgencyTile
+            <ChoiceTile
+              name="request-urgency"
               icon="priority_high"
               label="طلب عاجل"
               selected={urgent}

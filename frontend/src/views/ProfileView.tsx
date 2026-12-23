@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { AuthService } from '../services/authService';
 import { RatingService } from '../services/communityService';
@@ -10,6 +10,7 @@ import { SupportTicketModal } from '../components/profile/SupportTicketModal';
 import { roleLabel } from '../utils/roles';
 import { clientClassLabel, transportLabel } from '../utils/labels';
 import type { AuthSession, Reputation } from '../types';
+import { Icon } from '../components/ui/Icon';
 import { SegmentedToggle } from '../components/ui/SegmentedToggle';
 import { setTheme, useTheme } from '../utils/theme';
 
@@ -24,6 +25,7 @@ export function ProfileView() {
     isSuperAdmin,
   } = useAuth();
   const { choice: themeChoice } = useTheme();
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
@@ -109,6 +111,11 @@ export function ProfileView() {
     }
   };
 
+  const signOut = async () => {
+    await logout();
+    navigate('/');
+  };
+
   const completePhoneChange = async (event: React.FormEvent) => {
     event.preventDefault();
     setSetupBusy(true);
@@ -189,6 +196,14 @@ export function ProfileView() {
                 className="btn btn-neutral"
               >
                 الدعم
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="btn btn-danger"
+              >
+                <Icon name="logout" className="-scale-x-100 text-lg leading-none" />
+                تسجيل الخروج
               </button>
             </div>
           </div>
@@ -339,16 +354,6 @@ export function ProfileView() {
             <button
               type="button"
               onClick={() => {
-                if (!window.confirm('تسجيل الخروج من هذه الجلسة؟')) return;
-                void logout();
-              }}
-              className="btn btn-neutral"
-            >
-              خروج من هذه الجلسة
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 if (!window.confirm('إنهاء كل الجلسات على كل الأجهزة؟')) return;
                 void logoutAllDevices().catch((err) => {
                   setSessionsError(errorMessage(err));
@@ -356,7 +361,7 @@ export function ProfileView() {
               }}
               className="btn btn-danger"
             >
-              خروج من كل الأجهزة
+              تسجيل الخروج من كل الأجهزة
             </button>
           </div>
         </section>

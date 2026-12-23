@@ -5,6 +5,9 @@ import { Icon } from './Icon';
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
+/** Open dialogs, innermost last: only that one answers the keyboard. */
+const openPanels: Array<HTMLDivElement | null> = [];
+
 interface ModalProps {
   title: string;
   description?: ReactNode;
@@ -38,11 +41,13 @@ export function Modal({
     const opener = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    panel.current?.focus();
+    const own = panel.current;
+    own?.focus();
+    openPanels.push(own);
 
     const onKeyDown = (event: KeyboardEvent) => {
       const root = panel.current;
-      if (!root) return;
+      if (!root || openPanels.at(-1) !== root) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         close.current();
@@ -70,6 +75,7 @@ export function Modal({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      openPanels.splice(openPanels.lastIndexOf(own), 1);
       document.body.style.overflow = previousOverflow;
       opener?.focus?.();
     };

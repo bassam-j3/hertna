@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ExchangeService } from '../services/exchangeService';
 import { ItemService } from '../services/itemService';
 import { errorMessage } from '../services/apiClient';
-import { assistanceLabel } from '../utils/labels';
+import { ASSISTANCE_TYPES, assistanceLabel } from '../utils/labels';
 import { ChatModal } from '../components/modals/ChatModal';
 import { RateNeighborModal } from '../components/modals/RateNeighborModal';
 import { ReturnReminderModal } from '../components/modals/ReturnReminderModal';
@@ -184,12 +184,12 @@ function SwapCard({
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [termsOpen, setTermsOpen] = useState(false);
-  const [assistanceKind, setAssistanceKind] = useState<AssistanceKind>(
+  const [chosenKind, setChosenKind] = useState<AssistanceKind>(
     swap.proposedTerms?.assistanceKind ?? 'LOAN',
   );
-  const [returnRequired, setReturnRequired] = useState(
-    swap.proposedTerms?.returnRequired ?? true,
-  );
+  // The requester decides the type (A46). Only a request that never stated
+  // one still leaves the choice to the helper.
+  const assistanceKind = swap.assistanceType ?? chosenKind;
   const [plannedStart, setPlannedStart] = useState(
     localDateTime(swap.proposedTerms?.plannedStartAt),
   );
@@ -208,12 +208,6 @@ function SwapCard({
   useEffect(() => {
     if (initiallyExpanded) setExpanded(true);
   }, [initiallyExpanded]);
-
-  useEffect(() => {
-    if (assistanceKind === 'LOAN' && !returnRequired) setReturnRequired(true);
-    if (assistanceKind !== 'LOAN' && returnRequired) setReturnRequired(false);
-    if (assistanceKind !== 'LOAN' && dueAt) setDueAt('');
-  }, [assistanceKind, returnRequired, dueAt]);
 
   const run = async (key: string, action: () => Promise<unknown>, success: string) => {
     setBusy(key);
@@ -253,11 +247,7 @@ function SwapCard({
       return;
     }
     if (assistanceKind === 'LOAN' && !dueAt) {
-      setError('الاستعارة تتطلب موعد إعادة.');
-      return;
-    }
-    if (assistanceKind !== 'LOAN' && dueAt) {
-      setError('الشروط غير الاستعارية لا تحمل موعد إعادة.');
+      setError('الإعارة تتطلب موعد إعادة.');
       return;
     }
     void run(
@@ -267,7 +257,7 @@ function SwapCard({
           swap.id,
           {
             assistanceKind,
-            returnRequired,
+            returnRequired: assistanceKind === 'LOAN',
             plannedStartAt: isoOrNull(plannedStart),
             dueAt: assistanceKind === 'LOAN' ? isoOrNull(dueAt) : null,
             conditions: conditions.trim(),
@@ -695,18 +685,34 @@ function SwapCard({
             <form onSubmit={submitTerms} className="space-y-3 rounded-2xl border border-line p-4">
               <p className="text-sm font-bold text-ink">اقتراح شروط متبادلة</p>
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
-                  نوع المساعدة
-                  <select
-                    className={inputClass}
-                    value={assistanceKind}
-                    onChange={(event) => setAssistanceKind(event.target.value as AssistanceKind)}
+                {swap.assistanceType ? (
+                  <div
+                    data-testid="locked-assistance-type"
+                    className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2"
                   >
-                    <option value="LOAN">استعارة</option>
-                    <option value="DONATION">تبرع</option>
-                    <option value="SERVICE">خدمة</option>
-                  </select>
-                </label>
+                    نوع المساعدة
+                    <span className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-low px-3.5 text-sm font-bold text-ink">
+                      <Icon name="lock" className="text-lg leading-none text-ink-2" />
+                      {assistanceLabel(swap.assistanceType)}
+                    </span>
+                    <span className="text-xs font-normal">حدده صاحب الطلب، ولا يمكن تغييره.</span>
+                  </div>
+                ) : (
+                  <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
+                    نوع المساعدة
+                    <select
+                      className={inputClass}
+                      value={assistanceKind}
+                      onChange={(event) => setChosenKind(event.target.value as AssistanceKind)}
+                    >
+                      {ASSISTANCE_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {assistanceLabel(type)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                   البداية المخططة
                   <input
@@ -718,7 +724,7 @@ function SwapCard({
                 </label>
                 {assistanceKind === 'LOAN' && (
                   <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
-                    موعد الإعادة (إلزامي للاستعارة)
+                    موعد الإعادة (إلزامي للإعارة)
                     <input
                       type="datetime-local"
                       className={inputClass}
@@ -729,12 +735,6 @@ function SwapCard({
                   </label>
                 )}
               </div>
-              {assistanceKind === 'LOAN' && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-ink-2">
-                  <input type="checkbox" checked={returnRequired} readOnly />
-                  الإعادة مطلوبة (ثابتة للاستعارة)
-                </label>
-              )}
               <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink-2">
                 الشروط
                 <textarea

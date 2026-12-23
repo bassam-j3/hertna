@@ -4,6 +4,7 @@ import type { RequestFeed } from '../hooks/useRequestFeed';
 import { DISTANCE_BAND_LABELS, type DistanceBand } from '../types';
 import { CATEGORIES } from '../utils/requests';
 import { Icon } from './ui/Icon';
+import { NeighborhoodPicker } from './ui/NeighborhoodPicker';
 import { SegmentedToggle } from './ui/SegmentedToggle';
 
 const BANDS: DistanceBand[] = ['SAME_NEIGHBORHOOD', 'NEARBY', 'FAR', 'UNKNOWN'];
@@ -119,19 +120,15 @@ export function FeedFilters({
           </button>
         </div>
         {!mine && (
-          <select
-            aria-label="تصفية حسب الحي"
+          <NeighborhoodPicker
+            label="تصفية حسب الحي"
             value={feed.neighborhoodId}
-            onChange={(event) => feed.setNeighborhoodId(event.target.value)}
-            className="field h-11 min-w-0 flex-[1_1_10rem] !rounded-full !py-0 font-semibold"
-          >
-            <option value="">كل الأحياء</option>
-            {neighborhoods.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name} — {row.city}
-              </option>
-            ))}
-          </select>
+            onChange={feed.setNeighborhoodId}
+            neighborhoods={neighborhoods}
+            emptyLabel="كل الأحياء"
+            allowEmpty
+            className="field h-11 flex-[1_1_10rem] !rounded-full !py-0 font-semibold"
+          />
         )}
       </form>
 

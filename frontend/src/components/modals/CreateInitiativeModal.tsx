@@ -9,6 +9,7 @@ import type {
   Neighborhood,
 } from '../../types';
 import { Modal } from '../ui/Modal';
+import { NeighborhoodPicker } from '../ui/NeighborhoodPicker';
 
 interface CreateInitiativeModalProps {
   isOpen: boolean;
@@ -146,20 +147,16 @@ export function CreateInitiativeModal({
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-            الحي
-            <select
-              className={inputClass}
+          <div className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
+            <span aria-hidden="true">الحي</span>
+            <NeighborhoodPicker
+              label="الحي"
               value={neighborhoodId}
-              onChange={(event) => setNeighborhoodId(event.target.value)}
-              required
-            >
-              <option value="">اختر الحي</option>
-              {neighborhoods.map((row) => (
-                <option key={row.id} value={row.id}>{row.name} — {row.city}</option>
-              ))}
-            </select>
-          </label>
+              onChange={setNeighborhoodId}
+              neighborhoods={neighborhoods}
+              className={inputClass}
+            />
+          </div>
           <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
             البداية
             <input
