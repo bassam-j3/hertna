@@ -8,7 +8,7 @@ MUST/MUST NOT below are acceptance requirements. Names of new tables, fields, ro
 
 ## 1. Product scope and exclusions
 
-- Controlled admission in explicitly enabled pilot neighborhoods; no unrestricted launch. Prisma/PostgreSQL through NestJS is authoritative. Supabase is a storage adapter, not a parallel domain schema.
+- Controlled admission in explicitly enabled pilot neighborhoods; no unrestricted launch. Residents may register themselves, but only read until the neighborhood committee verifies them (A49). Prisma/PostgreSQL through NestJS is authoritative. Supabase is a storage adapter, not a parallel domain schema.
 - Every user-created post is `REQUEST`, including temporary loans, donations, and services. Use requester/helper; borrower/lender only describe loan participants. The requester states the kind of help at creation (A46) and the terms inherit it; the terms add the return date of a loan. A legacy `OFFER` database enum may remain but cannot enable creation or pilot browsing of offers.
 - Mobile is a regular-user client: account, requests, coarse map, exchanges, grants, disputes/appeals, ratings, and real notifications. It also reads, joins, and leaves initiatives (A43). No admin, user management, initiative curation, privileged registration selector, preset login, or mock authentication.
 - Web includes the regular-user experience plus role-scoped administration and initiatives. UI availability is not backend authorization. Unsupported mobile staff actions remain absent; declaring a client type is not a security control.
@@ -27,6 +27,7 @@ Roles are `user`, `committee`, `super_admin`. Account status, admission, enabled
 | User/ticket/initiative moderation list and ID mutation | Denied | Assigned neighborhood only; minimum necessary fields | Global jurisdiction, audited purpose |
 | Role and neighborhood-assignment changes | Denied | Denied | Exclusive authority; no self-service registration escalation |
 | Sanction privileged peers or handle own case | Denied | Denied; escalate | Only authorized, uninvolved action; no self-review |
+| Verify or reject a self-registered account (A49) | Denied | Assigned neighborhood, never oneself | Any neighborhood |
 | Issue invitation/authorize recovery/phone change | Denied | May recommend or verify neighborhood eligibility, not reset | Authorized supervised process only |
 | Restricted case file read | Not by participation alone | Assigned, conflict-free case/purpose only | Explicit case/appeal/recovery assignment and conflict-free purpose only |
 | Appeal review | Denied | Denied | Uninvolved assigned reviewer, not original adjudicator/participant |
@@ -40,6 +41,8 @@ Blocking immediately rejects login, refresh, and every normal authenticated read
 ## 3. Admission, credentials, and sessions (A9, A10, A25, A26, A35)
 
 ### Admission and recovery
+
+A resident may instead register without an invitation and be verified by the neighborhood committee (A49). The steps below describe the invited path and recovery.
 
 1. Super Admin issues an unpredictable, hashed-at-rest, single-use invitation bound to normalized phone and enabled canonical neighborhood. It expires seven days after issuance. Invites do not confer a selectable role; activation creates a regular user.
 2. An authorized supervisor mediates a one-time challenge delivered to that invited/registered phone. Record verification outcome, authorizer, and purpose; do not log challenge secrets. Possession of an invitation alone is not phone verification.
@@ -227,7 +230,11 @@ Common mutation contract: actor from authenticated server context; validated whi
 | `POST /auth/refresh` | Web protected refresh cookie or explicit mobile refresh credential; atomic rotation; no lifetime extension |
 | `GET /auth/me`, `GET /auth/sessions` | Current safe profile/capabilities or own device/session metadata, never refresh hashes |
 | `POST /auth/logout`, `POST /auth/logout-all` | Server revocation + cookie clearing/client invalidation; CSRF for cookie transport |
-| `POST /auth/register` | Retained only as invite-bound activation using invitation/proof/setup credentials and claimant-chosen password; reject old open registration/self-assigned roles |
+| `POST /auth/register` | Retained only as invite-bound activation using invitation/proof/setup credentials and claimant-chosen password; self-assigned roles are ignored |
+| `GET /auth/signup/neighborhoods` | Public; ID, city, name and slug of the enabled neighborhoods for the sign-up form |
+| `POST /auth/signup` | Open self-registration (A49): `name`, `phone`, `neighborhoodId`, `password`. Creates a `PENDING_VERIFICATION` resident and a normal session; `verificationStatus` is also on login and `GET /auth/me`. Refusal details: `NAME_INVALID`, `PHONE_INVALID`, `PASSWORD_INVALID`, `NEIGHBORHOOD_INVALID`, `PHONE_ALREADY_REGISTERED`, `INVITATION_PENDING` |
+| `GET /admin/registrations` | Staff, own scope; waiting self-registrations oldest first, then the 20 latest decisions |
+| `POST /admin/registrations/:id/approve`, `POST /admin/registrations/:id/reject` | Committee of that neighborhood or Super Admin; decides once (`REGISTRATION_ALREADY_DECIDED`), except that a rejection may later be approved; audited, and the resident is notified |
 | `POST /auth/recovery/request/mine` | Signed-in resident, own account only (A44): returns the case reference and whether one was already open; staff accounts are refused; a new number already in use is recorded and flagged to Super Admin only, never disclosed to the caller, and cannot be authorized; another new number opens another case, at most three |
 | `GET /admin/recoveries/summary` | Staff; number of undecided cases in the caller's own scope, shown on every dashboard tab |
 | `POST /auth/recovery/request`, `POST /auth/credentials/setup` | Generic supervised intake, single-use authorized proof/reset completion; no account enumeration |

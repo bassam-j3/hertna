@@ -234,6 +234,18 @@ Requested by the product owner on 2026-12-23. While a dispute is open, no partic
 - The witness for a lost phone is chosen from the residents the approval would accept (`GET /admin/recoveries/:id/witnesses`, Super Admin only). The witness's phone verification time is read from the server's record, not typed.
 - A meeting place written under another `JWT_SECRET` cannot be decrypted. The server then answers with the initiative's stored location instead of an error.
 
+### A49 — Residents register themselves; the neighborhood committee verifies (2026-12-23)
+
+Requested by the product owner on 2026-12-23. Anyone may create an account with a name, a phone number, a neighborhood and a password, without an invitation. The account is signed in at once with `verificationStatus` `PENDING_VERIFICATION`: it may read, and every changing route refuses it with 403 and the detail `ACCOUNT_PENDING_VERIFICATION`. The committee of the chosen neighborhood, or Super Admin, approves (`VERIFIED`) or rejects (`REJECTED`, optional reason) it. Approval applies to the open session, and the resident is notified either way. This amends A9 and A26 for self-registered accounts only; invitations work as before, and every account that existed or is invited is `VERIFIED`.
+
+- The refusal is the default for every changing route, present and future. The only exceptions are ending one's own sessions and one's own notification inbox. Editing the profile waits too, so the committee verifies the name it was shown.
+- A rejection can be corrected by approving later. A verified account is never "unverified"; it is warned or blocked like any other.
+- Approval writes the same admission records as an invitation (invitation, phone challenge, credential setup), authorized by the reviewer and referenced `SELF_REGISTRATION_REVIEW`. The database still refuses any admission without them. It accepts a committee member as authorizer only for a self-registered account of an assigned neighborhood, and never for oneself.
+- **Accepted risk: the phone.** No code is sent to the number. After approval it counts as verified because a reviewer vouched for it, so the reviewer should call it first; the panel says so.
+- **Accepted risk: enumeration.** Sign-up has to say that a number is already registered or invited. The route has the same rate limit as login.
+- If an invitation is later activated on a self-registered number, the password is replaced and earlier sessions end: whoever holds the setup token has proved the number.
+- Unverified accounts cannot be given a staff role.
+
 ## Previously confirmed scope
 
 - Mobile is a regular end-user client. Administration, user management, and community initiatives are web-only.

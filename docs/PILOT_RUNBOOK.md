@@ -29,7 +29,7 @@ only encodes the safe defaults.
 | Component | Provider | Notes |
 | --- | --- | --- |
 | Web + API | **One Render web service** (free tier, single instance) | NestJS serves `frontend/dist` and `/api/*` on one HTTPS origin. Cookies stay `HttpOnly; Secure; SameSite=Strict`, with CSRF double-submit. `trust proxy = 1` assumes Render's single edge hop: verify it in the live smoke (§7.2, client IP row). |
-| Database | **Neon PostgreSQL** | Runtime uses the pooled (`-pooler`) connection string. Migrations use the direct string. Eleven migrations: nine W02, the additive `w14_s3_provider`, and `terms_optional_conditions` (relaxes one CHECK so terms free text may be empty). |
+| Database | **Neon PostgreSQL** | Runtime uses the pooled (`-pooler`) connection string. Migrations use the direct string. Fourteen migrations (`backend/prisma/migrations`), the latest `20261223180000_self_registration_verification` (A49). |
 | Object storage | **Cloudflare R2** (storage only) | Two private buckets, `haretna-public` and `haretna-private`, both with public access disabled. Every read goes through the API. No `r2.dev` URL, no presigned URL. Cloudflare is **not** used for hosting, proxying or DNS. |
 | Keep-alive | External uptime monitor | Pings `GET /api/health` (cheap, with no DB-heavy or storage calls) often enough to stop the free instance from sleeping. |
 | Scheduler | In-process (`@nestjs/schedule`) | Outbox delivery every 30 s, loan reminders hourly, retention daily. Each job runs once on boot and then on its timer, with an in-memory overlap guard. |
@@ -89,7 +89,7 @@ Neon through the **direct** connection:
 cd backend
 # DIRECT_DATABASE_URL must be set; prisma.config.ts points migrate at it.
 npx prisma migrate deploy
-npx prisma migrate status   # expect 10 applied, none pending
+npx prisma migrate status   # expect 14 applied, none pending
 ```
 
 Never point `migrate deploy` at the pooled URL: PgBouncer transaction pooling
@@ -97,7 +97,7 @@ breaks the advisory locks and session state that migrations rely on. Never run
 `migrate reset`, `db push` or a seed against a shared database.
 
 **Throwaway-branch proof (release gate).** Before the first deploy, create a
-Neon branch from the target database. Apply all twelve migrations there and run
+Neon branch from the target database. Apply all fourteen migrations there and run
 the full E2E proof against it: the `w02_retention_executor` role, the SECURITY
 DEFINER functions, the GRANTs and the triggers. Record the branch ID and the
 results, then delete the branch.
@@ -536,7 +536,7 @@ The W12 baseline evidence is in [`verification/W12_EXECUTION.md`](verification/W
 
 - Every automated gate (§7.1) green on the release revision, including a
   **hosted** Pilot CI run.
-- Neon throwaway-branch migration of all twelve migrations, plus the E2E proof (§1.3).
+- Neon throwaway-branch migration of all fourteen migrations, plus the E2E proof (§1.3).
 - Neon restore rehearsal with the purge ledger check (§4.2).
 - Live Render smoke: HTTPS, cookie flags, CSRF, R2 private read and purge, cold
   start (§7.2).

@@ -18,8 +18,9 @@ Normative behaviour is in [PILOT_SPEC.md](PILOT_SPEC.md).
 | Hosting | One Render web service (free tier, single instance), Neon PostgreSQL, Cloudflare R2 (private buckets, read only through the API). See [ADR-0002](adr/0002-single-origin-render-service.md) and [ADR-0003](adr/0003-private-r2-through-api-fail-closed.md). |
 | Data | Demo data from the W14 Arabic demo seed: 116 neighborhoods in Damascus, Homs, Aleppo and Hama plus one disabled one, 12 `OPEN` requests in seven of them (الميدان، المزة، الشعلان، المالكي in Damascus; الحاضر، القصور، النصر in Hama), and two approved initiatives (visible to residents) and one pending (staff only). The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
 
-Real resident admission is **CLOSED**. Use only the demo accounts, and never
-enter real personal data.
+Real resident admission is **CLOSED**. Sign-up is technically open to anyone who
+has the address, so share it with testers only. Use the demo accounts or sign up
+with an invented name and number, and never enter real personal data.
 
 ## 2. Android APK
 
@@ -56,6 +57,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Feature | Web | Mobile | Notes |
 | --- | --- | --- | --- |
 | Login / logout / session list | yes | yes | Web logout: header button on every page, and "حسابي". Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
+| Self-registration (A49) | yes | yes | «إنشاء حساب جديد» on the login screen. The account can browse at once; posting, helping and joining initiatives open after «اعتماد وتوثيق» in the web dashboard tab «طلبات تسجيل الجيران» (committee of that neighborhood, or Super Admin). The app picks the decision up within 30 seconds. No code is sent to the phone |
 | Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
 | Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another within 10 km = "قريب", farther or in another city = "بعيد". The neighborhood list is grouped by city, with a search box |
 | Map | yes | yes | Neighborhood centroids only, never people's locations. The web map is drawn without street tiles because the page CSP allows no external image host |
@@ -83,7 +85,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | No live GPS, no "near me" from device location. | Only a voluntarily shared meeting-point snapshot. Distance is coarse, between neighborhood centroids. |
 | Mobile has no admin screens, and no initiative curation. | Mobile is the regular-user client by design. |
 | The first request after idle takes **~30-60 s** (cold start). | Free-tier Render sleeps. It only happens if the keep-alive monitor stops. Report it only if it happens while the monitor is running, or if a request fails outright. |
-| There is no open sign-up. | Admission is by invitation plus a supervised phone check. |
+| A new account can only browse until its neighborhood committee verifies it, and a rejected one stays that way. | Self-registration is open, acting is not (A49). Invited accounts are full accounts at once. |
 | No overdue auto-complete or auto-cancel. | Silence never closes an exchange. Reminders only. |
 | A session can't be revoked on its own; only "log out all" exists. | Deferred. |
 | Only the operator can open the pilot to real residents. | Admission stays CLOSED for this release. |

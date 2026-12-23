@@ -35,13 +35,17 @@ A loan's duty to return, tracked separately from the Exchange status; it can out
 ### Dispute (نزاع)
 A supervised case opened on an Exchange, decided by an assigned reviewer, open to one appeal per party.
 
+### Verification (توثيق الحساب)
+The neighborhood committee's decision on a resident who registered without an invitation. Until it is made the resident is pending (بانتظار التوثيق) and may only browse; a rejected resident may only browse too.
+_Avoid:_ activation (that is for invitations), phone verification.
+
 ### Roles
 - **super_admin** (مدير النظام): system-wide administration.
 - **committee** (عضو لجنة): supervises only the Neighborhoods they are assigned to.
 - **user** (مستخدم): publishes Requests and acts as Requester or Helper.
 
 ### Admission (الالتحاق)
-A person becomes a pilot user only by invitation plus a supervised phone check; there is no open sign-up.
+A person becomes a full pilot user in one of two ways: by invitation plus a supervised phone check, or by registering and being verified by the neighborhood committee.
 
 ### Community Initiative (مبادرة مجتمعية)
 A curator-created neighborhood activity (e.g., cleanup). Its lifecycle (`UPCOMING` → `ACTIVE` → `COMPLETED`, or `CANCELLED`) is separate from its moderation (`PENDING` / `APPROVED` / `REJECTED`, by a different reviewer). Web only.
