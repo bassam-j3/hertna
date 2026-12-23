@@ -12,7 +12,7 @@ import type { PrismaClient } from '@prisma/client';
 /**
  * Real PILOT/ADMITTED browser actors. The shared W00 aliases stay schema-
  * default QUARANTINED (and are asserted to be rejected at the web login wall);
- * these two are admitted through the same truthful invitation -> phone
+ * these are admitted through the same truthful invitation -> phone
  * challenge -> credential setup chain the W06/W14 e2e suites use, in their own
  * pilot-enabled neighborhood. No auth rule or trigger is bypassed.
  */
@@ -40,6 +40,13 @@ async function makeBrowserPilotActors(prisma: PrismaClient) {
     'browser-helper',
     authorizer.id,
   );
+  const admin = await makeAdmittedActor(
+    prisma,
+    neighborhood.id,
+    'browser-admin',
+    authorizer.id,
+    'super_admin',
+  );
   const describe = (
     actor: { id: string; phone: string; password: string },
     label: string,
@@ -54,6 +61,7 @@ async function makeBrowserPilotActors(prisma: PrismaClient) {
     neighborhoodName: neighborhood.name,
     requester: describe(requester, 'browser-requester'),
     helper: describe(helper, 'browser-helper'),
+    admin: describe(admin, 'browser-admin'),
   };
 }
 

@@ -74,6 +74,9 @@ function getBody(body: Record<string, unknown>, keys: string[]): unknown {
   return undefined;
 }
 
+/** Undecided phone-change requests one account may have at a time. */
+const MAX_OPEN_PHONE_CHANGES = 3;
+
 @Injectable()
 export class CredentialsService {
   constructor(
@@ -898,6 +901,11 @@ export class CredentialsService {
   /**
    * Opens a review case for an eligible resident, or returns the one already
    * under review. Returns null when the account cannot use this process.
+   *
+   * A phone change to another number is a different request: the number of a
+   * case is immutable, so it gets its own case instead of being dropped. The
+   * older case stays, because a signed-out caller must not be able to close a
+   * resident's request; the cap keeps repeats from flooding the queue.
    */
   private async openRecoveryCase(
     user: Prisma.UserGetPayload<{
@@ -925,7 +933,7 @@ export class CredentialsService {
     const authVersion = user.authVersion;
     const neighborhoodId = user.neighborhoodId;
     const now = this.now();
-    const existing = await this.prisma.recoveryCase.findFirst({
+    const open = await this.prisma.recoveryCase.findMany({
       where: {
         subjectUserId: user.id,
         mode,
@@ -939,8 +947,13 @@ export class CredentialsService {
         },
         expiresAt: { gt: now },
       },
+      orderBy: { createdAt: 'desc' },
     });
-    if (existing) return { recoveryCase: existing, alreadyOpen: true };
+    const same = open.find((row) => row.newNormalizedPhone === newPhone);
+    if (same) return { recoveryCase: same, alreadyOpen: true };
+    if (open.length >= MAX_OPEN_PHONE_CHANGES) {
+      return { recoveryCase: open[0], alreadyOpen: true };
+    }
 
     const recoveryCase = await this.prisma.$transaction(async (tx) => {
       const created = await tx.recoveryCase.create({
@@ -1039,6 +1052,22 @@ export class CredentialsService {
     };
   }
 
+  /** How many cases in the reviewer's own scope still wait for a decision. */
+  async recoverySummary(
+    actor: AuthenticatedActor,
+  ): Promise<{ pending: number }> {
+    const scoped = await this.staffNeighborhoodIds(actor);
+    return {
+      pending: await this.prisma.recoveryCase.count({
+        where: {
+          status: { in: [RecoveryStatus.OPEN, RecoveryStatus.VERIFIED] },
+          expiresAt: { gt: this.now() },
+          ...(scoped === null ? {} : { neighborhoodId: { in: scoped } }),
+        },
+      }),
+    };
+  }
+
   async listRecoveries(
     actor: AuthenticatedActor,
     modeFilter?: string,
@@ -1081,6 +1110,7 @@ export class CredentialsService {
         revocationReason: true,
         authorizedById: true,
         verifiedById: true,
+        subjectUser: { select: { name: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -1112,6 +1142,8 @@ export class CredentialsService {
       ...(r.newNormalizedPhone && takenPhones.has(r.newNormalizedPhone)
         ? { newPhoneInUse: true }
         : {}),
+      // Names stay with system administration, like the user list.
+      ...(scoped === null ? { subjectName: r.subjectUser.name } : {}),
       id: r.id,
       purpose: r.purpose,
       mode: r.mode,

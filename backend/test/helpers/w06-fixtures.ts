@@ -101,6 +101,7 @@ export async function makeAdmittedActor(
   neighborhoodId: string,
   label: string,
   authorizerId: string,
+  role: 'user' | 'super_admin' = 'user',
 ): Promise<W06Actor> {
   const password = `W06-${label}-${randomUUID()}`;
   const phone = `+1555${randomInt(0, 1_000_000_000)
@@ -124,7 +125,7 @@ export async function makeAdmittedActor(
       email: `w06-admitted-${label}-${randomUUID()}@example.invalid`,
       neighborhood: 'W06 synthetic neighborhood',
       city: 'W06 synthetic city',
-      userType: 'user',
+      userType: role,
       status: 'active',
       isVerified: true,
       trustPoints: 0,
@@ -132,7 +133,7 @@ export async function makeAdmittedActor(
       neighborhoodId,
       normalizedPhone: phone,
       recordContract: 'PILOT',
-      role: 'user',
+      role,
       accountStatus: 'ACTIVE',
       admission: 'UNADMITTED',
       authVersion: 1,

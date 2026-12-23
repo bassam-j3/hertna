@@ -177,7 +177,7 @@ describe('Home feed = OPEN requests from other neighbors; own requests under sco
     await absentEverywhere();
     const mineHanded = await list(owner, 'scope=mine&limit=50');
     expect(mineHanded.find((row) => row.id === postId)?.availability).toBe(
-      'MATCHED',
+      'FULFILLED',
     );
   });
 

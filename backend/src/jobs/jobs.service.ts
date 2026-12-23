@@ -11,6 +11,7 @@ import { ClockService } from '../common/clock.service';
 import { OutboxDeliveryService } from '../outbox/outbox-delivery.service';
 import { DisputesService } from '../disputes/disputes.service';
 import { RetentionService } from '../retention/retention.service';
+import { completePendingHandovers } from '../swaps/exchange-completion';
 
 const SECOND = 1000;
 const HOUR = 60 * 60 * SECOND;
@@ -19,6 +20,7 @@ const DAY = 24 * HOUR;
 export const JOB_INTERVALS_MS = {
   outbox: 30 * SECOND,
   loanReminders: HOUR,
+  handoverCompletion: HOUR,
   retention: DAY,
 } as const;
 
@@ -130,6 +132,18 @@ export class JobsService
     this.track(this.runJob(name));
   }
 
+  private async finishHandovers(): Promise<void> {
+    const { completed, failed } = await completePendingHandovers(
+      this.prisma,
+      this.clock.now(),
+    );
+    if (completed || failed) {
+      this.logger.log(
+        `HANDOVER_COMPLETION completed=${completed} failed=${failed}`,
+      );
+    }
+  }
+
   /** Runs one job unless it is already running. Never throws. */
   async runJob(name: JobName): Promise<'ran' | 'skipped' | 'failed'> {
     if (this.running.has(name)) return 'skipped';
@@ -137,6 +151,7 @@ export class JobsService
     try {
       if (name === 'outbox') await this.drainOutbox();
       else if (name === 'loanReminders') await this.outbox.sweepLoanReminders();
+      else if (name === 'handoverCompletion') await this.finishHandovers();
       else await this.sweepRetention();
       return 'ran';
     } catch (error) {

@@ -1,3 +1,4 @@
+import { completePendingHandovers } from '../src/swaps/exchange-completion';
 import { createOwnedApp, type OwnedApp } from './helpers/owned-app';
 import {
   makeAdmittedActor,
@@ -164,7 +165,7 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     );
   });
 
-  it('moves donation through bilateral handover and fulfillment to terminal COMPLETED', async () => {
+  it('completes a donation as soon as both sides confirm the handover', async () => {
     const postId = await fx.createPost(fx.requester.id, 'W06 donation flow');
     const swapId = await apply(postId);
     await propose(swapId);
@@ -179,14 +180,7 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     expect(secondHandover.status).toBe(201);
     expect(payload(secondHandover).bothConfirmed).toBe(true);
 
-    expect((await fulfill(swapId, fx.helper, 3)).status).toBe(201);
-    expect(
-      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
-        .status,
-    ).toBe('ACTIVE');
-    const secondFulfillment = await fulfill(swapId, fx.requester, 3);
-    expect(secondFulfillment.status).toBe(201);
-    expect(payload(secondFulfillment).bothConfirmed).toBe(true);
+    expect(payload(secondHandover).completed).toBe(true);
 
     const completed = await owned.prisma.swapItem.findUniqueOrThrow({
       where: { id: swapId },
@@ -198,12 +192,23 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     });
     expect(completed.verifiedCompletedAt).not.toBeNull();
     expect(completed.completionRecordedById).toBe(fx.requester.id);
-    expect(completed.completionVerificationReference).toBe('fulfillment');
-    expect(
-      await owned.prisma.exchangeConfirmation.count({
-        where: { swapId, phase: 'FULFILLMENT' },
-      }),
-    ).toBe(2);
+    expect(completed.completionVerificationReference).toBe('handover');
+    // Each completion record is that participant's own handover statement.
+    const statements = await owned.prisma.exchangeConfirmation.findMany({
+      where: { swapId },
+    });
+    expect(statements).toHaveLength(4);
+    for (const actor of [fx.helper, fx.requester]) {
+      const [first, second] = statements.filter(
+        (row) => row.participantId === actor.id,
+      );
+      expect(first.statedAt).toEqual(second.statedAt);
+      for (const row of [first, second]) {
+        expect(row.source).toBe('SELF');
+        expect(row.speakerId).toBe(actor.id);
+        expect(row.recordedById).toBe(actor.id);
+      }
+    }
     expect(
       await owned.prisma.exchangeObligation.count({
         where: { swapId, status: 'OPEN' },
@@ -220,7 +225,15 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
       .set(await bearer(fx.requester))
       .send({ reason: 'W06 terminal denial' });
     expect(cancel.status).toBe(409);
-    expect((await fulfill(swapId, fx.requester, 4)).status).toBe(409);
+    // Older apps still send the removed step: it succeeds and changes nothing.
+    const removedStep = await fulfill(swapId, fx.requester, 3);
+    expect(removedStep.status).toBe(201);
+    expect(payload(removedStep).completed).toBe(true);
+    expect((await handover(swapId, fx.requester, 4)).status).toBe(409);
+    expect((await fulfill(swapId, fx.outsider, 4)).status).toBe(404);
+    expect(
+      await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }),
+    ).toEqual(completed);
   });
 
   it('creates a loan obligation, blocks post-handover cancel, and reopens only an eligible cancellation', async () => {
@@ -370,7 +383,7 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     ).toBe(0);
   });
 
-  it('moves a service request through handover and fulfillment to COMPLETED', async () => {
+  it('completes a service as soon as both sides confirm the handover', async () => {
     const postId = await fx.createPost(fx.requester.id, 'W06 service flow');
     const swapId = await apply(postId);
     await propose(swapId, {
@@ -384,11 +397,6 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     const secondHandover = await handover(swapId, fx.requester, 2);
     expect(secondHandover.status).toBe(201);
     expect(payload(secondHandover).bothConfirmed).toBe(true);
-
-    expect((await fulfill(swapId, fx.helper, 3)).status).toBe(201);
-    const secondFulfillment = await fulfill(swapId, fx.requester, 3);
-    expect(secondFulfillment.status).toBe(201);
-    expect(payload(secondFulfillment).bothConfirmed).toBe(true);
 
     const completed = await owned.prisma.swapItem.findUniqueOrThrow({
       where: { id: swapId },
@@ -505,14 +513,7 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
     });
     expect((await accept(swapId, 1, 1)).status).toBe(201);
 
-    for (const actor of [fx.helper, fx.requester]) {
-      const response = await handover(swapId, actor, 2);
-      expect(response.status).toBe(201);
-    }
-    expect(
-      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
-        .status,
-    ).toBe('ACTIVE');
+    expect((await handover(swapId, fx.helper, 2)).status).toBe(201);
 
     await owned.prisma.$transaction([
       owned.prisma.disputeCase.create({
@@ -532,15 +533,92 @@ describe('W06 exchange lifecycle against real W02 triggers', () => {
       }),
     ]);
 
-    for (const actor of [fx.helper, fx.requester]) {
-      const response = await fulfill(swapId, actor, 4);
-      expect(response.status).toBe(201);
-    }
+    const second = await handover(swapId, fx.requester, 3);
+    expect(second.status).toBe(201);
+    expect(payload(second)).toMatchObject({
+      bothConfirmed: true,
+      completed: false,
+    });
     const held = await owned.prisma.swapItem.findUniqueOrThrow({
       where: { id: swapId },
     });
-    expect(held.status).toBe('ACTIVE');
+    expect(held.status).toBe('ACCEPTED');
     expect(held.caseHeld).toBe(true);
+    await completePendingHandovers(owned.prisma, new Date());
+    expect(
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }))
+        .status,
+    ).toBe('ACCEPTED');
+  });
+
+  it('finishes exchanges left waiting for the removed step, but not loans', async () => {
+    // The state an older server left behind: both handovers, status ACTIVE.
+    const stuckAt = async (terms: Record<string, unknown>) => {
+      const postId = await fx.createPost(fx.requester.id, 'W06 stuck');
+      const swapId = await apply(postId);
+      await propose(swapId, { conditions: 'W06 stuck terms', ...terms });
+      expect((await accept(swapId, 1, 1)).status).toBe(201);
+      for (const actor of [fx.helper, fx.requester]) {
+        await owned.prisma.exchangeConfirmation.create({
+          data: {
+            swapId,
+            phase: 'HANDOVER',
+            termsVersion: 1,
+            participantId: actor.id,
+            speakerId: actor.id,
+            recordedById: actor.id,
+            source: 'SELF',
+            statementReference: 'handover',
+            statedAt: new Date(),
+          },
+        });
+      }
+      await owned.prisma.swapItem.update({
+        where: { id: swapId },
+        data: { status: 'ACTIVE', version: { increment: 1 } },
+      });
+      return swapId;
+    };
+    const donation = await stuckAt({
+      assistanceKind: 'DONATION',
+      returnRequired: false,
+    });
+    const loan = await stuckAt({
+      assistanceKind: 'LOAN',
+      returnRequired: true,
+      dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    // One side had already sent the old second confirmation.
+    await owned.prisma.exchangeConfirmation.create({
+      data: {
+        swapId: donation,
+        phase: 'FULFILLMENT',
+        termsVersion: 1,
+        participantId: fx.helper.id,
+        speakerId: fx.helper.id,
+        recordedById: fx.helper.id,
+        source: 'SELF',
+        statementReference: 'fulfillment',
+        statedAt: new Date(),
+      },
+    });
+
+    const first = await completePendingHandovers(owned.prisma, new Date());
+    expect(first.completed).toBeGreaterThanOrEqual(1);
+    expect(first.failed).toBe(0);
+    const status = async (id: string) =>
+      (await owned.prisma.swapItem.findUniqueOrThrow({ where: { id } })).status;
+    expect(await status(donation)).toBe('COMPLETED');
+    expect(await status(loan)).toBe('ACTIVE');
+    expect(
+      (await completePendingHandovers(owned.prisma, new Date())).completed,
+    ).toBe(0);
+
+    const view = await fx
+      .http()
+      .get(`/api/swaps/${loan}`)
+      .set(await bearer(fx.helper));
+    expect(payload(view).allowedActions).toContain('fulfillment');
   });
 
   it('denies reopen to a non-requester', async () => {

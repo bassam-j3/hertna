@@ -40,7 +40,7 @@ Decouple assistance terms from request creation. Requester and helper agree and 
 
 ### A7 — Bilateral handover and fulfillment
 
-The requester accepts the helper. Both participants explicitly confirm handover/start and fulfillment. A loan completes after confirmed return; a donation/service completes after confirmed delivery/performance. Neither participant can unilaterally complete an exchange. A17/A20 protect partial handover and disputed exchanges; A33/A34 settle truthful outcomes and appeals.
+The requester accepts the helper. Both participants explicitly confirm handover/start and fulfillment. A loan completes after confirmed return; a donation/service completes after confirmed delivery/performance. Neither participant can unilaterally complete an exchange. A45 removes the separate fulfillment confirmation for donations and services. A17/A20 protect partial handover and disputed exchanges; A33/A34 settle truthful outcomes and appeals.
 
 ### A8 — Directional, state-bound consent
 
@@ -202,7 +202,15 @@ Requested by the product owner on 2026-12-23. Supersedes the "web-only" part of 
 
 ### A44 — Signed-in recovery requests report their real outcome (2026-12-23)
 
-The signed-out recovery form must answer the same way for every phone, so a request that cannot be filed looks like one that was. A signed-in resident has already proved the account, so their request returns a reference and the true outcome. Requests for a new number that is already in use are recorded and flagged to Super Admin; the caller is not told that the number is registered. Assigned committee members see their neighborhood's requests; only Super Admin authorizes.
+The signed-out recovery form must answer the same way for every phone, so a request that cannot be filed looks like one that was. A signed-in resident has already proved the account, so their request returns a reference and the true outcome. Requests for a new number that is already in use are recorded and flagged to Super Admin; the caller is not told that the number is registered. Assigned committee members see their neighborhood's requests; only Super Admin authorizes. Asking for a different new number is a new request with its own reference, up to three open ones per account; the earlier request stays open for the reviewer.
+
+### A45 — The two-sided handover completes donations and services (2026-12-23)
+
+Requested by the product owner on 2026-12-23. Supersedes the separate fulfillment confirmation of A7 for donations and services: when both participants have confirmed the handover, the exchange becomes COMPLETED, the request FULFILLED, and ratings open. The lifecycle people see is Terms -> Handover (both sides) -> Completed. No confirmation is invented: the completion record of each participant repeats that participant's own handover statement, with the same speaker, source and time.
+
+A loan keeps one more step, the return, because the handover starts a loan rather than ending it. It stays ACTIVE until both confirm the return, so due-date reminders and disputes about unreturned items keep working. The apps call this step "تأكيد الإرجاع"; it uses the existing fulfillment records and route.
+
+While a case holds an exchange, handover statements are recorded only; if the case ends in RESUME, a handover confirmed by both sides then takes effect. Exchanges that were waiting for the removed step are finished by a background job. Older apps that still send it get a success answer without effect.
 
 ## Previously confirmed scope
 

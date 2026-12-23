@@ -76,8 +76,9 @@
  *   مساعدة في نقل خزانة (وليد requests, هالة helps)  FULFILLED; COMPLETED, rated 5/5 both ways
  *   غسالة صغيرة مستعملة (هالة requests, وليد helps)  MATCHED; dispute: committee
  *                         decision RESUME + notices, appeal by هالة (super admin queue)
- * Initiatives (no notifications): حملة تنظيف الحي (approved by SA2),
- * ورشة إسعافات أولية (pending).
+ * Initiatives (no notifications): حملة تنظيف الحي and ورشة إسعافات أولية
+ * (approved by SA2, so residents see both on web and mobile), and
+ * معرض تبادل الكتب (pending: staff only, for the approval demo).
  */
 import 'dotenv/config';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
@@ -462,7 +463,7 @@ async function main() {
         return swapId;
       };
       const both = async (
-        phase: 'handover' | 'fulfillment',
+        phase: 'handover',
         requester: Actor,
         helper: Actor,
         swapId: string,
@@ -576,7 +577,6 @@ async function main() {
         },
       );
       await both('handover', demoA, demoB, doneSwap);
-      await both('fulfillment', demoA, demoB, doneSwap);
       await call(demoA, 'POST', '/ratings', { swapId: doneSwap, rating: 5 });
       await call(demoB, 'POST', '/ratings', { swapId: doneSwap, rating: 5 });
 
@@ -625,7 +625,7 @@ async function main() {
         statementReference: 'appeal',
       });
 
-      // Initiatives: one approved by an independent reviewer, one pending
+      // Initiatives: two approved by an independent reviewer, one pending
       const initiative = (title: string) => ({
         title,
         description: 'مبادرة مجتمعية تجريبية لعرض دورة الموافقة.',
@@ -641,22 +641,38 @@ async function main() {
         neighborhoodId: home.id,
         venuePublicationConsent: true,
       });
-      const approved = await call(
-        committee,
-        'POST',
-        '/initiatives',
-        initiative('حملة تنظيف الحي'),
-      );
-      await call(sa2, 'POST', `/initiatives/${String(approved.id)}/approve`, {
-        materialRevision: 1,
-        expectedVersion: 1,
-      });
+      const published = ['حملة تنظيف الحي', 'ورشة إسعافات أولية'];
+      for (const title of published) {
+        const created = await call(
+          committee,
+          'POST',
+          '/initiatives',
+          initiative(title),
+        );
+        await call(sa2, 'POST', `/initiatives/${String(created.id)}/approve`, {
+          materialRevision: 1,
+          expectedVersion: 1,
+        });
+      }
       await call(
         committee,
         'POST',
         '/initiatives',
-        initiative('ورشة إسعافات أولية'),
+        initiative('معرض تبادل الكتب'),
       );
+      const residentInitiatives = (await call(
+        abuKhaled,
+        'GET',
+        '/initiatives',
+      )) as unknown as Array<{ title: string }>;
+      if (
+        residentInitiatives
+          .map((row) => row.title)
+          .sort()
+          .join() !== [...published].sort().join()
+      ) {
+        refuse('DEMO_SEED_INITIATIVE_VISIBILITY');
+      }
 
       // --- QA summary and self-checks: each QA account's Home feed is every
       // OPEN request except their own; QA accounts own no exchange,

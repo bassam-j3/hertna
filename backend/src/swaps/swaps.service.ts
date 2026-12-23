@@ -22,6 +22,7 @@ import {
 } from './requester-helper.adapter';
 import { OutboxService } from '../outbox/outbox.service';
 import { ConsentsService } from './consents.service';
+import { advanceAfterHandover, closeAsCompleted } from './exchange-completion';
 import { ClockService } from '../common/clock.service';
 import {
   REQUEST_AUDIENCE_WHERE,
@@ -197,7 +198,13 @@ export class SwapsService {
         if (swap.status === SwapStatus.ACCEPTED && !ownHandover) {
           allowedActions.push('handover');
         }
-        if (swap.status === SwapStatus.ACTIVE && !ownFulfillment) {
+        // Only a loan has a step after the handover: the confirmed return.
+        if (
+          swap.status === SwapStatus.ACTIVE &&
+          !ownFulfillment &&
+          (swap.currentAcceptedTerms?.returnRequired ||
+            (swap.obligations?.length ?? 0) > 0)
+        ) {
           allowedActions.push('fulfillment');
         }
         if (
@@ -898,17 +905,11 @@ export class SwapsService {
         });
       }
 
-      // if both handover confirmations, move to ACTIVE (unless case held)
       const handovers = await tx.exchangeConfirmation.findMany({
         where: { swapId, phase: ConfirmationPhase.HANDOVER, termsVersion: tv },
       });
       const both = handovers.length >= 2;
-      if (both && swap.status === SwapStatus.ACCEPTED && !swap.caseHeld) {
-        await tx.swapItem.update({
-          where: { id: swapId },
-          data: { status: SwapStatus.ACTIVE, version: (swap.version ?? 1) + 1 },
-        });
-      }
+      const progress = await advanceAfterHandover(tx, swapId, this.clock.now());
 
       await this.outbox.write(tx, {
         dedupKey: `swap:handover:${swapId}:${userId}:${tv}`,
@@ -925,11 +926,27 @@ export class SwapsService {
         phase: 'HANDOVER',
         bothConfirmed: both,
         blockedCancellation: true,
+        completed: progress.status === SwapStatus.COMPLETED,
       };
     });
   }
 
-  // ---------- fulfillment ----------
+  /** A repeated confirmation of a finished exchange succeeds without effect. */
+  private alreadyCompleted() {
+    return {
+      recorded: true,
+      phase: 'FULFILLMENT',
+      bothConfirmed: true,
+      completed: true,
+    };
+  }
+
+  // ---------- return of a loan ----------
+  /**
+   * Confirms that a loan was returned. Donations and services complete at the
+   * two-sided handover (A45); older apps may still call this for them, which
+   * finishes the exchange if needed and otherwise changes nothing.
+   */
   async fulfillment(
     swapId: string,
     userId: string,
@@ -941,9 +958,11 @@ export class SwapsService {
       const swap = await this.lockSwapWithPost(tx, swapId);
       const role = this.roleOf(swap, userId);
       if (!role) throw new NotFoundException('SWAP_RESOURCE_UNAVAILABLE');
+      if (swap.status === SwapStatus.COMPLETED) {
+        return this.alreadyCompleted();
+      }
       this.assertExpectedVersion(swap, this.expectedVersion(body));
       if (swap.status !== SwapStatus.ACTIVE) {
-        // allow fulfillment only active
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
       }
       const currentTerms = swap.currentAcceptedTermsId
@@ -954,6 +973,11 @@ export class SwapsService {
       const tv = termsVersion ?? currentTerms?.version;
       if (!tv || currentTerms?.version !== tv)
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
+
+      const progress = await advanceAfterHandover(tx, swapId, this.clock.now());
+      if (progress.status === SwapStatus.COMPLETED) {
+        return this.alreadyCompleted();
+      }
 
       // ensure handover happened? Spec ordered stages. We'll require at least one handover confirmation exists.
       const handovers = await tx.exchangeConfirmation.count({
@@ -1030,31 +1054,12 @@ export class SwapsService {
             },
           });
         }
-        await tx.swapItem.update({
-          where: { id: swapId },
-          data: {
-            status: SwapStatus.COMPLETED,
-            terminalReason: 'FULFILLED',
-            terminalAt: this.clock.now(),
-            verifiedCompletedAt: new Date(),
-            completionRecordedById: swap.borrowerId,
-            completionVerificationReference: 'fulfillment',
-            version: (swap.version ?? 1) + 1,
-          },
-        });
-        if (swap.postId) {
-          const post = await tx.post.findUnique({
-            where: { id: swap.postId },
-            select: { version: true },
-          });
-          await tx.post.update({
-            where: { id: swap.postId },
-            data: {
-              availability: RequestAvailability.FULFILLED,
-              version: (post?.version ?? 0) + 1,
-            },
-          });
-        }
+        await closeAsCompleted(
+          tx,
+          { ...swap, version: swap.version ?? 1 },
+          this.clock.now(),
+          'fulfillment',
+        );
       }
 
       await this.outbox.write(tx, {
@@ -1067,7 +1072,12 @@ export class SwapsService {
         safeMetadata: { swapId, phase: 'FULFILLMENT' },
       });
 
-      return { recorded: true, phase: 'FULFILLMENT', bothConfirmed: both };
+      return {
+        recorded: true,
+        phase: 'FULFILLMENT',
+        bothConfirmed: both,
+        completed: both && !swap.caseHeld,
+      };
     });
   }
 

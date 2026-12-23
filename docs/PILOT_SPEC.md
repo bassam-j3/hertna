@@ -111,7 +111,7 @@ Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | S
 
 Requester accepts an exact current proposal/version. Store accepted version immutably. Helper-proposed amendments require both participants' explicit agreement to that exact changed version before replacing the current accepted version. Existing terms remain in effect until both agree; historical handover/return evidence is never rewritten. Term amendments cannot retroactively invalidate an actual handover claim or create success. Reminders use the current agreed loan due date and cancel stale reminder work when an amendment takes effect.
 
-Confirmations record participant, phase (`HANDOVER`/`FULFILLMENT`), accepted terms version, statement/source, and time. A first handover claim alone blocks ordinary cancellation. Both handover/start acknowledgments move ACCEPTED to ACTIVE; both fulfillment acknowledgments move ACTIVE to COMPLETED. Loan fulfillment means confirmed return; donation/service means delivery/performance. Fulfillment before bilateral start is not an implicit skipped stage; record start acknowledgments first. Staff may record actual verified supervised participant statements, never synthesize them or set COMPLETED directly.
+Confirmations record participant, phase (`HANDOVER`/`FULFILLMENT`), accepted terms version, statement/source, and time. A first handover claim alone blocks ordinary cancellation. Both handover acknowledgments complete a donation or service: the exchange passes through ACTIVE to COMPLETED in one transaction, and each participant's `FULFILLMENT` record repeats their own handover statement (A45). For a loan they move ACCEPTED to ACTIVE; both `FULFILLMENT` acknowledgments, which mean the confirmed return, then move ACTIVE to COMPLETED. Fulfillment before bilateral start is not an implicit skipped stage; record start acknowledgments first. Staff may record actual verified supervised participant statements, never synthesize them or set COMPLETED directly.
 
 ### Actor/evidence transition matrix
 
@@ -120,17 +120,17 @@ Confirmations record participant, phase (`HANDOVER`/`FULFILLMENT`), accepted ter
 | PENDING / propose terms | Application helper | Current application; valid terms; OPEN request | New proposal, still PENDING |
 | PENDING / accept | Requester | Exact proposal/version; eligible request/participants; no winner/hold | ACCEPTED; MATCHED; losers CANCELLED atomically |
 | PENDING / withdraw or decline | Helper or requester respectively | Live application | CANCELLED with reason; no success credit |
-| ACCEPTED / report handover | Each participant for self | Current accepted terms; no forged speaker | First claim stays ACCEPTED and blocks ordinary cancellation; both claims yield ACTIVE when not held |
+| ACCEPTED / report handover | Each participant for self | Current accepted terms; no forged speaker | First claim stays ACCEPTED and blocks ordinary cancellation; when not held, both claims yield COMPLETED and request FULFILLED for a donation/service, or ACTIVE for a loan (A45) |
 | ACCEPTED / cancel | Either participant | No handover claim whatsoever; no unresolved case hold | CANCELLED; CLOSED_UNFULFILLED; requester may explicitly reopen |
 | ACCEPTED/ACTIVE / amend terms | Helper proposes; both approve | Exact version, valid amendment, no adjudication bypass | New accepted version only after both approvals; no lifecycle shortcut |
-| ACTIVE / report fulfillment | Each participant for self | Actual return/delivery/service; current accepted terms | First stays ACTIVE; both yield COMPLETED if no case/appeal hold; request FULFILLED |
+| ACTIVE loan / report return (`fulfillment`) | Each participant for self | Actual return; current accepted terms | First stays ACTIVE; both yield COMPLETED if no case/appeal hold; request FULFILLED |
 | ACCEPTED with claim or ACTIVE / ordinary cancel | Neither | Handover reported | Denied; use dispute/return process |
 | Nonterminal / open dispute | Participant; authorized staff intake for verified claimant | Exchange linkage, jurisdiction, assignment/conflict rules | Case hold; swap lifecycle unchanged |
 | Under case hold / evidence, handover or return statement | Participant for self or assigned supervised recorder | Authorized actual statement, private evidence policy | Record only; no ordinary completion/reassignment |
 | Under case hold / final outcome | Assigned moderation module | Appeal requirements complete; truthful statements; locked current exchange | Resume or justified unfulfilled CANCELLED; successful completion only via verified bilateral lifecycle evidence |
 | COMPLETED/CANCELLED / lifecycle command | Nobody | Terminal | Denied; no resurrection or terms/consent renewal |
 
-A case held on ACCEPTED may collect start and fulfillment evidence; final reconciliation applies permitted stages in order, never a direct ACCEPTED-to-COMPLETED jump. Terminal case/history reports may be recorded without changing terminal swap status; they do not revive matching or consent.
+A case held on ACCEPTED may collect handover evidence; RESUME then applies a handover both sides confirmed (A45). Final reconciliation applies permitted stages in order, never a direct ACCEPTED-to-COMPLETED jump. Terminal case/history reports may be recorded without changing terminal swap status; they do not revive matching or consent.
 
 All request availability, swap status, confirmations, case holds, grants, and transactional notification events use one shared locking/version discipline. Parent request lock precedes swap/case rows; stable child lock ordering prevents competing winners, accept/cancel races, dispute/complete races, and lost acknowledgments. Reads followed by unconditional update-by-ID are insufficient. Persist database uniqueness as a second defense. Stale/conflicting versions return 409 with safe current state; clients refetch, not fabricate success.
 
@@ -228,7 +228,8 @@ Common mutation contract: actor from authenticated server context; validated whi
 | `GET /auth/me`, `GET /auth/sessions` | Current safe profile/capabilities or own device/session metadata, never refresh hashes |
 | `POST /auth/logout`, `POST /auth/logout-all` | Server revocation + cookie clearing/client invalidation; CSRF for cookie transport |
 | `POST /auth/register` | Retained only as invite-bound activation using invitation/proof/setup credentials and claimant-chosen password; reject old open registration/self-assigned roles |
-| `POST /auth/recovery/request/mine` | Signed-in resident, own account only (A44): returns the case reference and whether one was already open; staff accounts are refused; a new number already in use is recorded and flagged to Super Admin only, never disclosed to the caller, and cannot be authorized |
+| `POST /auth/recovery/request/mine` | Signed-in resident, own account only (A44): returns the case reference and whether one was already open; staff accounts are refused; a new number already in use is recorded and flagged to Super Admin only, never disclosed to the caller, and cannot be authorized; another new number opens another case, at most three |
+| `GET /admin/recoveries/summary` | Staff; number of undecided cases in the caller's own scope, shown on every dashboard tab |
 | `POST /auth/recovery/request`, `POST /auth/credentials/setup` | Generic supervised intake, single-use authorized proof/reset completion; no account enumeration |
 | `POST /admin/invitations` | Super Admin only; normalized phone, neighborhood; secret delivered once through supervised process, audit redacted |
 | `POST /admin/phone-challenges`, `POST /admin/phone-challenges/:id/verify` | Authorized supervised delivery/verification; account/purpose binding, bounded attempts, no reusable verified flag |
@@ -250,7 +251,7 @@ Cookie CSRF acquisition is `GET /auth/csrf` with non-secret token bound to pre-a
 | `POST /swaps/:id/terms` | Helper immutable proposal/amendment; accepted current version remains until bilateral agreement |
 | `POST /swaps/:id/accept` | Requester accepts exact `termsVersion` and current swap/request version; atomic winner/competitor transaction |
 | `POST /swaps/:id/terms/:version/acknowledgments` | Self acknowledgment of exact amendment, no participant-ID spoofing |
-| `POST /swaps/:id/handover`, `POST /swaps/:id/fulfillment` | Self actual statement on accepted terms version; ordered bilateral progression, record-only under case hold |
+| `POST /swaps/:id/handover`, `POST /swaps/:id/fulfillment` | Self actual statement on accepted terms version; ordered bilateral progression, record-only under case hold. `fulfillment` is the return of a loan; for a donation/service it is a deprecated no-op kept for older apps (A45) |
 | `POST /swaps/:id/withdraw`, `/decline`, `/cancel` | Actor-specific stage-aware reasoned command; /cancel only before any handover claim |
 | `PUT /swaps/:id/disclosures/:scope` | Own identity/phone/current-data or chosen meeting snapshot revision; no auto-grant |
 | `PUT /swaps/:id/consents/:scope`, `DELETE /swaps/:id/consents/:scope` | Own directional grant/revocation bound to explicit data version; no reciprocal effect |

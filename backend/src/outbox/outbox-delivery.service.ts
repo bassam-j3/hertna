@@ -76,8 +76,8 @@ export const NOTICE_COPY: Record<string, NoticeCopy> = {
     type: 'SYSTEM',
   },
   FULFILLMENT_REPORTED: {
-    title: 'الإبلاغ عن إتمام المساعدة',
-    message: 'سُجّل إقرار بإتمام المساعدة في مبادلة تشارك فيها.',
+    title: 'تأكيد الإرجاع',
+    message: 'سُجّل تأكيد إرجاع في مبادلة تشارك فيها.',
     type: 'SYSTEM',
   },
   SWAP_WITHDRAWN: {

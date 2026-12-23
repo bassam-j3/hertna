@@ -16,7 +16,7 @@ Normative behaviour is in [PILOT_SPEC.md](PILOT_SPEC.md).
 | API base | `<origin>/api` |
 | Health check | `GET <origin>/api/health` |
 | Hosting | One Render web service (free tier, single instance), Neon PostgreSQL, Cloudflare R2 (private buckets, read only through the API). See [ADR-0002](adr/0002-single-origin-render-service.md) and [ADR-0003](adr/0003-private-r2-through-api-fail-closed.md). |
-| Data | Demo data from the W14 Arabic demo seed: seven pilot neighborhoods in Damascus (الميدان، المزة، الشعلان، المالكي) and Hama (الحاضر، القصور، النصر) plus one disabled one, 12 `OPEN` requests spread across them, and one approved and one pending initiative. The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
+| Data | Demo data from the W14 Arabic demo seed: seven pilot neighborhoods in Damascus (الميدان، المزة، الشعلان، المالكي) and Hama (الحاضر، القصور، النصر) plus one disabled one, 12 `OPEN` requests spread across them, and two approved initiatives (visible to residents) and one pending (staff only). The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
 
 Real resident admission is **CLOSED**. Use only the demo accounts, and never
 enter real personal data.
@@ -62,12 +62,12 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Create / edit / archive own request | yes | yes | Edits allowed only while `OPEN` |
 | Anonymous request | yes | yes | Same form as a named request, without a photo (A42) |
 | Apply as Helper, propose terms (loan/donation/service) | yes | yes | |
-| Accept terms, handover x2, fulfillment x2 | yes | yes | Each participant confirms for themselves |
+| Accept terms, handover x2, return x2 (loans only) | yes | yes | Each participant confirms for themselves. A donation or service completes at the second handover confirmation (A45) |
 | Consent disclosure (identity / phone / meeting point) | yes | yes | Separate, one-directional, revocable |
 | Rating after completion | yes | yes | Only after `COMPLETED` |
 | Disputes, evidence, decision, appeal | yes | yes | Web evidence upload and Arabic phase labels are W14 stage 9 |
 | Notifications | yes | yes | |
-| Community initiatives | yes | yes | Mobile: list, details, join and leave (A43). Create, review, start, complete and cancel stay on the web |
+| Community initiatives | yes | yes | Residents see the same approved initiatives on both. Mobile: list, details, join and leave (A43). Create, review, start, complete and cancel stay on the web |
 | Admin / committee dashboard | yes | **no** | Web only by design |
 | Support ticket | yes | no | |
 

@@ -74,7 +74,26 @@ describe('recovery and phone-change requests reach the review queue', () => {
   });
 
   it('shows a signed-in request to the admin and gives its reference', async () => {
+    const pending = async (auth: string) => {
+      const response = await fx
+        .http()
+        .get('/api/admin/recoveries/summary')
+        .set('Authorization', auth);
+      requireStatus(response, 200);
+      return Number(body(response).pending);
+    };
+    const adminBefore = await pending(superAuth);
+    const committeeBefore = await pending(committeeAuth);
     const response = await requestSignedIn(fx.helper, { mode: 'LOST_PHONE' });
+    // The count on the dashboard moves at once, in the right scope only.
+    expect(await pending(superAuth)).toBe(adminBefore + 1);
+    expect(await pending(committeeAuth)).toBe(committeeBefore + 1);
+    expect(await pending(otherCommitteeAuth)).toBe(0);
+    const resident = await fx
+      .http()
+      .get('/api/admin/recoveries/summary')
+      .set('Authorization', await fx.bearer(fx.helper));
+    requireStatus(resident, 403);
     requireStatus(response, 201);
     expect(body(response).alreadyOpen).toBe(false);
     const row = (await queue(superAuth)).find(
@@ -88,6 +107,50 @@ describe('recovery and phone-change requests reach the review queue', () => {
     requireStatus(again, 201);
     expect(body(again).alreadyOpen).toBe(true);
     expect(body(again).reference).toBe(body(response).reference);
+  });
+
+  it('files a phone change to another number instead of dropping it', async () => {
+    const numbers = [freshPhone(), freshPhone(), freshPhone(), freshPhone()];
+    const actor = fx.outsider;
+    const file = async (newPhone: string) => {
+      const response = await requestSignedIn(actor, {
+        mode: 'PHONE_CHANGE',
+        newPhone,
+      });
+      requireStatus(response, 201);
+      return body(response);
+    };
+    const first = await file(numbers[0]);
+    const second = await file(numbers[1]);
+    expect(second.alreadyOpen).toBe(false);
+    expect(second.reference).not.toBe(first.reference);
+    // The same number again is the same request.
+    expect(await file(numbers[0])).toMatchObject({
+      alreadyOpen: true,
+      reference: first.reference,
+    });
+    // Signed out the answer stays fixed, but the request is filed too.
+    const signedOut = await requestSignedOut({
+      phone: actor.phone,
+      mode: 'PHONE_CHANGE',
+      newPhone: numbers[2],
+    });
+    expect(signedOut.body).toEqual({ requested: true });
+    // The cap: a fourth number points to the newest open case.
+    expect((await file(numbers[3])).alreadyOpen).toBe(true);
+
+    const rows = (await queue(superAuth)).filter(
+      (r) => r.subjectUserId === actor.id && r.mode === 'PHONE_CHANGE',
+    );
+    requireCondition(
+      rows
+        .map((r) => String(r.newNormalizedPhone))
+        .sort()
+        .join() === numbers.slice(0, 3).sort().join(),
+      'RECOVERY_QUEUE_NUMBERS',
+    );
+    expect(rows.every((r) => typeof r.subjectName === 'string')).toBe(true);
+    expect((await queue(committeeAuth))[0]).not.toHaveProperty('subjectName');
   });
 
   it('ignores a phone in the body: only the own account can be named', async () => {

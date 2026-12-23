@@ -86,6 +86,16 @@ describe('W07 dispute appeal', () => {
 
   it('records decision, APP+SUPERVISED notices, appeal, review, finalize RESUME', async () => {
     const { swapId, caseId } = await makeDonationCase();
+    // Statements are recorded during the case but move nothing until it ends.
+    for (const actor of [fx.helper, fx.requester]) {
+      const response = await fx
+        .http()
+        .post(`/api/swaps/${swapId}/handover`)
+        .set('Authorization', await fx.bearer(actor))
+        .send({});
+      expect(response.status).toBe(201);
+      expect(payload(response).completed).toBe(false);
+    }
     // assign adjudicator
     const assign = await fx
       .http()
@@ -234,11 +244,12 @@ describe('W07 dispute appeal', () => {
     expect(c.finalOutcome).toBe('RESUME');
     expect(c.held).toBe(false);
 
-    // swap/post unchanged for RESUME
+    // The hold is lifted, and the handover both sides confirmed completes it.
     const swap = await owned.prisma.swapItem.findUniqueOrThrow({
       where: { id: swapId },
     });
     expect(swap.caseHeld).toBe(false);
+    expect(swap.status).toBe('COMPLETED');
   }, 120000);
 
   it('finalizes CLOSE_UNFULFILLED and cancels swap+post', async () => {

@@ -174,7 +174,7 @@ disabled neighborhood (exclusion demo), two super_admins, one committee member
 assigned to الميدان, six clean QA users (أبو خالد and أم سامر in الميدان، سامي
 in المزة، ليلى in الشعلان، رنا in الحاضر، نور in القصور), 12 OPEN requests
 spread over all seven neighborhoods (six categories, two urgent, two
-anonymous), and one approved and one pending initiative. The header comment
+anonymous), and two approved and one pending initiative. The header comment
 of `backend/seed.ts` lists every account, request and centroid and what QA
 should see.
 
@@ -520,7 +520,7 @@ The W12 baseline evidence is in [`verification/W12_EXECUTION.md`](verification/W
   start (§7.2).
 - A real Android phone running the CI-built APK through the two-account flow
   against the Render service: login, request, apply, terms, accept, handover,
-  fulfillment, rating, consent disclosure, dispute, logout.
+  completion (loans: return), rating, consent disclosure, dispute, logout.
 
 ### 9.2 Explicitly deferred (not required for QA/defense; required before real admission)
 

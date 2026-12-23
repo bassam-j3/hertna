@@ -34,9 +34,10 @@ QA/defense deployment with demo-seed data. Terminology comes from
 3. **B** applies and proposes terms: `LOAN` with a due date. Terms are versioned.
 4. **A** accepts that exact terms version. The request becomes `MATCHED` and leaves every Home
    feed (A never saw their own request there; it lives under "طلباتي"); any other pending applicants are closed as `NOT_SELECTED` in the same transaction.
-5. Handover: **A** confirms, then **B** confirms, and the status becomes `ACTIVE`. Mention that one claim alone
+5. Handover: **A** confirms, then **B** confirms, and the loan becomes `ACTIVE`. Mention that one claim alone
    already blocks ordinary cancellation.
-6. Fulfillment (the return): both confirm, so `COMPLETED` and the request becomes `FULFILLED`.
+6. Return ("تأكيد الإرجاع"): both confirm, so `COMPLETED` and the request becomes `FULFILLED`.
+   A donation or service has no such step: the two-sided handover completes it (A45).
 7. Both rate. Ratings are only possible after `COMPLETED`.
 8. Optional (30 s): show the same exchange list on the **phone** (user C) to show
    the parity of the regular-user flow.
@@ -69,10 +70,11 @@ Use the seeded dispute between the two lifecycle-demo accounts "تجريبي —
 
 ## 9:30-10:30 — Initiative approval by a second reviewer (1 min)
 
-- The committee curates an initiative and it sits in `PENDING` moderation. The creator
+- The committee curates an initiative and it sits in `PENDING` moderation (seeded: "معرض تبادل الكتب"). The creator
   **cannot approve their own** initiative (show the refusal).
 - **Super admin #1** approves it, so moderation becomes `APPROVED`. Point out that lifecycle
-  (`UPCOMING → ACTIVE → COMPLETED`) is separate from moderation. Initiatives are web-only.
+  (`UPCOMING → ACTIVE → COMPLETED`) is separate from moderation. Curation is web-only; residents
+  see the two approved initiatives on web and mobile alike.
 
 ## 10:30-12:30 — Security (2 min)
 

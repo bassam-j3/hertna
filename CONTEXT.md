@@ -17,11 +17,11 @@ A neighbor who applies to help with someone else's Request.
 _Avoid:_ lender. _Code alias:_ `lender`.
 
 ### Exchange (مبادلة)
-One Helper's application to one Request, and everything that follows it: terms, handover, fulfillment, cancellation or dispute. A Request can have several pending Exchanges; at most one is accepted.
+One Helper's application to one Request, and everything that follows it: terms, handover, return of a loan, cancellation or dispute. A Request can have several pending Exchanges; at most one is accepted.
 _Avoid:_ Swap. _Code alias:_ `SwapItem`.
 
 ### Exchange Status
-`PENDING` (applied) → `ACCEPTED` (requester accepted terms) → `ACTIVE` (both confirmed handover) → `COMPLETED` (both confirmed fulfillment). `CANCELLED` is reachable by withdrawal, decline, non-selection, cancellation before handover, or a dispute outcome.
+`PENDING` (applied) → `ACCEPTED` (requester accepted terms) → `ACTIVE` (both confirmed handover) → `COMPLETED`. A donation or service completes at the two-sided handover; a loan stays `ACTIVE` until both confirm the return. `CANCELLED` is reachable by withdrawal, decline, non-selection, cancellation before handover, or a dispute outcome.
 
 ### Terms (شروط المبادلة)
 The versioned agreement inside an Exchange: assistance kind (loan, donation, service), and for loans a due date. Acceptance always refers to one terms version.

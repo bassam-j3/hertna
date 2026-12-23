@@ -21,6 +21,7 @@ import { UploadService } from '../upload/upload.service';
 import type { StrictUploadedFile } from '../upload/interfaces/uploaded-file.interface';
 import { OutboxService } from '../outbox/outbox.service';
 import { ClockService } from '../common/clock.service';
+import { advanceAfterHandover } from '../swaps/exchange-completion';
 import {
   AccountRole,
   AccountStatus,
@@ -1400,6 +1401,8 @@ export class DisputesService {
           where: { id: swap.id },
           data: { caseHeld: false, version: swapVersion },
         });
+        // Both sides may have confirmed the handover while the case was open.
+        await advanceAfterHandover(tx, swap.id, now);
       }
 
       if (terminal) {

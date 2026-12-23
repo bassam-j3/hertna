@@ -157,6 +157,12 @@ export class AdminController {
     return this.credentials.listRecoveries(req.user);
   }
 
+  // Before ':id': the dashboard polls this count from every tab.
+  @Get('recoveries/summary')
+  recoverySummary(@Request() req: AuthenticatedRequest) {
+    return this.credentials.recoverySummary(req.user);
+  }
+
   @Get('recoveries/:id')
   getRecovery(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.credentials.getRecovery(req.user, id);

@@ -116,7 +116,7 @@ describe('W06 exchange concurrency on real PostgreSQL', () => {
     });
   });
 
-  it('serializes concurrent handover claims into one ACTIVE transition and two proofs', async () => {
+  it('serializes concurrent handover claims into one completion and two proofs', async () => {
     const postId = await fx.createPost(
       fx.requester.id,
       'W06 concurrent handover',
@@ -140,7 +140,7 @@ describe('W06 exchange concurrency on real PostgreSQL', () => {
     expect(responses.map((response) => response.status)).toEqual([201, 201]);
     expect(
       await owned.prisma.swapItem.findUniqueOrThrow({ where: { id: swapId } }),
-    ).toMatchObject({ status: 'ACTIVE', version: 3 });
+    ).toMatchObject({ status: 'COMPLETED', version: 4 });
     expect(
       await owned.prisma.exchangeConfirmation.count({
         where: { swapId, phase: 'HANDOVER' },
