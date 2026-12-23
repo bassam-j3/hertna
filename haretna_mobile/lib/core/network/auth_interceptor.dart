@@ -16,6 +16,8 @@ class AuthInterceptor extends Interceptor {
   bool _isAuthEntryPoint(String path) {
     return path.endsWith(ApiEndpoints.login) ||
         path.endsWith(ApiEndpoints.register) ||
+        path.endsWith(ApiEndpoints.signup) ||
+        path.endsWith(ApiEndpoints.signupNeighborhoods) ||
         path.endsWith(ApiEndpoints.refresh) ||
         path.endsWith(ApiEndpoints.recoveryRequest) ||
         path.endsWith(ApiEndpoints.credentialsSetup) ||

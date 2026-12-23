@@ -23,6 +23,13 @@ class User {
   final int givenRatingsCount;
   final int receivedRatingsCount;
 
+  /// `PENDING_VERIFICATION`, `VERIFIED` or `REJECTED`. Only a self-registered
+  /// account is ever anything but `VERIFIED`; until then it may only browse.
+  final String verificationStatus;
+
+  /// Why the committee refused, when it said so.
+  final String? verificationReason;
+
   const User({
     required this.id,
     required this.name,
@@ -47,9 +54,17 @@ class User {
     this.postsCount = 0,
     this.givenRatingsCount = 0,
     this.receivedRatingsCount = 0,
+    this.verificationStatus = 'VERIFIED',
+    this.verificationReason,
   });
 
   bool get isRegularUser => role == 'user';
+
+  /// The committee's decision; not the phone badge ([hasVerifiedPhone]).
+  bool get isVerifiedResident => verificationStatus == 'VERIFIED';
+
+  bool get isPendingVerification =>
+      verificationStatus == 'PENDING_VERIFICATION';
 
   bool get hasVerifiedPhone => phoneVerified || isVerified == true;
 
@@ -95,6 +110,8 @@ class User {
       postsCount: postsCount ?? this.postsCount,
       givenRatingsCount: givenRatingsCount ?? this.givenRatingsCount,
       receivedRatingsCount: receivedRatingsCount ?? this.receivedRatingsCount,
+      verificationStatus: verificationStatus,
+      verificationReason: verificationReason,
     );
   }
 }

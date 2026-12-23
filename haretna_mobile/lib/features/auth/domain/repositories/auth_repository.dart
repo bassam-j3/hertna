@@ -1,5 +1,6 @@
 import '../entities/auth_session.dart';
 import '../entities/user.dart';
+import '../../../posts/domain/entities/neighborhood.dart';
 
 abstract class AuthRepository {
   Future<AuthSession> login({
@@ -13,6 +14,17 @@ abstract class AuthRepository {
     String? name,
     String? phone,
   });
+
+  /// Creates an account that may browse until the committee verifies it.
+  Future<AuthSession> signup({
+    required String name,
+    required String phone,
+    required String neighborhoodId,
+    required String password,
+  });
+
+  /// The enabled neighborhoods, readable without a session.
+  Future<List<Neighborhood>> getSignupNeighborhoods();
 
   /// Files a review request for the signed-in account.
   Future<RecoveryReceipt> requestOwnRecovery({

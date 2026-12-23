@@ -10,6 +10,7 @@ import '../../../../shared/widgets/haretna_notice.dart';
 import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/verification_gate.dart';
 import '../../../notifications/presentation/controllers/notifications_controller.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../../../posts/presentation/controllers/posts_state.dart';
@@ -113,7 +114,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _syncNotifications() async {
     if (!_canSyncNotifications) return;
-    await ref.read(notificationsControllerProvider.notifier).sync();
+    // The committee's decision opens the actions without a new sign-in.
+    final waiting = isUnverified(ref.read(authControllerProvider).user);
+    await Future.wait([
+      ref.read(notificationsControllerProvider.notifier).sync(),
+      if (waiting) ref.read(authControllerProvider.notifier).refreshUser(),
+    ]);
   }
 
   void _startNotificationPoll() {
@@ -230,6 +236,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 text:
                     'وضع غير متصل: العرض من الذاكرة، والإجراءات المحمية معطّلة.',
               ),
+            const VerificationBanner(
+              margin: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            ),
             const _InitiativesEntry(),
             const FeedFiltersBar(
               key: Key('home_filters'),
@@ -280,7 +289,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         actionLabel: 'أضف طلب مساعدة',
         actionIcon: Icons.add_rounded,
         actionKey: const Key('mine_empty_add'),
-        onAction: () => CreateRequestSheet.show(context),
+        onAction: () {
+          if (ensureVerified(context, ref)) CreateRequestSheet.show(context);
+        },
       );
     }
     if (posts.isEmpty) {

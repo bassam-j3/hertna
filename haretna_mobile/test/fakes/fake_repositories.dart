@@ -254,6 +254,24 @@ class FakeAuthRepository implements AuthRepository {
     return _session(currentUser);
   }
 
+  final List<({String name, String phone, String neighborhoodId})> signups = [];
+
+  @override
+  Future<AuthSession> signup({
+    required String name,
+    required String phone,
+    required String neighborhoodId,
+    required String password,
+  }) async {
+    if (loginError != null) _fail();
+    signups.add((name: name, phone: phone, neighborhoodId: neighborhoodId));
+    return _session(currentUser);
+  }
+
+  @override
+  Future<List<Neighborhood>> getSignupNeighborhoods() async =>
+      const [sampleNeighborhood];
+
   RecoveryReceipt recoveryReceipt =
       (reference: '1A2B3C4D', alreadyOpen: false);
   Failure? recoveryFailure;

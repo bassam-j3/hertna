@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/haretna_colors.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/verification_gate.dart';
 import '../../../posts/presentation/widgets/create_request_sheet.dart';
 
 /// Bottom navigation shell matching the Stitch "Haretna App" / v2 design:
@@ -71,7 +72,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     _exitTimer?.cancel();
     if (index == 2) {
       // Add request button.
-      CreateRequestSheet.show(context);
+      if (ensureVerified(context, ref)) CreateRequestSheet.show(context);
       return;
     }
 

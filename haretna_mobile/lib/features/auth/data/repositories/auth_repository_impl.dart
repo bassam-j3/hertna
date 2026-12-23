@@ -8,6 +8,7 @@ import '../../../../core/network/api_failure.dart';
 import '../../../../core/session/auth_session_manager.dart';
 import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/utils/phone.dart';
+import '../../../posts/domain/entities/neighborhood.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -66,6 +67,37 @@ class AuthRepositoryImpl implements AuthRepository {
       throw mapDioException(error);
     } on StateError {
       throw const AuthFailure('تعذر تأكيد الجلسة. يرجى المحاولة مجدداً.');
+    }
+  }
+
+  @override
+  Future<AuthSession> signup({
+    required String name,
+    required String phone,
+    required String neighborhoodId,
+    required String password,
+  }) async {
+    try {
+      final result = await _remote.signup(
+        name: name,
+        phone: normalizeSyrianPhone(phone),
+        neighborhoodId: neighborhoodId,
+        password: password,
+      );
+      return await _adopt(result.session, result.owner);
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    } on StateError {
+      throw const AuthFailure('تعذر تأكيد الجلسة. يرجى المحاولة مجدداً.');
+    }
+  }
+
+  @override
+  Future<List<Neighborhood>> getSignupNeighborhoods() async {
+    try {
+      return await _remote.getSignupNeighborhoods();
+    } on DioException catch (error) {
+      throw mapDioException(error);
     }
   }
 

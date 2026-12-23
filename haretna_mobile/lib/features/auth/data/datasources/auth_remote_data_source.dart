@@ -5,6 +5,7 @@ import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/photo_part.dart';
 import '../../domain/entities/auth_session.dart';
+import '../../../posts/data/models/post_model.dart';
 import '../models/user_model.dart';
 
 final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
@@ -46,6 +47,34 @@ class AuthRemoteDataSource {
       },
     );
     return _parseSession(response.data);
+  }
+
+  Future<({AuthSession session, UserModel owner})> signup({
+    required String name,
+    required String phone,
+    required String neighborhoodId,
+    required String password,
+  }) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.signup,
+      data: {
+        'name': name.trim(),
+        'phone': phone,
+        'neighborhoodId': neighborhoodId,
+        'password': password,
+      },
+    );
+    return _parseSession(response.data);
+  }
+
+  Future<List<NeighborhoodModel>> getSignupNeighborhoods() async {
+    final response =
+        await _dio.get<List<dynamic>>(ApiEndpoints.signupNeighborhoods);
+    return (response.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(NeighborhoodModel.fromJson)
+        .where((row) => row.id.isNotEmpty)
+        .toList(growable: false);
   }
 
   Future<({String reference, bool alreadyOpen})> requestOwnRecovery({

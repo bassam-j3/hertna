@@ -9,6 +9,7 @@ import '../../../../core/utils/display.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/controllers/auth_state.dart';
 import '../../../auth/domain/entities/user.dart';
+import '../../../auth/presentation/widgets/verification_gate.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -186,7 +187,11 @@ class ProfileScreen extends ConsumerWidget {
           if (!auth.isOffline && user != null)
             IconButton(
               tooltip: 'تعديل الملف',
-              onPressed: () => _editProfile(context, ref, auth),
+              onPressed: () {
+                if (ensureVerified(context, ref)) {
+                  _editProfile(context, ref, auth);
+                }
+              },
               icon: const Icon(Icons.edit_outlined),
             ),
           IconButton(
@@ -208,6 +213,9 @@ class ProfileScreen extends ConsumerWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                 children: [
+                  const VerificationBanner(
+                    margin: EdgeInsets.only(bottom: 12),
+                  ),
                   if (auth.isOffline)
                     _Banner(
                       color: context.haretna.urgentHeroBg,
@@ -230,7 +238,13 @@ class ProfileScreen extends ConsumerWidget {
                   _HeaderCard(
                     auth: auth,
                     onAvatarTap:
-                        auth.isOffline ? null : () => _showAvatarSheet(context, ref),
+                        auth.isOffline
+                            ? null
+                            : () {
+                                if (ensureVerified(context, ref)) {
+                                  _showAvatarSheet(context, ref);
+                                }
+                              },
                   ),
                   const SizedBox(height: 12),
                   _ReputationCard(auth: auth),

@@ -11,6 +11,7 @@ import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../../shared/widgets/haretna_section_card.dart';
 import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/verification_gate.dart';
 import '../../../map/presentation/widgets/neighborhood_preview_map.dart';
 import '../../../swaps/data/repositories/swaps_repository_impl.dart';
 import '../../domain/entities/post.dart';
@@ -57,6 +58,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       _showMessage('لا يمكن تقديم عرض دون اتصال بالخادم.');
       return;
     }
+    if (!ensureVerified(context, ref)) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

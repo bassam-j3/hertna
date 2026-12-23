@@ -25,6 +25,8 @@ class UserModel extends User {
     super.postsCount,
     super.givenRatingsCount,
     super.receivedRatingsCount,
+    super.verificationStatus,
+    super.verificationReason,
   });
 
   factory UserModel.fromJson(
@@ -94,6 +96,14 @@ class UserModel extends User {
           _int(countMap['givenRatings']) ?? fallback?.givenRatingsCount ?? 0,
       receivedRatingsCount:
           _int(countMap['receivedRatings']) ?? fallback?.receivedRatingsCount ?? 0,
+      verificationStatus: _string(json, 'verificationStatus') ??
+          fallback?.verificationStatus ??
+          'VERIFIED',
+      verificationReason: _nullableString(
+        json,
+        'verificationReason',
+        fallback?.verificationReason,
+      ),
     );
   }
 
@@ -120,6 +130,8 @@ class UserModel extends User {
       'admission': admission,
       'neighborhoodId': neighborhoodId,
       'committeeNeighborhoodIds': committeeNeighborhoodIds,
+      'verificationStatus': verificationStatus,
+      'verificationReason': verificationReason,
       '_count': {
         'posts': postsCount,
         'givenRatings': givenRatingsCount,

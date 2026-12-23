@@ -7,6 +7,7 @@ import '../../../../core/errors/failures.dart';
 import '../../../../core/session/auth_session_manager.dart';
 import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/auth_repository_impl.dart';
+import '../../../posts/domain/entities/neighborhood.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/repositories/auth_repository.dart';
 import 'auth_state.dart';
@@ -19,6 +20,12 @@ final authControllerProvider =
     ref.watch(authSessionManagerProvider),
   );
 });
+
+/// Neighborhoods for the sign-up form, read without a session.
+final signupNeighborhoodsProvider =
+    FutureProvider.autoDispose<List<Neighborhood>>(
+  (ref) => ref.watch(authRepositoryProvider).getSignupNeighborhoods(),
+);
 
 class AuthController extends StateNotifier<AuthState> {
   final Ref _ref;
@@ -143,6 +150,46 @@ class AuthController extends StateNotifier<AuthState> {
         status: AuthStatus.authenticated,
         user: session.user,
         noticeMessage: 'تم تفعيل الحساب بجلسة آمنة.',
+      );
+      _bumpEpoch();
+      return true;
+    } on Failure catch (failure) {
+      state = state.copyWith(
+        status: AuthStatus.unauthenticated,
+        isSubmitting: false,
+        errorMessage: failure.message,
+      );
+      return false;
+    } finally {
+      if (mounted && state.isSubmitting) {
+        state = state.copyWith(isSubmitting: false);
+      }
+    }
+  }
+
+  Future<bool> signup({
+    required String name,
+    required String phone,
+    required String neighborhoodId,
+    required String password,
+  }) async {
+    if (state.isSubmitting) return false;
+    state = state.copyWith(
+      isSubmitting: true,
+      errorMessage: null,
+      noticeMessage: null,
+    );
+    try {
+      final session = await _repository.signup(
+        name: name,
+        phone: phone,
+        neighborhoodId: neighborhoodId,
+        password: password,
+      );
+      state = AuthState(
+        status: AuthStatus.authenticated,
+        user: session.user,
+        noticeMessage: 'تم إنشاء حسابك وأُرسل طلب التوثيق إلى لجنة الحي.',
       );
       _bumpEpoch();
       return true;

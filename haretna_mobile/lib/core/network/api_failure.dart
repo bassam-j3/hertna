@@ -10,6 +10,15 @@ const String swapFrozenMessage =
 /// Arabic text for the server's closed list of refusal details (`detail`), and
 /// for the few `code`s that are specific enough on their own.
 const Map<String, String> _refusalMessages = {
+  'ACCOUNT_PENDING_VERIFICATION':
+      'حسابك بانتظار توثيق لجنة الحي. ستُفتح لك صلاحية النشر والمساعدة بعد الموافقة.',
+  'NAME_INVALID': 'أدخل اسمك الكامل (حرفان على الأقل).',
+  'PHONE_INVALID': 'رقم الهاتف غير صالح. مثال: 09xxxxxxxx',
+  'PASSWORD_INVALID': 'كلمة المرور قصيرة أو أطول من المسموح.',
+  'PHONE_ALREADY_REGISTERED':
+      'هذا الرقم مسجّل من قبل. سجّل الدخول، أو استخدم استعادة الوصول.',
+  'INVITATION_PENDING':
+      'لهذا الرقم دعوة قائمة. اطلب رمز الإعداد من لجنة الحي وفعّل حسابك به.',
   'TITLE_REQUIRED': 'عنوان الطلب مطلوب.',
   'CATEGORY_REQUIRED': 'اختر فئة الطلب.',
   'DESCRIPTION_INVALID': 'وصف الطلب غير صالح. عدّل النص وأعد المحاولة.',
@@ -91,8 +100,9 @@ Failure mapDioException(DioException error) {
         'انتهت صلاحية الجلسة أو تم إلغاؤها. يرجى تسجيل الدخول مجدداً.',
       );
     case 403:
-      return const AuthFailure(
-        'هذا الحساب غير مصرح له بهذا الإجراء حالياً.',
+      return AuthFailure(
+        _refusalMessages[refusalDetail(error)] ??
+            'هذا الحساب غير مصرح له بهذا الإجراء حالياً.',
       );
     case 404:
       return const ServerFailure('العنصر غير متاح أو لم يعد مصرحاً بعرضه.');

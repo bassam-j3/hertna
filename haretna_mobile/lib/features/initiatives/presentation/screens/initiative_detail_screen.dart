@@ -10,6 +10,7 @@ import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../../shared/widgets/haretna_section_card.dart';
 import '../../../../shared/widgets/haretna_state_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/verification_gate.dart';
 import '../../data/repositories/initiatives_repository_impl.dart';
 import '../../domain/entities/initiative.dart';
 import '../controllers/initiatives_controller.dart';
@@ -49,6 +50,7 @@ class _InitiativeDetailScreenState
       _showMessage('لا يمكن تنفيذ الإجراء دون اتصال بالخادم.');
       return;
     }
+    if (!ensureVerified(context, ref)) return;
     if (!join) {
       final confirmed = await showDialog<bool>(
         context: context,

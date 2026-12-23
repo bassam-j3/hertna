@@ -90,6 +90,8 @@ class ApiEndpoints {
   // Auth
   static const String login = '/auth/login';
   static const String register = '/auth/register';
+  static const String signup = '/auth/signup';
+  static const String signupNeighborhoods = '/auth/signup/neighborhoods';
   static const String refresh = '/auth/refresh';
   static const String logout = '/auth/logout';
   static const String logoutAll = '/auth/logout-all';

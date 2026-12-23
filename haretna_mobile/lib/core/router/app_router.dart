@@ -9,6 +9,7 @@ import '../../features/auth/presentation/screens/credentials_setup_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/recovery_screen.dart';
 import '../../features/auth/presentation/screens/sessions_screen.dart';
+import '../../features/auth/presentation/screens/signup_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/home/presentation/screens/main_shell_screen.dart';
@@ -39,7 +40,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   // Signed-out entry points: a signed-in user is sent on to /home.
   bool isPublicOnly(String location) {
-    return location == '/login' || location == '/activate';
+    return location == '/login' ||
+        location == '/activate' ||
+        location == '/signup';
   }
 
   // Account recovery / phone change: reachable signed out (from login) AND
@@ -86,6 +89,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/activate',
         builder: (context, state) => const ActivationScreen(),
+      ),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const SignupScreen(),
       ),
       GoRoute(
         path: '/recover',

@@ -210,6 +210,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                         const AuthDivider(label: 'أو'),
                         OutlinedButton.icon(
+                          key: const Key('login_signup'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50),
+                            backgroundColor: c.primarySurface,
+                            side: BorderSide(color: c.primary, width: 1.4),
+                          ),
+                          onPressed: state.isSubmitting
+                              ? null
+                              : () => _open('/signup'),
+                          icon: const Icon(Icons.person_add_alt_1_rounded),
+                          label: const Text('إنشاء حساب جديد'),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size.fromHeight(48),
                             backgroundColor: c.card,
@@ -233,7 +247,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           icon: Icons.shield_outlined,
                           margin: EdgeInsets.zero,
                           text:
-                              'لا يوجد تسجيل ذاتي عام. تُصدر رموز التفعيل والاستعادة عبر المسار المشرف للجنة الحي، ولا تُرسل رسائل SMS في هذه النسخة التجريبية.',
+                              'توثّق لجنة الحي الحسابات الجديدة قبل فتح النشر والمساعدة. وتُسلَّم رموز التفعيل والاستعادة عبر اللجنة، ولا تُرسل رسائل SMS في هذه النسخة التجريبية.',
                         ),
                       ],
                     ),
