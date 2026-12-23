@@ -6,7 +6,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AuthService } from '../services/authService';
+import { PENDING_VERIFICATION_MESSAGE } from '../services/apiClient';
+import { AuthService, type SignupDto } from '../services/authService';
 import { ItemService } from '../services/itemService';
 import type { Neighborhood, OwnerProfile } from '../types';
 
@@ -17,6 +18,8 @@ interface AuthContextValue {
   setIsLoginModalOpen: (isOpen: boolean) => void;
   login: (phone: string, password: string) => Promise<void>;
   activate: (phone: string, password: string, token: string) => Promise<void>;
+  /** Creates the account and signs it in; it can only browse at first. */
+  signup: (dto: SignupDto) => Promise<void>;
   refreshProfile: () => Promise<OwnerProfile | null>;
   /** Re-reads the account's own numbers; a failed read changes nothing. */
   refreshStats: () => Promise<void>;
@@ -27,6 +30,11 @@ interface AuthContextValue {
   selectedNeighborhoodId: string;
   setSelectedNeighborhoodId: (id: string) => void;
   selectedNeighborhood: Neighborhood | null;
+  /**
+   * Why this account may only browse, or null for a verified resident. The
+   * server refuses the actions either way; this explains it beforehand.
+   */
+  restriction: string | null;
   isSuperAdmin: boolean;
   isCommittee: boolean;
   canReviewNeighborhood: (neighborhoodId: string | null | undefined) => boolean;
@@ -188,6 +196,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const signup = useCallback(async (dto: SignupDto) => {
+    setAuthNotice(null);
+    await AuthService.issueCsrf();
+    await AuthService.signup(dto);
+    const profile = await AuthService.me();
+    setCurrentUser(profile);
+    setIsLoginModalOpen(false);
+  }, []);
+
   const logout = useCallback(async () => {
     // Fresh CSRF token per mutation; logout still resets locally on failure.
     await AuthService.issueCsrf().catch(() => undefined);
@@ -209,6 +226,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const selectedNeighborhood =
     neighborhoods.find((row) => row.id === selectedNeighborhoodId) ?? null;
+  const status = currentUser?.verificationStatus ?? 'VERIFIED';
+  const restriction =
+    status === 'VERIFIED'
+      ? null
+      : status === 'REJECTED'
+        ? 'لم تعتمد لجنة الحي طلب تسجيلك، لذلك يمكنك التصفح فقط. راجع لجنة حيك.'
+        : PENDING_VERIFICATION_MESSAGE;
   const isSuperAdmin = currentUser?.capabilities?.isSuperAdmin === true;
   const isCommittee =
     isSuperAdmin || currentUser?.capabilities?.isCommittee === true;
@@ -234,6 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsLoginModalOpen,
         login,
         activate,
+        signup,
         refreshProfile,
         refreshStats,
         logout,
@@ -243,6 +268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         selectedNeighborhoodId,
         setSelectedNeighborhoodId,
         selectedNeighborhood,
+        restriction,
         isSuperAdmin,
         isCommittee,
         canReviewNeighborhood,

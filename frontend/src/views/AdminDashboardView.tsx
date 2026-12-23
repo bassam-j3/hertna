@@ -5,6 +5,7 @@ import { TicketsInbox } from '../components/admin/TicketsInbox';
 import { UserManagementTable } from '../components/admin/UserManagementTable';
 import { AdminInvitationsPanel } from '../components/admin/AdminInvitationsPanel';
 import { AdminPhoneChallengesPanel } from '../components/admin/AdminPhoneChallengesPanel';
+import { AdminRegistrationsPanel } from '../components/admin/AdminRegistrationsPanel';
 import { AdminRecoveriesPanel } from '../components/admin/AdminRecoveriesPanel';
 import { Notice } from '../components/ui/Notice';
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
@@ -13,6 +14,7 @@ import { roleLabel } from '../utils/roles';
 
 type AdminTab =
   | 'initiatives'
+  | 'registrations'
   | 'invitations'
   | 'phone-challenges'
   | 'recoveries'
@@ -23,6 +25,7 @@ export function AdminDashboardView() {
   const { currentUser, isSuperAdmin, isCommittee, neighborhoods } = useAuth();
   const [tab, setTab] = useState<AdminTab>('initiatives');
   const [pendingRecoveries, setPendingRecoveries] = useState(0);
+  const [pendingRegistrations, setPendingRegistrations] = useState(0);
 
   const countRecoveries = useCallback(async () => {
     if (!isCommittee) return;
@@ -34,10 +37,23 @@ export function AdminDashboardView() {
     }
   }, [isCommittee]);
 
-  const refreshCount = useCallback(
-    () => void countRecoveries(),
-    [countRecoveries],
-  );
+  const countRegistrations = useCallback(async () => {
+    if (!isCommittee) return;
+    try {
+      const rows = await AdminService.registrations();
+      setPendingRegistrations(
+        rows.filter((row) => row.verificationStatus === 'PENDING_VERIFICATION')
+          .length,
+      );
+    } catch {
+      // Only a hint: the tab itself reports read errors.
+    }
+  }, [isCommittee]);
+
+  const refreshCount = useCallback(() => {
+    void countRecoveries();
+    void countRegistrations();
+  }, [countRecoveries, countRegistrations]);
   useEffect(refreshCount, [refreshCount, tab]);
   useVisibleRefresh(refreshCount);
 
@@ -60,6 +76,7 @@ export function AdminDashboardView() {
 
   const tabs: Array<{ id: AdminTab; label: string; superOnly?: boolean }> = [
     { id: 'initiatives', label: 'مراجعة المبادرات' },
+    { id: 'registrations', label: 'طلبات تسجيل الجيران' },
     { id: 'invitations', label: 'الدعوات' },
     { id: 'phone-challenges', label: 'تحديات الهاتف' },
     { id: 'recoveries', label: 'الاسترداد وتغيير الهاتف' },
@@ -67,6 +84,10 @@ export function AdminDashboardView() {
     { id: 'tickets', label: 'تذاكر الدعم', superOnly: true },
   ];
   const visibleTabs = tabs.filter((item) => !item.superOnly || isSuperAdmin);
+  const pendingByTab: Partial<Record<AdminTab, number>> = {
+    recoveries: pendingRecoveries,
+    registrations: pendingRegistrations,
+  };
   const activeTab = visibleTabs.some((item) => item.id === tab)
     ? tab
     : visibleTabs[0]?.id ?? 'initiatives';
@@ -119,9 +140,9 @@ export function AdminDashboardView() {
               }`}
             >
               {item.label}
-              {item.id === 'recoveries' && pendingRecoveries > 0 && (
+              {(pendingByTab[item.id] ?? 0) > 0 && (
                 <span className="ms-2 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-on-accent">
-                  {pendingRecoveries}
+                  {pendingByTab[item.id]}
                 </span>
               )}
             </button>
@@ -129,7 +150,7 @@ export function AdminDashboardView() {
         </div>
         {!isSuperAdmin && (
           <p className="mt-2 text-[11px] leading-5 text-ink-2">
-            نطاق لجنتك: مراجعة المبادرات، دعوات أحيائك، تحديات الهاتف، ومتابعة
+            نطاق لجنتك: مراجعة المبادرات، توثيق المسجّلين الجدد، دعوات أحيائك، تحديات الهاتف، ومتابعة
             طلبات الاسترداد وتغيير الهاتف في أحيائك للاطلاع فقط؛ اعتمادها لإدارة
             النظام. قسما المستخدمين والتذاكر مقصوران على إدارة النظام.
             {assignments.length > 0
@@ -158,6 +179,9 @@ export function AdminDashboardView() {
       )}
 
       {activeTab === 'initiatives' && <InitiativesModerationTable />}
+      {activeTab === 'registrations' && (
+        <AdminRegistrationsPanel onPendingChange={setPendingRegistrations} />
+      )}
       {activeTab === 'invitations' && <AdminInvitationsPanel />}
       {activeTab === 'phone-challenges' && <AdminPhoneChallengesPanel />}
       {activeTab === 'recoveries' && <AdminRecoveriesPanel />}

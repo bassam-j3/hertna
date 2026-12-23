@@ -8,6 +8,7 @@ import {
   MODERATION_STATUS_LABELS,
 } from '../../types';
 import { Modal } from '../ui/Modal';
+import { Notice } from '../ui/Notice';
 
 interface InitiativeDetailModalProps {
   initiativeId: string | null;
@@ -34,7 +35,8 @@ export function InitiativeDetailModal({
   onClose,
   onChanged,
 }: InitiativeDetailModalProps) {
-  const { currentUser, canReviewNeighborhood, ensureCsrf } = useAuth();
+  const { currentUser, canReviewNeighborhood, ensureCsrf, restriction } =
+    useAuth();
   const [initiative, setInitiative] = useState<CommunityInitiative | null>(null);
   const [venue, setVenue] = useState<VenueView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +169,11 @@ export function InitiativeDetailModal({
             </div>
           )}
 
+          {restriction && (
+            <Notice tone="warning" icon="lock">
+              {restriction}
+            </Notice>
+          )}
           <div className="flex flex-wrap gap-2">
             {initiative.status !== 'CANCELLED' &&
               initiative.status !== 'COMPLETED' &&
@@ -174,7 +181,7 @@ export function InitiativeDetailModal({
               initiative.myMembership !== 'JOINED' && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || restriction !== null}
                   onClick={() => void run(() => InitiativeService.join(initiative.id))}
                   className="rounded-2xl bg-primary-fill px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
                 >

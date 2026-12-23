@@ -145,7 +145,20 @@ export const INITIATIVE_SELF_REVIEW_MESSAGE =
 export const SWAP_FROZEN_MESSAGE =
   'التبادل مجمّد مؤقتاً لوجود نزاع مفتوح بانتظار قرار اللجنة';
 
+/** The committee has not verified this self-registered account yet. */
+export const PENDING_VERIFICATION_MESSAGE =
+  'حسابك بانتظار توثيق لجنة الحي. ستُفتح لك صلاحية النشر والمساعدة بعد الموافقة.';
+
 const DETAIL_MESSAGES: Record<string, string> = {
+  ACCOUNT_PENDING_VERIFICATION: PENDING_VERIFICATION_MESSAGE,
+  NAME_INVALID: 'أدخل اسمك الكامل (حرفان على الأقل).',
+  PHONE_INVALID: 'رقم الهاتف غير صالح. مثال: 09xxxxxxxx',
+  PASSWORD_INVALID: 'كلمة المرور قصيرة أو أطول من المسموح.',
+  PHONE_ALREADY_REGISTERED:
+    'هذا الرقم مسجّل من قبل. سجّل الدخول، أو استخدم استرداد الحساب.',
+  INVITATION_PENDING:
+    'لهذا الرقم دعوة قائمة. اطلب رمز الإعداد من لجنة الحي وفعّل حسابك به.',
+  REGISTRATION_ALREADY_DECIDED: 'سبق أن بُتّ في هذا الطلب. حُدّثت القائمة.',
   TITLE_REQUIRED: 'اكتب عنوان الطلب.',
   CATEGORY_REQUIRED: 'اختر فئة الطلب.',
   DESCRIPTION_INVALID: 'تفاصيل الطلب غير صالحة. راجع النص وأعد المحاولة.',

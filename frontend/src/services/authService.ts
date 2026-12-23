@@ -2,6 +2,7 @@ import apiClient, { apiFetch } from './apiClient';
 import type {
   AuthSession,
   IssuedSecretResponse,
+  Neighborhood,
   OwnerProfile,
 } from '../types';
 
@@ -19,6 +20,13 @@ export interface ActivateAdmissionDto {
   phone: string;
   password: string;
   token: string;
+}
+
+export interface SignupDto {
+  name: string;
+  phone: string;
+  neighborhoodId: string;
+  password: string;
 }
 
 export interface RequestRecoveryDto {
@@ -48,6 +56,20 @@ export const AuthService = {
       method: 'POST',
       body: JSON.stringify(dto),
     }),
+
+  signup: (dto: SignupDto) =>
+    apiFetch<LoginResponse>('/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  /** Readable signed out: names only, no centroids. */
+  signupNeighborhoods: async (): Promise<Neighborhood[]> => {
+    const rows = await apiFetch<
+      Array<Pick<Neighborhood, 'id' | 'city' | 'name' | 'slug'>>
+    >('/auth/signup/neighborhoods');
+    return rows.map((row) => ({ ...row, centroidLat: null, centroidLng: null }));
+  },
 
   me: () => apiFetch<OwnerProfile>('/auth/me'),
 

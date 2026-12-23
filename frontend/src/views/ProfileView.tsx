@@ -24,6 +24,7 @@ export function ProfileView() {
     ensureCsrf,
     isCommittee,
     isSuperAdmin,
+    restriction,
   } = useAuth();
   const { choice: themeChoice } = useTheme();
   const navigate = useNavigate();
@@ -197,6 +198,8 @@ export function ProfileView() {
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
+                disabled={restriction !== null}
+                title={restriction ?? undefined}
                 className="btn btn-outline"
               >
                 تعديل الملف
@@ -204,6 +207,8 @@ export function ProfileView() {
               <button
                 type="button"
                 onClick={() => setSupportOpen(true)}
+                disabled={restriction !== null}
+                title={restriction ?? undefined}
                 className="btn btn-neutral"
               >
                 الدعم

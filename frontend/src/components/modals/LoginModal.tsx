@@ -1,13 +1,15 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { AuthService } from '../../services/authService';
 import { errorMessage } from '../../services/apiClient';
+import type { Neighborhood } from '../../types';
 import { Icon } from '../ui/Icon';
+import { NeighborhoodPicker } from '../ui/NeighborhoodPicker';
 import { Notice } from '../ui/Notice';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
-type LoginTab = 'login' | 'activate' | 'recovery' | 'setup';
+type LoginTab = 'login' | 'signup' | 'activate' | 'recovery' | 'setup';
 
 function Field({
   label,
@@ -33,6 +35,7 @@ export function LoginModal() {
   const {
     login,
     activate,
+    signup,
     ensureCsrf,
     authNotice,
     clearAuthNotice,
@@ -41,6 +44,12 @@ export function LoginModal() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [name, setName] = useState('');
+  const [neighborhoodId, setNeighborhoodId] = useState('');
+  const [neighborhoods, setNeighborhoods] = useState<Neighborhood[]>([]);
+  const [hoodsFailed, setHoodsFailed] = useState(false);
+  const [hoodsRead, setHoodsRead] = useState(0);
   const [activationToken, setActivationToken] = useState('');
   const [recoveryMode, setRecoveryMode] = useState<
     'REGISTERED_PHONE' | 'LOST_PHONE' | 'PHONE_CHANGE'
@@ -53,6 +62,22 @@ export function LoginModal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'signup') return;
+    let active = true;
+    setHoodsFailed(false);
+    AuthService.signupNeighborhoods()
+      .then((rows) => {
+        if (active) setNeighborhoods(rows);
+      })
+      .catch(() => {
+        if (active) setHoodsFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, hoodsRead]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -86,6 +111,33 @@ export function LoginModal() {
       if (!activationToken.trim()) throw new Error('SETUP_TOKEN_REQUIRED');
       await activate(phone, password, activationToken.trim());
     });
+  };
+
+  const submitSignup = (event: React.FormEvent) => {
+    event.preventDefault();
+    const problem =
+      name.trim().length < 2
+        ? 'أدخل اسمك الكامل.'
+        : !neighborhoodId
+          ? 'اختر المدينة والحي.'
+          : password.length < 6
+            ? 'كلمة المرور يجب ألا تقل عن 6 محارف.'
+            : password !== confirmPassword
+              ? 'كلمتا المرور غير متطابقتين.'
+              : null;
+    if (problem) {
+      setNotice(null);
+      setError(problem);
+      return;
+    }
+    void run(() =>
+      signup({
+        name: name.trim(),
+        phone: phone.trim(),
+        neighborhoodId,
+        password,
+      }),
+    );
   };
 
   const submitRecovery = (event: React.FormEvent) => {
@@ -133,6 +185,7 @@ export function LoginModal() {
 
   const tabs: Array<{ key: LoginTab; label: string }> = [
     { key: 'login', label: 'دخول' },
+    { key: 'signup', label: 'إنشاء حساب جديد' },
     { key: 'activate', label: 'تفعيل دعوة' },
     { key: 'recovery', label: 'استرداد حساب' },
     { key: 'setup', label: 'إكمال إعداد' },
@@ -140,6 +193,10 @@ export function LoginModal() {
 
   const intro: Record<LoginTab, { title: string; text: string }> = {
     login: { title: 'أهلاً بك من جديد', text: 'ادخل برقم هاتفك وكلمة المرور.' },
+    signup: {
+      title: 'إنشاء حساب جديد',
+      text: 'أنشئ حسابك باسمك ورقمك وحيّك، من دون رمز دعوة.',
+    },
     activate: {
       title: 'تفعيل حسابك',
       text: 'أدخل رمز الإعداد الذي استلمته واختر كلمة مرور.',
@@ -200,7 +257,7 @@ export function LoginModal() {
 
         <div className="panel p-4 sm:p-6">
           <div
-            className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-line/60 bg-low p-1 text-[13px] min-[430px]:grid-cols-4"
+            className="mb-5 grid grid-cols-6 gap-1 rounded-2xl border border-line/60 bg-low p-1 text-[13px]"
             role="tablist"
             aria-label="خيارات الدخول"
           >
@@ -216,6 +273,10 @@ export function LoginModal() {
                   setNotice(null);
                 }}
                 className={`min-h-10 whitespace-nowrap rounded-xl px-1 transition ${
+                  item.key === 'login' || item.key === 'signup'
+                    ? 'col-span-3'
+                    : 'col-span-2'
+                } ${
                   tab === item.key
                     ? 'bg-primary-fill font-bold text-white'
                     : 'font-semibold text-ink-2 hover:bg-high'
@@ -275,9 +336,96 @@ export function LoginModal() {
                 {busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}
               </button>
               <p className="text-center text-xs leading-5 text-ink-2">
-                لا يوجد تسجيل ذاتي عام. إذا لم تصلك دعوتك بعد فتواصل مع لجنة
-                الحي.
+                ليس لديك حساب؟ أنشئه من «إنشاء حساب جديد»، أو فعّل دعوتك إن
+                وصلتك من لجنة الحي.
               </p>
+            </form>
+          )}
+
+          {tab === 'signup' && (
+            <form className="space-y-4" onSubmit={submitSignup}>
+              <Field label="الاسم الكامل">
+                <input
+                  data-testid="signup-name"
+                  className={inputClass}
+                  autoComplete="name"
+                  maxLength={80}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="رقم الهاتف">
+                <input
+                  data-testid="signup-phone"
+                  className={inputClass}
+                  inputMode="tel"
+                  placeholder="مثال: 09xxxxxxxx"
+                  autoComplete="username"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  required
+                />
+              </Field>
+              <div className="flex flex-col gap-1.5 text-[13.5px] font-semibold text-ink-2">
+                <span>المدينة والحي</span>
+                {hoodsFailed ? (
+                  <Notice tone="error" role="alert">
+                    تعذر تحميل قائمة الأحياء.{' '}
+                    <button
+                      type="button"
+                      className="font-bold underline"
+                      onClick={() => setHoodsRead((value) => value + 1)}
+                    >
+                      إعادة المحاولة
+                    </button>
+                  </Notice>
+                ) : (
+                  <NeighborhoodPicker
+                    label="المدينة والحي"
+                    value={neighborhoodId}
+                    onChange={setNeighborhoodId}
+                    neighborhoods={neighborhoods}
+                    emptyLabel="اختر المدينة والحي"
+                    className={`${inputClass} font-normal`}
+                    testId="signup-neighborhood"
+                  />
+                )}
+              </div>
+              <Field label="كلمة المرور" hint="6 محارف على الأقل.">
+                <input
+                  data-testid="signup-password"
+                  className={inputClass}
+                  type="password"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  minLength={6}
+                  required
+                />
+              </Field>
+              <Field label="تأكيد كلمة المرور">
+                <input
+                  data-testid="signup-confirm"
+                  className={inputClass}
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  required
+                />
+              </Field>
+              <Notice>
+                بعد إنشاء الحساب، ستتمكن من تصفح الطلبات فوراً، وستُفتح لك
+                صلاحية النشر والمساعدة بعد موافقة لجنة الحي.
+              </Notice>
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn btn-primary w-full !min-h-12 text-base"
+              >
+                {busy ? 'جارٍ إنشاء الحساب…' : 'إنشاء الحساب'}
+              </button>
             </form>
           )}
 

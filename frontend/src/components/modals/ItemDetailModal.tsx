@@ -38,7 +38,8 @@ function Fact({ icon, label, value }: { icon: string; label: string; value: stri
 }
 
 export function ItemDetailModal({ postId, onClose, onApplied }: ItemDetailModalProps) {
-  const { currentUser, selectedNeighborhoodId, ensureCsrf } = useAuth();
+  const { currentUser, selectedNeighborhoodId, ensureCsrf, restriction } =
+    useAuth();
   const [post, setPost] = useState<RequestPost | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,15 +134,22 @@ export function ItemDetailModal({ postId, onClose, onApplied }: ItemDetailModalP
       );
     }
     return (
-      <button
-        type="button"
-        onClick={() => void apply()}
-        disabled={applyBusy}
-        className="btn btn-primary w-full !min-h-12 text-base"
-      >
-        <Icon name="volunteer_activism" className="text-xl leading-none" />
-        {applyBusy ? 'جارٍ الإرسال…' : 'تقدّم للمساعدة'}
-      </button>
+      <div className="space-y-2">
+        {restriction && (
+          <Notice tone="warning" icon="lock">
+            {restriction}
+          </Notice>
+        )}
+        <button
+          type="button"
+          onClick={() => void apply()}
+          disabled={applyBusy || restriction !== null}
+          className="btn btn-primary w-full !min-h-12 text-base"
+        >
+          <Icon name="volunteer_activism" className="text-xl leading-none" />
+          {applyBusy ? 'جارٍ الإرسال…' : 'تقدّم للمساعدة'}
+        </button>
+      </div>
     );
   };
 

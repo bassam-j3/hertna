@@ -7,6 +7,7 @@ import type {
   NeighborhoodAssignment,
   RecoveryRecord,
   RecoveryWitness,
+  RegistrationRecord,
 } from '../types';
 
 interface AssignmentsResponse {
@@ -54,6 +55,21 @@ export const AdminService = {
         body: JSON.stringify({ neighborhoodIds }),
       },
     ),
+
+  registrations: () =>
+    apiFetch<RegistrationRecord[]>('/admin/registrations'),
+
+  approveRegistration: (id: string) =>
+    apiFetch<RegistrationRecord>(`/admin/registrations/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  rejectRegistration: (id: string, reason: string) =>
+    apiFetch<RegistrationRecord>(`/admin/registrations/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    }),
 
   recoverySummary: () =>
     apiFetch<{ pending?: number }>('/admin/recoveries/summary'),

@@ -98,6 +98,26 @@ export interface CreatePostInput {
   image?: string;
 }
 
+/** Committee decision on an account; invited residents are VERIFIED. */
+export type VerificationStatus =
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED'
+  | 'REJECTED';
+
+/** A resident who created the account without an invitation. */
+export interface RegistrationRecord {
+  id: string;
+  name: string;
+  phone: string;
+  neighborhoodId: string;
+  neighborhoodName: string | null;
+  city: string | null;
+  verificationStatus: VerificationStatus;
+  reason: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
 export interface OwnerProfile {
   id: string;
   name: string;
@@ -118,6 +138,9 @@ export interface OwnerProfile {
   role: AccountRole | null;
   accountStatus: string | null;
   admission: string | null;
+  /** Missing only from an older server, which has verified accounts only. */
+  verificationStatus?: VerificationStatus;
+  verificationReason?: string | null;
   neighborhoodId: string | null;
   capabilities: {
     role: AccountRole | null;

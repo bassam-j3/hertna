@@ -54,8 +54,8 @@ function DisputesLanding() {
 }
 
 function AppContent() {
-  const { currentUser, isLoading } = useAuth();
-  const { showSuccess } = useToast();
+  const { currentUser, isLoading, restriction } = useAuth();
+  const { showSuccess, showInfo } = useToast();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
 
@@ -69,7 +69,9 @@ function AppContent() {
           element={
             <AppLayout
               key={currentUser.id}
-              openAdd={() => setIsAddOpen(true)}
+              openAdd={() =>
+                restriction ? showInfo(restriction) : setIsAddOpen(true)
+              }
               dataVersion={dataVersion}
             />
           }
