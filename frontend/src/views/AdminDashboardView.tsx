@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { InitiativesModerationTable } from '../components/admin/InitiativesModerationTable';
 import { TicketsInbox } from '../components/admin/TicketsInbox';
@@ -6,6 +6,9 @@ import { UserManagementTable } from '../components/admin/UserManagementTable';
 import { AdminInvitationsPanel } from '../components/admin/AdminInvitationsPanel';
 import { AdminPhoneChallengesPanel } from '../components/admin/AdminPhoneChallengesPanel';
 import { AdminRecoveriesPanel } from '../components/admin/AdminRecoveriesPanel';
+import { Notice } from '../components/ui/Notice';
+import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
+import { AdminService } from '../services/adminService';
 import { roleLabel } from '../utils/roles';
 
 type AdminTab =
@@ -19,6 +22,24 @@ type AdminTab =
 export function AdminDashboardView() {
   const { currentUser, isSuperAdmin, isCommittee, neighborhoods } = useAuth();
   const [tab, setTab] = useState<AdminTab>('initiatives');
+  const [pendingRecoveries, setPendingRecoveries] = useState(0);
+
+  const countRecoveries = useCallback(async () => {
+    if (!isCommittee) return;
+    try {
+      const { pending } = await AdminService.recoverySummary();
+      setPendingRecoveries(pending ?? 0);
+    } catch {
+      // Only a hint: the tab itself reports read errors.
+    }
+  }, [isCommittee]);
+
+  const refreshCount = useCallback(
+    () => void countRecoveries(),
+    [countRecoveries],
+  );
+  useEffect(refreshCount, [refreshCount, tab]);
+  useVisibleRefresh(refreshCount);
 
   if (!currentUser) return null;
 
@@ -83,7 +104,7 @@ export function AdminDashboardView() {
           </div>
         </div>
 
-        <div className="hide-scrollbar mt-4 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="أقسام الإدارة">
+        <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="أقسام الإدارة">
           {visibleTabs.map((item) => (
             <button
               key={item.id}
@@ -98,6 +119,11 @@ export function AdminDashboardView() {
               }`}
             >
               {item.label}
+              {item.id === 'recoveries' && pendingRecoveries > 0 && (
+                <span className="ms-2 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-on-accent">
+                  {pendingRecoveries}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -112,6 +138,24 @@ export function AdminDashboardView() {
           </p>
         )}
       </section>
+
+      {pendingRecoveries > 0 && activeTab !== 'recoveries' && (
+        <Notice tone="warning" icon="support_agent" role="status">
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              طلبات استرداد وتغيير هاتف بانتظار المراجعة:{' '}
+              <strong>{pendingRecoveries}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setTab('recoveries')}
+              className="btn btn-primary"
+            >
+              عرض الطلبات
+            </button>
+          </span>
+        </Notice>
+      )}
 
       {activeTab === 'initiatives' && <InitiativesModerationTable />}
       {activeTab === 'invitations' && <AdminInvitationsPanel />}

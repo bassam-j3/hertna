@@ -30,6 +30,7 @@ interface BrowserFixtures {
     neighborhoodName: string;
     requester: PilotActor;
     helper: PilotActor;
+    admin: PilotActor;
   };
 }
 
@@ -473,16 +474,17 @@ test.describe('W14 authenticated exchange in a real browser', () => {
       await expect(rCard).toHaveAttribute('data-swap-status', 'ACCEPTED');
       hCard = await openSwap(hPage, swapId, 'أساعد فيها');
       await swapAction(hPage, hCard, 'تأكيد التسليم', /^\/api\/swaps\/[^/]+\/handover$/);
-      await expect(hCard).toHaveAttribute('data-swap-status', 'ACTIVE');
 
-      // 6. Both confirm fulfillment.
-      await swapAction(hPage, hCard, 'تأكيد الإتمام', /^\/api\/swaps\/[^/]+\/fulfillment$/);
-      await expect(hCard).toHaveAttribute('data-swap-status', 'ACTIVE');
-      rCard = await openSwap(rPage, swapId, 'طلباتي');
-      await expect(rCard).toHaveAttribute('data-swap-status', 'ACTIVE');
-      await swapAction(rPage, rCard, 'تأكيد الإتمام', /^\/api\/swaps\/[^/]+\/fulfillment$/);
+      // 6. The second confirmation completes the exchange: no further step.
+      await expect(hCard).toHaveAttribute('data-swap-status', 'COMPLETED');
+      await expect(hCard.getByText('اكتمل التبادل. يمكنك الآن تقييم الطرف الآخر.')).toBeVisible();
+      await expect(hCard.getByRole('button', { name: 'تقييم الطرف الآخر' })).toBeVisible();
+      for (const gone of ['الإنجاز', 'التنفيذ', 'تأكيد الإتمام', 'الإرجاع']) {
+        await expect(hCard.getByText(gone)).toHaveCount(0);
+      }
 
       // 7. Both sides show the exchange as completed.
+      rCard = await openSwap(rPage, swapId, 'طلباتي');
       await expect(rCard).toHaveAttribute('data-swap-status', 'COMPLETED');
       await expect(rCard.getByText('مكتمل موثّق')).toBeVisible();
       hCard = await openSwap(hPage, swapId, 'أساعد فيها');
@@ -499,6 +501,74 @@ test.describe('W14 authenticated exchange in a real browser', () => {
     } finally {
       await requester.context.close();
       await helper.context.close();
+    }
+  });
+});
+
+test.describe('W14 recovery request from the mobile app', () => {
+  test('a resident request appears on the open admin dashboard and in its table', async ({
+    browser,
+    request,
+  }) => {
+    requireFixture(pilot, 'pilot');
+    const { requester: resident, admin } = pilot;
+    const { context, page, errors } = await loginAs(browser, admin);
+    try {
+      await page.goto('/admin');
+      // The dashboard opens on another tab, as it does for a real admin.
+      await expect(page.getByRole('tab', { name: 'مراجعة المبادرات' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      const banner = page.getByRole('status').filter({
+        hasText: 'طلبات استرداد وتغيير هاتف بانتظار المراجعة',
+      });
+      await expect(banner).toHaveCount(0);
+
+      // The resident files it exactly as the app does: bearer token, no cookies.
+      const mobile = { 'X-Client-Class': 'mobile' };
+      const login = await request.post('/api/auth/login', {
+        headers: mobile,
+        data: { phone: resident.phone, password: resident.password },
+      });
+      expect(login.ok()).toBe(true);
+      const { token } = (await login.json()) as { token: string };
+      expect(token).toBeTruthy();
+      const file = async (newPhone: string) => {
+        const response = await request.post('/api/auth/recovery/request/mine', {
+          headers: { ...mobile, Authorization: `Bearer ${token}` },
+          data: { mode: 'PHONE_CHANGE', newPhone },
+        });
+        expect(response.status()).toBe(201);
+        return ((await response.json()) as { reference: string }).reference;
+      };
+      const first = await file('+963940000001');
+
+      // No reload: the dashboard notices on its own.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(banner).toContainText('1');
+      await banner.getByRole('button', { name: 'عرض الطلبات' }).click();
+      const rows = page.getByTestId('recovery-case');
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText(first);
+      await expect(rows.first()).toContainText(resident.name);
+      await expect(rows.first()).toContainText('+963940000001');
+
+      // Asking again for another number is a new row, not a dropped request.
+      const second = await file('+963940000002');
+      expect(second).not.toBe(first);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText(second);
+
+      // Every section stays reachable on a phone-sized screen.
+      await page.setViewportSize({ width: 375, height: 812 });
+      for (const tab of await page.getByRole('tab').all()) {
+        await expect(tab).toBeInViewport({ ratio: 1 });
+      }
+      errors.assertClean();
+    } finally {
+      await context.close();
     }
   });
 });

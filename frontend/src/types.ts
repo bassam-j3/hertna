@@ -159,7 +159,7 @@ export type SwapStatus =
 export const SWAP_STATUS_LABELS: Record<SwapStatus, string> = {
   PENDING: 'بانتظار القبول',
   ACCEPTED: 'مقبول',
-  ACTIVE: 'جارٍ',
+  ACTIVE: 'تم التسليم — لم يكتمل بعد',
   COMPLETED: 'مكتمل موثّق',
   CANCELLED: 'ملغى',
 };
@@ -457,6 +457,8 @@ export interface RecoveryRecord {
   mode: string;
   status: string;
   subjectUserId: string;
+  /** Super admins only. */
+  subjectName?: string;
   subjectAuthVersion: number;
   normalizedPhone: string;
   newNormalizedPhone: string | null;

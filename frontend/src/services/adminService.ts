@@ -54,6 +54,9 @@ export const AdminService = {
       },
     ),
 
+  recoverySummary: () =>
+    apiFetch<{ pending?: number }>('/admin/recoveries/summary'),
+
   tickets: () => apiFetch<AdminTicket[]>('/admin/tickets'),
 
   resolveTicket: (id: string) =>

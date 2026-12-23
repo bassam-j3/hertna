@@ -304,3 +304,89 @@ test.describe('Initiative venue', () => {
     await expect(page.getByTestId('initiative-venue')).toHaveText('لم يُنشر المكان');
   });
 });
+
+test('staff see the residents\u2019 initiative list, with unpublished ones apart', async ({
+  page,
+}) => {
+  const row = (id: string, title: string, moderationStatus: string) => ({
+    id: `66666666-6666-4666-8666-66666666666${id}`,
+    title,
+    description: 'وصف اصطناعي.',
+    category: 'GENERAL',
+    categoryLabel: 'عام',
+    date: '2026-12-30',
+    time: '10:00',
+    status: 'UPCOMING',
+    moderationStatus,
+    version: 1,
+    materialRevision: 1,
+    maxParticipants: null,
+    neighborhoodId: HOOD.id,
+    participantCount: 0,
+  });
+  await mockApi(page, 'super_admin', {
+    'GET /initiatives': (route) =>
+      route.fulfill({
+        json: [
+          row('1', 'حملة تنظيف الحي', 'APPROVED'),
+          row('2', 'ورشة إسعافات أولية', 'APPROVED'),
+          row('3', 'معرض تبادل الكتب', 'PENDING'),
+        ],
+      }),
+  });
+  await page.goto('/initiatives');
+  const apart = page.getByTestId('initiatives-under-review');
+  await expect(apart).toContainText('معرض تبادل الكتب');
+  await expect(apart).toContainText('لا يراها السكان');
+  for (const title of ['حملة تنظيف الحي', 'ورشة إسعافات أولية']) {
+    await expect(page.getByText(title)).toHaveCount(1);
+    await expect(apart.getByText(title)).toHaveCount(0);
+  }
+  await page.goto('/');
+  await expect(page.getByText('ورشة إسعافات أولية')).toBeVisible();
+  await expect(page.getByText('معرض تبادل الكتب')).toHaveCount(0);
+});
+
+test('a loan keeps its return step, under its own name', async ({ page }) => {
+  const terms = {
+    version: 1,
+    assistanceKind: 'LOAN',
+    returnRequired: true,
+    plannedStartAt: null,
+    dueAt: '2027-01-05T10:00:00.000Z',
+    conditions: 'إعارة اصطناعية',
+  };
+  await mockApi(page, 'user', {
+    'GET /swaps/my-swaps': (route) =>
+      route.fulfill({
+        json: {
+          asLender: [],
+          asBorrower: [
+            {
+              id: '77777777-7777-4777-8777-777777777777',
+              title: 'سلّم معدني',
+              status: 'ACTIVE',
+              version: 3,
+              myRole: 'requester',
+              counterpart: { alias: 'helper' },
+              terms,
+              proposedTerms: null,
+              confirmationState: { handover: ['requester', 'helper'], fulfillment: [] },
+              caseHold: false,
+              allowedActions: ['fulfillment'],
+              termsHistory: [],
+              createdAt: '2026-12-20T09:00:00.000Z',
+              updatedAt: '2026-12-20T09:00:00.000Z',
+            },
+          ],
+        },
+      }),
+  });
+  await page.goto('/swaps');
+  await page.getByText('طلباتي').first().click();
+  const card = page.getByTestId('swap-card');
+  await card.getByRole('button').first().click();
+  await expect(card.getByRole('button', { name: 'تأكيد الإرجاع' })).toBeVisible();
+  await expect(card.getByText('الإرجاع', { exact: true })).toBeVisible();
+  await expect(card.getByText('مكتمل', { exact: true })).toBeVisible();
+});

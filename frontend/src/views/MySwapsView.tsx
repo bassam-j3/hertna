@@ -45,6 +45,24 @@ const BUCKETS: Array<{ id: string; label: string; statuses: SwapStatus[] }> = [
   { id: 'ended', label: 'منتهية', statuses: ['COMPLETED', 'CANCELLED'] },
 ];
 
+/** Only a loan has a step between the handover and completion. */
+function needsReturn(swap: SwapSnapshot): boolean {
+  return (
+    (swap.terms ?? swap.proposedTerms)?.returnRequired === true ||
+    swap.allowedActions.includes('fulfillment')
+  );
+}
+
+/** Notice after the viewer confirms, given what the other side already did. */
+function confirmedNotice(swap: SwapSnapshot, phase: 'handover' | 'fulfillment') {
+  if (!swap.confirmationState[phase].includes(swap.counterpart.alias)) {
+    return 'سُجّل تأكيدك. بانتظار تأكيد الطرف الآخر.';
+  }
+  return phase === 'handover' && needsReturn(swap)
+    ? 'اكتمل التسليم من الطرفين. يبقى التبادل مفتوحاً حتى تأكيد الإرجاع.'
+    : 'اكتمل التبادل. يمكنك الآن تقييم الطرف الآخر.';
+}
+
 /** The viewer's next step, read only from the server's status and actions. */
 function nextStep(swap: SwapSnapshot): { text: string; mine: boolean } {
   const can = (action: string) => swap.allowedActions.includes(action);
@@ -61,7 +79,7 @@ function nextStep(swap: SwapSnapshot): { text: string; mine: boolean } {
     return { text: 'الخطوة التالية: أقرّ تعديل الشروط', mine: true };
   }
   if (can('handover')) return { text: 'الخطوة التالية: أكّد التسليم', mine: true };
-  if (can('fulfillment')) return { text: 'الخطوة التالية: أكّد الإنجاز', mine: true };
+  if (can('fulfillment')) return { text: 'الخطوة التالية: أكّد الإرجاع', mine: true };
   switch (swap.status) {
     case 'PENDING':
       return { text: 'بانتظار الطرف الآخر', mine: false };
@@ -110,7 +128,7 @@ function actionLabel(action: string): string {
     withdraw: 'انسحاب',
     cancel: 'إلغاء التبادل',
     handover: 'تأكيد التسليم',
-    fulfillment: 'تأكيد الإتمام',
+    fulfillment: 'تأكيد الإرجاع',
     reopen: 'إعادة فتح الطلب',
   };
   return labels[action] ?? action;
@@ -343,7 +361,7 @@ function SwapCard({
               </span>
             </span>
           </span>
-          <SwapStageProgress status={swap.status} />
+          <SwapStageProgress status={swap.status} needsReturn={needsReturn(swap)} />
         </span>
         <span
           className={`flex items-center gap-2 border-t border-line/60 px-4 py-2.5 text-[13px] ${
@@ -452,13 +470,20 @@ function SwapCard({
                   : 'لم يسجل بعد'}
               </strong>
             </p>
-            <p className="rounded-xl bg-low px-3.5 py-2.5">
-              تأكيد الإتمام:{' '}
-              <strong className="text-ink">
-                {swap.confirmationState.fulfillment.length > 0
-                  ? swap.confirmationState.fulfillment.map(aliasLabel).join(' + ')
-                  : 'لم يسجل بعد'}
-              </strong>
+            {needsReturn(swap) && (
+              <p className="rounded-xl bg-low px-3.5 py-2.5">
+                تأكيد الإرجاع:{' '}
+                <strong className="text-ink">
+                  {swap.confirmationState.fulfillment.length > 0
+                    ? swap.confirmationState.fulfillment.map(aliasLabel).join(' + ')
+                    : 'لم يسجل بعد'}
+                </strong>
+              </p>
+            )}
+            <p className="px-1 text-xs leading-5 sm:col-span-2">
+              {needsReturn(swap)
+                ? 'بعد تأكيد التسليم من الطرفين تبقى الإعارة مفتوحة، وتكتمل عند تأكيد الإرجاع من الطرفين.'
+                : 'يكتمل التبادل تلقائياً بمجرد تأكيد التسليم من الطرفين.'}
             </p>
           </div>
 
@@ -554,7 +579,7 @@ function SwapCard({
                         swap.terms!.version,
                         swap.version,
                       ),
-                    'سُجّل تأكيد التسليم من طرفك. يكتمل بعد تأكيد الطرف الآخر.',
+                    confirmedNotice(swap, 'handover'),
                   )
                 }
                 className="btn btn-primary"
@@ -575,7 +600,7 @@ function SwapCard({
                         swap.terms!.version,
                         swap.version,
                       ),
-                    'سُجّل تأكيدك. لا يُعتبر التبادل مكتملاً حتى يؤكد الطرف الآخر.',
+                    confirmedNotice(swap, 'fulfillment'),
                   )
                 }
                 className="btn btn-primary"

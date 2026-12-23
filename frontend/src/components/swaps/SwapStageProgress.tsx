@@ -1,21 +1,30 @@
 import type { SwapStatus } from '../../types';
 import { Icon } from '../ui/Icon';
 
-const STAGES = ['الشروط', 'التسليم', 'التنفيذ', 'الإنجاز'];
+const STAGES = ['الشروط', 'التسليم', 'مكتمل'];
+/** A loan stays open after the handover until it is returned. */
+const LOAN_STAGES = ['الشروط', 'التسليم', 'الإرجاع', 'مكتمل'];
 const CURRENT: Record<SwapStatus, number> = {
   PENDING: 0,
   ACCEPTED: 1,
   ACTIVE: 2,
-  COMPLETED: 4,
+  COMPLETED: LOAN_STAGES.length,
   CANCELLED: -1,
 };
 
-/** Read-only four-stage strip; the status pill carries the same fact in text. */
-export function SwapStageProgress({ status }: { status: SwapStatus }) {
+/** Read-only stage strip; the status pill carries the same fact in text. */
+export function SwapStageProgress({
+  status,
+  needsReturn,
+}: {
+  status: SwapStatus;
+  needsReturn: boolean;
+}) {
+  const stages = needsReturn ? LOAN_STAGES : STAGES;
   const current = CURRENT[status];
   return (
     <span aria-hidden="true" className="flex">
-      {STAGES.map((label, index) => {
+      {stages.map((label, index) => {
         const done = index < current;
         const active = index === current;
         return (
@@ -36,7 +45,7 @@ export function SwapStageProgress({ status }: { status: SwapStatus }) {
                 {done ? <Icon name="check" className="text-sm leading-none" /> : index + 1}
               </span>
               <span
-                className={`h-0.5 flex-1 ${index === STAGES.length - 1 ? '' : index < current ? 'bg-primary' : 'bg-line'}`}
+                className={`h-0.5 flex-1 ${index === stages.length - 1 ? '' : index < current ? 'bg-primary' : 'bg-line'}`}
               />
             </span>
             <span

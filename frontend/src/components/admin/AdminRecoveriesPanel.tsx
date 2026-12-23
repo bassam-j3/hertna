@@ -52,7 +52,7 @@ export function AdminRecoveriesPanel({
 }: {
   phoneChangesOnly?: boolean;
 }) {
-  const { neighborhoods, isSuperAdmin, ensureCsrf } = useAuth();
+  const { currentUser, neighborhoods, isSuperAdmin, ensureCsrf } = useAuth();
   const [rows, setRows] = useState<RecoveryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +117,13 @@ export function AdminRecoveriesPanel({
 
   // Pending cases first, newest first within each group (server order). A case
   // whose one-time setup token is on screen stays with them.
+  const scopeNames = neighborhoods
+    .filter((row) =>
+      currentUser?.capabilities?.committeeNeighborhoodIds?.includes(row.id),
+    )
+    .map((row) => row.name)
+    .join('، ');
+
   const isOnTop = (row: RecoveryRecord) => isPending(row) || Boolean(setups[row.id]);
   const orderedRows = [
     ...rows.filter(isOnTop),
@@ -318,7 +325,9 @@ export function AdminRecoveriesPanel({
       )}
       {!loading && !error && rows.length === 0 && (
         <div className="rounded-2xl border border-dashed border-field-line bg-card p-6 text-center text-sm text-ink-2">
-          لا توجد حالات ضمن نطاق صلاحيتك.
+          {isSuperAdmin
+            ? 'لا توجد طلبات استرداد أو تغيير هاتف في أي حي.'
+            : `لا توجد طلبات في أحيائك: ${scopeNames || 'لا يوجد تكليف ساري'}. طلبات الأحياء الأخرى تظهر للجانها ولإدارة النظام.`}
         </div>
       )}
 
@@ -352,6 +361,9 @@ export function AdminRecoveriesPanel({
                       </span>
                     )}
                   </div>
+                  {row.subjectName && (
+                    <p className="mt-2 text-sm font-bold text-ink">{row.subjectName}</p>
+                  )}
                   <p className="mt-2 font-mono text-xs text-ink-2" dir="ltr">
                     {row.normalizedPhone}
                     {row.newNormalizedPhone ? ` → ${row.newNormalizedPhone}` : ''}
