@@ -10,6 +10,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
+import { RegistrationsService } from '../auth/registrations.service';
 import { CredentialsService } from '../auth/credentials.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
@@ -20,6 +21,7 @@ export class AdminController {
   constructor(
     private readonly adminService: AdminService,
     private readonly credentials: CredentialsService,
+    private readonly registrations: RegistrationsService,
   ) {}
 
   @Get('users')
@@ -149,6 +151,29 @@ export class AdminController {
     @Body() body: Record<string, unknown>,
   ) {
     return this.credentials.verifyChallenge(req.user, id, body);
+  }
+
+  // self-registrations (A49)
+  @Get('registrations')
+  listRegistrations(@Request() req: AuthenticatedRequest) {
+    return this.registrations.list(req.user);
+  }
+
+  @Post('registrations/:id/approve')
+  approveRegistration(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.registrations.approve(req.user, id);
+  }
+
+  @Post('registrations/:id/reject')
+  rejectRegistration(
+    @Request() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.registrations.reject(req.user, id, body);
   }
 
   // recoveries

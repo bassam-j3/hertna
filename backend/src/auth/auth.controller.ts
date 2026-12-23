@@ -15,6 +15,8 @@ import type { Request as ExpressRequest, Response } from 'express';
 import { AuthService, AuthTransport, resolveTransport } from './auth.service';
 import { SessionsService, ACCESS_TTL_MS } from './sessions.service';
 import { CredentialsService } from './credentials.service';
+import { RegistrationsService } from './registrations.service';
+import { AllowUnverified } from './allow-unverified';
 import { CsrfGuard } from './csrf.guard';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -32,6 +34,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly sessions: SessionsService,
     private readonly credentials: CredentialsService,
+    private readonly registrations: RegistrationsService,
   ) {}
 
   // التسجيل (تفعيل مرتبط بدعوة): لا تسجيل مفتوح.
@@ -68,6 +71,52 @@ export class AuthController {
     }
     this.setSessionCookies(response, session, transport);
     return { user, sessionId: session.sessionId };
+  }
+
+  /** Neighborhood names for the sign-up form, which has no session yet. */
+  @Get('signup/neighborhoods')
+  signupNeighborhoods() {
+    return this.registrations.neighborhoods();
+  }
+
+  /**
+   * A49: open self-registration. The account can read at once; it can act
+   * only after the neighborhood committee verifies it.
+   */
+  @Post('signup')
+  @Throttle({
+    default: { limit: THROTTLE_AUTH_LIMIT, ttl: THROTTLE_TTL_MS },
+  })
+  async signup(
+    @Req() request: ExpressRequest,
+    @Body() body: Record<string, unknown>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const transport = resolveTransport(request.headers);
+    if (transport === 'LEGACY') {
+      // ADR-0001: a PILOT account never receives a session-less token.
+      throw new BadRequestException('AUTH_CLIENT_CLASS_REQUIRED');
+    }
+    const { user, authVersion } = await this.registrations.signup(body);
+    const session = await this.sessions.createSession(
+      user.id,
+      authVersion,
+      transport,
+    );
+    const result = {
+      user,
+      verificationStatus: user.verificationStatus,
+      sessionId: session.sessionId,
+    };
+    if (transport === 'MOBILE_BEARER') {
+      return {
+        token: session.accessToken,
+        refreshToken: session.refreshToken,
+        ...result,
+      };
+    }
+    this.setSessionCookies(response, session, transport);
+    return result;
   }
 
   @Post('login')
@@ -168,6 +217,7 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @AllowUnverified()
   @Post('logout-all')
   async logoutAll(@Request() request: AuthenticatedRequest) {
     return this.authService.logoutAll(request.user.userId);

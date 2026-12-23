@@ -13,6 +13,7 @@ import {
   OWNER_PROFILE_SELECT,
   ownerProfile,
 } from '../common/projections/user.projections';
+import { normalizePhone } from '../common/phone';
 import { SessionsService } from './sessions.service';
 
 /**
@@ -67,8 +68,12 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, transport: AuthTransport) {
-    const user = await this.prisma.user.findUnique({
-      where: { phone: dto.phone },
+    // The number may be typed the local way (09…); accounts store +963….
+    const phones = [dto.phone, normalizePhone(dto.phone)].filter(
+      (value): value is string => typeof value === 'string',
+    );
+    const user = await this.prisma.user.findFirst({
+      where: { phone: { in: phones } },
       select: {
         ...OWNER_PROFILE_SELECT,
         passwordHash: true,

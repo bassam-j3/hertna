@@ -64,6 +64,18 @@ export const NOTICE_COPY: Record<string, NoticeCopy> = {
   // The score is part of the event type so that a retried delivery, which
   // knows only that type, writes the same text.
   ...RATING_COPY,
+  REGISTRATION_APPROVED: {
+    title: 'تم توثيق حسابك',
+    message:
+      'تم توثيق حسابك من قِبل لجنة الحي، يمكنك الآن نشر الطلبات ومساعدة الجيران.',
+    type: 'APPROVAL',
+  },
+  REGISTRATION_REJECTED: {
+    title: 'لم يُعتمد طلب تسجيلك',
+    message:
+      'لم تعتمد لجنة الحي طلب تسجيلك، ويمكنك متابعة التصفح ومراجعة لجنة حيك للاستفسار.',
+    type: 'SYSTEM',
+  },
   SWAP_APPLICATION_CREATED: {
     title: 'عرض مساعدة جديد',
     message: 'قُدّم عرض مساعدة جديد في مبادلة تشارك فيها.',

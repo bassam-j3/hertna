@@ -33,6 +33,8 @@ describe('Arabic notification copy', () => {
         Object.entries(NOTICE_COPY).map(([event, copy]) => [event, copy.type]),
       ),
     ).toEqual({
+      REGISTRATION_APPROVED: 'APPROVAL',
+      REGISTRATION_REJECTED: 'SYSTEM',
       SWAP_APPLICATION_CREATED: 'REQUEST',
       TERMS_PROPOSED: 'SYSTEM',
       SWAP_ACCEPTED: 'APPROVAL',

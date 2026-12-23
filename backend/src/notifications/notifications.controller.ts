@@ -9,6 +9,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
+import { AllowUnverified } from '../auth/allow-unverified';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../auth/auth-policy';
 
@@ -34,21 +35,25 @@ export class NotificationsController {
     return this.notificationsService.unreadCount(req.user.userId);
   }
 
+  @AllowUnverified()
   @Patch('read-all')
   markAllAsRead(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.markAllAsRead(req.user.userId);
   }
 
+  @AllowUnverified()
   @Patch(':id/read')
   markAsRead(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     return this.notificationsService.markAsRead(id, req.user.userId);
   }
 
+  @AllowUnverified()
   @Delete('all')
   deleteAll(@Request() req: AuthenticatedRequest) {
     return this.notificationsService.deleteAll(req.user.userId);
   }
 
+  @AllowUnverified()
   @Delete(':id')
   remove(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     return this.notificationsService.delete(id, req.user.userId);

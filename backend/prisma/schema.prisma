@@ -74,6 +74,14 @@ enum AdmissionStatus {
   REVOKED
 }
 
+/// A49: whether the neighborhood committee has verified the resident. Only a
+/// self-registered account is ever anything but VERIFIED.
+enum VerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
 enum CredentialPurpose {
   ADMISSION
   RECOVERY
@@ -300,6 +308,11 @@ model User {
   identityVersion       Int?
   phoneVersion          Int?
   archivedAt            DateTime?        @db.Timestamptz(3)
+
+  verificationStatus    VerificationStatus @default(VERIFIED)
+  selfRegisteredAt      DateTime?          @db.Timestamptz(3)
+  verificationDecidedAt DateTime?          @db.Timestamptz(3)
+  verificationReason    String?            @db.VarChar(300)
 
   committeeAssignments  CommitteeAssignment[] @relation("CommitteeMember")
   grantedAssignments    CommitteeAssignment[] @relation("CommitteeGrantor")
@@ -1111,8 +1124,8 @@ model CaseSubmission {
   purgedAt              DateTime?       @db.Timestamptz(3)
   evidence              CaseEvidence[]
 
-  returnObligationId     String?             @unique
-  returnObligation       ExchangeObligation? @relation(fields: [returnObligationId], references: [id], onDelete: Restrict)
+  returnObligationId String?             @unique
+  returnObligation   ExchangeObligation? @relation(fields: [returnObligationId], references: [id], onDelete: Restrict)
 
   @@index([caseId, visibility])
   @@map("case_submissions")

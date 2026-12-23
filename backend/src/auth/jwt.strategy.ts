@@ -108,6 +108,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       recordContract: user.recordContract,
       role: user.role,
       accountStatus: user.accountStatus,
+      verificationStatus: user.verificationStatus,
     };
   }
 }

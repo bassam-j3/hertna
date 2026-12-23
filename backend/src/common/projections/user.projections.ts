@@ -12,6 +12,7 @@ export const CURRENT_ACTOR_SELECT = {
   recordContract: true,
   legacyFrozen: true,
   authVersion: true,
+  verificationStatus: true,
 } as const satisfies Prisma.UserSelect;
 
 // Only a PILOT exchange completed through bilateral fulfillment proof may feed
@@ -47,6 +48,8 @@ export const OWNER_PROFILE_SELECT = {
   status: true,
   warnings: true,
   userType: true,
+  verificationStatus: true,
+  verificationReason: true,
   receivedRatings: {
     where: VERIFIED_PILOT_RATING,
     select: {
@@ -142,6 +145,10 @@ export function ownerProfile(user: OwnerProfile) {
     status: user.status,
     warnings: user.warnings,
     userType: user.userType,
+    // A49: anything but VERIFIED may read but not act.
+    verificationStatus: user.verificationStatus,
+    verificationReason:
+      user.verificationStatus === 'REJECTED' ? user.verificationReason : null,
     ...reputationSummary(user),
   };
 }

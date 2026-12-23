@@ -10,6 +10,8 @@ export interface AuthenticatedActor {
   recordContract?: 'PILOT' | 'QUARANTINED';
   role?: 'user' | 'committee' | 'super_admin' | null;
   accountStatus?: 'ACTIVE' | 'BLOCKED' | 'SUSPENDED' | 'ARCHIVED' | null;
+  /** A49: only VERIFIED accounts may change anything. */
+  verificationStatus?: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
 }
 
 /**

@@ -207,12 +207,15 @@ export class AdminService {
         status: true,
         role: true,
         userType: true,
+        verificationStatus: true,
       },
     });
     if (
       !target ||
       target.recordContract !== 'PILOT' ||
       target.legacyFrozen ||
+      // A49: staff are drawn from verified residents only.
+      target.verificationStatus !== 'VERIFIED' ||
       target.status !== 'active'
     ) {
       throw new ForbiddenException('ADMIN_TARGET_FORBIDDEN');

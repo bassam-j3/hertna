@@ -21,25 +21,13 @@ import {
 import type { PhoneChallenge, RecoveryCase } from '@prisma/client';
 import type { AuthenticatedActor } from './auth-policy';
 import { withDetail } from '../common/error-detail';
+import { normalizePhone } from '../common/phone';
 
 type VerifiedPhoneChallenge = PhoneChallenge & { verifiedAt: Date };
 
 export interface AdmissionActivationResult {
   user: { id: string } & Record<string, unknown>;
   authVersion: number;
-}
-
-function normalizePhone(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  let text = value.trim();
-  const arabic = '٠١٢٣٤٥٦٧٨٩';
-  const persian = '۰۱۲۳۴۵۶۷۸۹';
-  text = text.replace(/[٠-٩]/g, (d) => String(arabic.indexOf(d)));
-  text = text.replace(/[۰-۹]/g, (d) => String(persian.indexOf(d)));
-  text = text.replace(/[\s\-().]/g, '');
-  if (text.startsWith('00')) text = '+' + text.slice(2);
-  if (!text.startsWith('+') && /^\d{8,15}$/.test(text)) text = '+' + text;
-  return /^\+[1-9]\d{7,14}$/.test(text) ? text : null;
 }
 
 function parseDate(value: unknown): Date | null {
@@ -117,7 +105,7 @@ export class CredentialsService {
     }
   }
 
-  private async requireStaffForNeighborhood(
+  async requireStaffForNeighborhood(
     actor: AuthenticatedActor,
     neighborhoodId: string,
   ): Promise<void> {
@@ -154,7 +142,7 @@ export class CredentialsService {
     if (!assignment) throw new ForbiddenException('ADMIN_FORBIDDEN');
   }
 
-  private async staffNeighborhoodIds(
+  async staffNeighborhoodIds(
     actor: AuthenticatedActor,
   ): Promise<string[] | null> {
     const current = await this.prisma.user.findUnique({
@@ -2035,6 +2023,11 @@ export class CredentialsService {
     const T = this.now();
 
     let userId: string | null = invitation.subjectUserId ?? null;
+    // An account that existed before this activation. Its password is replaced:
+    // whoever holds the setup token proved the number, while a self-registered
+    // account (A49) may have been created on it by somebody else.
+    let existedBefore = userId !== null;
+    let authVersion = 1;
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -2046,6 +2039,7 @@ export class CredentialsService {
           });
           if (found) {
             userId = found.id;
+            existedBefore = true;
           } else {
             const created = await tx.user.create({
               data: {
@@ -2168,11 +2162,16 @@ export class CredentialsService {
           admissionInvitationId: invitation.id,
           phoneVerifiedAt: challenge.verifiedAt!,
           admittedAt: T,
-          name: name,
+          verificationStatus: 'VERIFIED',
+          verificationReason: null,
         };
-        if (invitation.subjectUserId) {
+        if (!existedBefore || typeof body.name === 'string') {
+          updateData.name = name;
+        }
+        if (existedBefore) {
+          authVersion = (existingUser.authVersion ?? 0) + 1;
           updateData.passwordHash = await bcrypt.hash(password, 10);
-          updateData.authVersion = (existingUser.authVersion ?? 0) + 1;
+          updateData.authVersion = authVersion;
         } else {
           // new user already has password hash; still ensure
           // (no authVersion increment needed)
@@ -2209,6 +2208,7 @@ export class CredentialsService {
           status: true,
           warnings: true,
           userType: true,
+          verificationStatus: true,
           receivedRatings: {
             where: { id: { not: undefined } },
             select: { rating: true },
@@ -2234,17 +2234,12 @@ export class CredentialsService {
         status: updated!.status,
         warnings: updated!.warnings,
         userType: updated!.userType,
+        verificationStatus: updated!.verificationStatus,
+        verificationReason: null,
         ratingAverage: null,
         ratingCount: 0,
         completedHelpCount: 0,
       };
-
-      const authVersion = invitation.subjectUserId
-        ? (await this.prisma.user.findUnique({
-            where: { id: userId! },
-            select: { authVersion: true },
-          }))!.authVersion!
-        : 1;
 
       return { user: profile, authVersion };
     } catch (e) {

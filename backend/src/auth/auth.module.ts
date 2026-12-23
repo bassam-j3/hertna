@@ -10,6 +10,8 @@ import { SessionsService } from './sessions.service';
 import { CsrfGuard } from './csrf.guard';
 import { AuditModule } from '../audit/audit.module';
 import { CredentialsService } from './credentials.service';
+import { RegistrationsService } from './registrations.service';
+import { OutboxModule } from '../outbox/outbox.module';
 
 @Module({
   imports: [
@@ -24,6 +26,7 @@ import { CredentialsService } from './credentials.service';
       }),
     }),
     AuditModule,
+    OutboxModule,
   ],
   controllers: [AuthController],
   providers: [
@@ -32,7 +35,14 @@ import { CredentialsService } from './credentials.service';
     SessionsService,
     CsrfGuard,
     CredentialsService,
+    RegistrationsService,
   ],
-  exports: [AuthService, SessionsService, CsrfGuard, CredentialsService],
+  exports: [
+    AuthService,
+    SessionsService,
+    CsrfGuard,
+    CredentialsService,
+    RegistrationsService,
+  ],
 })
 export class AuthModule {}
