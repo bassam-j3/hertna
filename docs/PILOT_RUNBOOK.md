@@ -233,19 +233,19 @@ This does **not** need a reset. After the deploy, from `backend/` on the
 operator laptop:
 
 ```bash
-DATABASE_URL='<Neon direct connection string>' npx ts-node scripts/sync-neighborhoods.ts
+DIRECT_DATABASE_URL='<Neon direct connection string>' npm run sync:neighborhoods
 ```
 
 PowerShell (one line):
 
 ```powershell
-$env:DATABASE_URL='<Neon direct connection string>'; npx ts-node scripts/sync-neighborhoods.ts; Remove-Item Env:DATABASE_URL
+$env:DIRECT_DATABASE_URL='<Neon direct connection string>'; npm run sync:neighborhoods; Remove-Item Env:DIRECT_DATABASE_URL
 ```
 
 It adds the missing reference neighborhoods, enabled, and corrects the name and
 center of those already there (including the first demo seed's). It touches no
 account, request or exchange, deletes nothing, keeps a neighborhood you
-disabled disabled, and prints `NEIGHBORHOODS_SYNCED created=… updated=…
+disabled disabled, and prints the target host, then `NEIGHBORHOODS_SYNCED created=… updated=…
 unchanged=…`. Repeating it is safe.
 
 ### 2.3 Staging reset and reseed (Neon)

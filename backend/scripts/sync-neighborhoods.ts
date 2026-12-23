@@ -4,10 +4,15 @@
  * anything and touches no account, request or exchange, so it can be repeated.
  *
  * Usage (from backend/):
- *   DATABASE_URL='<Neon direct connection string>' \
- *   npx ts-node scripts/sync-neighborhoods.ts
+ *   DIRECT_DATABASE_URL='<Neon direct connection string>' npm run sync:neighborhoods
+ *
+ * A URL set in the shell always wins over the ones in backend/.env, and the
+ * target host is printed before anything is written.
  */
 import { config } from 'dotenv';
+const fromEnvironment = () =>
+  process.env.DIRECT_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
+const shellUrl = fromEnvironment();
 config({ quiet: true });
 
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -16,8 +21,11 @@ import { Pool } from 'pg';
 import { syncReferenceNeighborhoods } from '../src/neighborhoods/reference-neighborhoods';
 
 async function main() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL_REQUIRED');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  const connectionString = shellUrl || fromEnvironment();
+  if (!connectionString) throw new Error('DATABASE_URL_REQUIRED');
+  const { hostname, pathname } = new URL(connectionString);
+  process.stdout.write(`TARGET ${hostname}${pathname}\n`);
+  const pool = new Pool({ connectionString, max: 1 });
   const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
   try {
     const result = await syncReferenceNeighborhoods(prisma);

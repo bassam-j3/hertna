@@ -60,6 +60,7 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 | Self-registration (A49) | yes | yes | «إنشاء حساب جديد» on the login screen. The account can browse at once; posting, helping and joining initiatives open after «اعتماد وتوثيق» in the web dashboard tab «طلبات تسجيل الجيران» (committee of that neighborhood, or Super Admin). The app picks the decision up within 30 seconds. No code is sent to the phone |
 | Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
 | Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another within 10 km = "قريب", farther or in another city = "بعيد". The neighborhood list is grouped by city, with a search box |
+| Switch neighborhood | yes | yes | Tap the neighborhood pill in the header: Home shows that neighborhood's requests and measures distances from it. «كل الأحياء المفعّلة» returns to every neighborhood, measured from your own. Neighborhoods without requests show an empty list |
 | Map | yes | yes | Neighborhood centroids only, never people's locations. The web map is drawn without street tiles because the page CSP allows no external image host |
 | Create / edit / archive own request | yes | yes | The requester must pick the type: تبرع / إعارة / خدمة (A46). Edits allowed only while `OPEN` |
 | Anonymous request | yes | yes | Same form as a named request, without a photo (A42) |
