@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:haretna_mobile/features/swaps/domain/entities/swap.dart';
 import 'package:haretna_mobile/features/posts/presentation/widgets/create_request_sheet.dart';
 
 import 'fakes/fake_repositories.dart';
@@ -70,7 +71,17 @@ void main() {
     await tester.tap(find.text('نشر الطلب'));
     await tester.pumpAndSettle();
 
+    // The type of help is the requester's to state; nothing is assumed.
+    expect(find.text('اختر نوع المساعدة المطلوبة.'), findsOneWidget);
+    expect(posts.createCount, 0);
+    await tester.tap(find.byKey(const Key('assistance_type_LOAN')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('نشر الطلب'));
+    await tester.tap(find.text('نشر الطلب'));
+    await tester.pumpAndSettle();
+
     expect(posts.createCount, 1);
+    expect(posts.lastAssistanceType, AssistanceKind.loan);
     expect(posts.lastIsAnonymous, isTrue);
     expect(posts.lastTitle, 'حليب أطفال');
     expect(posts.lastDescription, 'لرضيع عمره ستة أشهر');

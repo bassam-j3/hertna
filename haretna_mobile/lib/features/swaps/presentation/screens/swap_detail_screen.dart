@@ -61,6 +61,7 @@ class SwapDetailScreen extends ConsumerWidget {
     final result = await TermsProposalSheet.show(
       context,
       previous: swap.proposedTerms ?? swap.terms,
+      requestType: swap.assistanceType,
     );
     if (result == null || !context.mounted) return;
     await ref

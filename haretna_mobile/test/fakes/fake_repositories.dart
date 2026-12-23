@@ -370,6 +370,7 @@ class FakePostsRepository implements PostsRepository {
   String? lastTitle;
   String? lastDescription;
   String? lastCategory;
+  AssistanceKind? lastAssistanceType;
   String? lastNeighborhoodId;
   int createCount = 0;
   String? lastImage;
@@ -417,6 +418,7 @@ class FakePostsRepository implements PostsRepository {
   @override
   Future<Post> createRequest({
     required bool isAnonymous,
+    required AssistanceKind assistanceType,
     required bool urgent,
     required String? neighborhoodId,
     String? title,
@@ -425,6 +427,7 @@ class FakePostsRepository implements PostsRepository {
     String? image,
   }) async {
     createCount++;
+    lastAssistanceType = assistanceType;
     lastImage = image;
     lastUrgent = urgent;
     lastIsAnonymous = isAnonymous;

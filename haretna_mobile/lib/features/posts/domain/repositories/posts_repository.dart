@@ -1,3 +1,4 @@
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
 import '../entities/neighborhood.dart';
 import '../entities/post.dart';
 
@@ -18,6 +19,7 @@ abstract class PostsRepository {
 
   Future<Post> createRequest({
     required bool isAnonymous,
+    required AssistanceKind assistanceType,
     required bool urgent,
     required String? neighborhoodId,
     String? title,

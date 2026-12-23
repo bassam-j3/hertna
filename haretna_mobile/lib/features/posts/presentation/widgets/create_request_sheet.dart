@@ -10,8 +10,12 @@ import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/haretna_notice.dart';
 import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
+import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
+import 'assistance_type_pill.dart';
+import 'neighborhood_picker.dart';
 
 /// The structured REQUEST sheet opened by the shell's "إضافة" button
 /// (Stitch v2 "Add Request" bottom sheet).
@@ -56,6 +60,9 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
   String? _error;
   String _categoryLabel = NeedCategory.tools.label;
   String? _neighborhoodId;
+
+  /// No default: the requester states what they need.
+  AssistanceKind? _assistanceType;
   XFile? _photo;
 
   @override
@@ -88,11 +95,26 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     }
   }
 
+  Future<void> _pickNeighborhood(List<Neighborhood> rows) async {
+    final picked = await NeighborhoodPickerSheet.show(
+      context,
+      neighborhoods: rows,
+      selectedId: _neighborhoodId,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _neighborhoodId = picked);
+  }
+
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = ref.read(authControllerProvider);
     if (auth.isOffline) {
       setState(() => _error = 'لا يمكن إنشاء طلب دون اتصال بالخادم.');
+      return;
+    }
+    final assistanceType = _assistanceType;
+    if (assistanceType == null) {
+      setState(() => _error = 'اختر نوع المساعدة المطلوبة.');
       return;
     }
     if (_neighborhoodId == null || _neighborhoodId!.isEmpty) {
@@ -108,6 +130,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     final error =
         await ref.read(postsControllerProvider.notifier).createRequest(
               isAnonymous: _anonymous,
+              assistanceType: assistanceType,
               urgent: _urgent,
               neighborhoodId: _neighborhoodId,
               title: _titleController.text,
@@ -185,7 +208,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'كل منشور هنا طلب مساعدة (REQUEST). لا توجد أنواع إعارة أو هدية عند الإنشاء؛ تُحدَّد طبيعة المساعدة في شروط التبادل لاحقًا.',
+                      'كل منشور هنا طلب مساعدة (REQUEST). اختر النوع الذي تحتاجه؛ يلتزم به من يعرض المساعدة.',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.6,
@@ -212,6 +235,40 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                               }),
                     ),
                     const SizedBox(height: 20),
+                    const _FieldLabel('نوع المساعدة المطلوبة'),
+                    Row(
+                      key: const Key('request_assistance_type'),
+                      children: [
+                        for (final kind in AssistanceKind.values) ...[
+                          if (kind != AssistanceKind.values.first)
+                            const SizedBox(width: 8),
+                          Expanded(
+                            child: _OptionTile(
+                              key: Key('assistance_type_${kind.code}'),
+                              icon: assistanceIcon(kind),
+                              label: kind.label,
+                              selected: _assistanceType == kind,
+                              onTap: _submitting
+                                  ? null
+                                  : () => setState(() {
+                                        _assistanceType = kind;
+                                        _error = null;
+                                      }),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'التبرع لا يُعاد، والإعارة تُعاد في موعد يُتفق عليه، والخدمة عمل يقدمه الجار.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: c.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     ..._contentFields(context),
                     const SizedBox(height: 20),
                     const _FieldLabel('الحي'),
@@ -227,35 +284,39 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                             'تعذر تحميل الأحياء المفعّلة. أعد المحاولة لاحقًا.',
                       ),
                       data: (rows) {
-                        final hasSelected =
-                            rows.any((row) => row.id == _neighborhoodId);
-                        return DropdownButtonFormField<String>(
+                        String? selected;
+                        for (final row in rows) {
+                          if (row.id == _neighborhoodId) {
+                            selected = row.displayName;
+                          }
+                        }
+                        return InkWell(
                           key: const Key('request_neighborhood'),
-                          initialValue: hasSelected ? _neighborhoodId : null,
-                          isExpanded: true,
-                          decoration: _inputDecoration(
-                            context,
-                            icon: Icons.location_on_outlined,
-                          ),
-                          hint: const Text('اختر الحي'),
-                          items: rows
-                              .map(
-                                (row) => DropdownMenuItem(
-                                  value: row.id,
-                                  child: Text(
-                                    row.displayName,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: _submitting
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _submitting
                               ? null
-                              : (value) =>
-                                  setState(() => _neighborhoodId = value),
-                          validator: (value) => value == null || value.isEmpty
-                              ? 'اختر الحي'
-                              : null,
+                              : () => _pickNeighborhood(rows),
+                          child: InputDecorator(
+                            decoration: _inputDecoration(
+                              context,
+                              icon: Icons.location_on_outlined,
+                            ).copyWith(
+                              suffixIcon: Icon(
+                                Icons.expand_more_rounded,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                            child: Text(
+                              selected ?? 'اختر الحي',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: selected == null
+                                    ? c.textMuted
+                                    : c.textPrimary,
+                              ),
+                            ),
+                          ),
                         );
                       },
                     ),

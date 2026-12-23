@@ -1,3 +1,4 @@
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 
@@ -22,6 +23,7 @@ class PostModel extends Post {
     super.distanceBand,
     super.viewerIsOwner,
     super.availability,
+    super.assistanceType,
   });
 
   factory PostModel.fromJson(Map<String, dynamic> json) {
@@ -90,6 +92,9 @@ class PostModel extends Post {
       ),
       viewerIsOwner: json['viewerIsOwner'] == true,
       availability: PostAvailability.fromWire(json['availability']),
+      assistanceType: json['assistanceType'] is String
+          ? AssistanceKind.fromWire(json['assistanceType'] as String)
+          : null,
     );
   }
 

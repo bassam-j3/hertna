@@ -11,6 +11,11 @@ const Map<String, String> _refusalMessages = {
   'DESCRIPTION_INVALID': 'وصف الطلب غير صالح. عدّل النص وأعد المحاولة.',
   'NEIGHBORHOOD_INVALID':
       'الحي المختار لم يعد متاحاً. اختر الحي من القائمة مجدداً.',
+  'ASSISTANCE_TYPE_INVALID': 'اختر نوع المساعدة المطلوبة.',
+  'ASSISTANCE_TYPE_LOCKED':
+      'لا يمكن تغيير نوع المساعدة وهناك عروض بانتظار ردك.',
+  'ASSISTANCE_TYPE_MISMATCH':
+      'صاحب الطلب هو من يحدد نوع المساعدة. حدّث الصفحة ثم أرسل الشروط.',
   'ANONYMOUS_MEDIA_NOT_ALLOWED': 'لا يمكن إرفاق صورة بطلب مجهول.',
   'PHOTO_TYPE_UNSUPPORTED': photoTypeMessage,
   'PHOTO_TOO_LARGE': photoTooLargeMessage,

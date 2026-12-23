@@ -1,3 +1,4 @@
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
 import 'category_filter.dart';
 
 enum NeedCategory {
@@ -151,6 +152,9 @@ class Post {
   /// Server-reported lifecycle state; null when the API does not send it.
   final PostAvailability? availability;
 
+  /// The help the requester asked for; null on requests from older apps.
+  final AssistanceKind? assistanceType;
+
   const Post({
     required this.id,
     required this.title,
@@ -171,6 +175,7 @@ class Post {
     this.distanceBand = DistanceBand.unknown,
     this.viewerIsOwner = false,
     this.availability,
+    this.assistanceType,
   });
 
   /// True when the server says this request is no longer taking help

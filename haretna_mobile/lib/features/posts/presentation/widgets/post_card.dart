@@ -4,6 +4,7 @@ import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/display.dart';
 import '../../../../shared/widgets/haretna_pill.dart';
 import '../../domain/entities/post.dart';
+import 'assistance_type_pill.dart';
 
 /// Stitch v2 request card used by Home and the map list fallback.
 ///
@@ -90,6 +91,8 @@ class PostCard extends StatelessWidget {
                               icon: Icons.priority_high_rounded,
                               tone: HaretnaTone.urgent,
                             ),
+                          if (post.assistanceType != null)
+                            AssistanceTypePill(type: post.assistanceType!),
                           HaretnaPill(
                             label: post.categoryLabel,
                             icon: Icons.sell_outlined,
@@ -166,8 +169,9 @@ class PostCard extends StatelessWidget {
                                     Flexible(
                                       child: Text(
                                         [
-                                          post.neighborhood?.name ??
-                                              'حي غير محدد',
+                                          post.neighborhood == null
+                                              ? 'حي غير محدد'
+                                              : '${post.neighborhood!.name}، ${post.neighborhood!.city}',
                                           post.distanceBand.label,
                                         ].join(' • '),
                                         maxLines: 1,

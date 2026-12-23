@@ -22,11 +22,16 @@ class TermsProposalResult {
 class TermsProposalSheet extends StatefulWidget {
   final SwapTerms? previous;
 
-  const TermsProposalSheet({super.key, this.previous});
+  /// The type the requester chose; the terms inherit it. Null only for a
+  /// request that never stated one, where the helper still picks.
+  final AssistanceKind? requestType;
+
+  const TermsProposalSheet({super.key, this.previous, this.requestType});
 
   static Future<TermsProposalResult?> show(
     BuildContext context, {
     SwapTerms? previous,
+    AssistanceKind? requestType,
   }) {
     return showModalBottomSheet<TermsProposalResult>(
       context: context,
@@ -36,7 +41,10 @@ class TermsProposalSheet extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => TermsProposalSheet(previous: previous),
+      builder: (_) => TermsProposalSheet(
+        previous: previous,
+        requestType: requestType,
+      ),
     );
   }
 
@@ -62,6 +70,8 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
       _dueAt = previous.dueAt;
       _conditions.text = previous.conditions;
     }
+    _kind = widget.requestType ?? _kind;
+    if (_kind != AssistanceKind.loan) _dueAt = null;
   }
 
   @override
@@ -131,29 +141,22 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            SegmentedButton<AssistanceKind>(
-              segments: const [
-                ButtonSegment(
-                  value: AssistanceKind.donation,
-                  label: Text('تبرع'),
-                ),
-                ButtonSegment(
-                  value: AssistanceKind.loan,
-                  label: Text('إعارة'),
-                ),
-                ButtonSegment(
-                  value: AssistanceKind.service,
-                  label: Text('خدمة'),
-                ),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (value) {
-                setState(() {
-                  _kind = value.first;
-                  if (_kind != AssistanceKind.loan) _dueAt = null;
-                });
-              },
-            ),
+            if (widget.requestType != null)
+              _LockedType(kind: widget.requestType!)
+            else
+              SegmentedButton<AssistanceKind>(
+                segments: [
+                  for (final kind in AssistanceKind.values)
+                    ButtonSegment(value: kind, label: Text(kind.label)),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (value) {
+                  setState(() {
+                    _kind = value.first;
+                    if (_kind != AssistanceKind.loan) _dueAt = null;
+                  });
+                },
+              ),
             const SizedBox(height: 12),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -208,6 +211,52 @@ class _TermsProposalSheetState extends State<TermsProposalSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The request's own type, shown but not editable.
+class _LockedType extends StatelessWidget {
+  final AssistanceKind kind;
+
+  const _LockedType({required this.kind});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.haretna;
+    return Container(
+      key: const Key('terms_locked_type'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: c.surfaceLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.lock_outline_rounded, size: 20, color: c.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'نوع المساعدة: ${kind.label}',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                    color: c.textPrimary,
+                  ),
+                ),
+                Text(
+                  'حدده صاحب الطلب، ولا يمكن تغييره.',
+                  style: TextStyle(fontSize: 12, color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

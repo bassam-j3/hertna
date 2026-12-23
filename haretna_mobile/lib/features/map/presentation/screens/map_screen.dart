@@ -681,6 +681,8 @@ class _PreviewCard extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 4,
                           children: [
+                            if (post.assistanceType != null)
+                              _Tag(text: post.assistanceType!.label),
                             _Tag(text: post.categoryLabel),
                             _Tag(text: post.distanceBand.label),
                             if (post.urgent)

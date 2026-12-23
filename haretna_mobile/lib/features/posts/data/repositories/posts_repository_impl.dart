@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_failure.dart';
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/repositories/posts_repository.dart';
@@ -58,6 +59,7 @@ class PostsRepositoryImpl implements PostsRepository {
   @override
   Future<Post> createRequest({
     required bool isAnonymous,
+    required AssistanceKind assistanceType,
     required bool urgent,
     required String? neighborhoodId,
     String? title,
@@ -75,6 +77,7 @@ class PostsRepositoryImpl implements PostsRepository {
     final payload = <String, dynamic>{
       'type': 'REQUEST',
       'isAnonymous': isAnonymous,
+      'assistanceType': assistanceType.code,
       'title': cleanTitle,
       'category': cleanCategory,
       'urgent': urgent,

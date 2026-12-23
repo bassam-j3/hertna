@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:haretna_mobile/features/swaps/domain/entities/swap.dart';
 import 'package:haretna_mobile/core/errors/failures.dart';
 import 'package:haretna_mobile/features/posts/data/datasources/posts_remote_data_source.dart';
 import 'package:haretna_mobile/features/posts/data/models/post_model.dart';
@@ -36,6 +37,7 @@ void main() {
 
     await repository.createRequest(
       isAnonymous: true,
+      assistanceType: AssistanceKind.donation,
       urgent: true,
       neighborhoodId: 'n1',
       title: '  حليب أطفال ',
@@ -47,6 +49,7 @@ void main() {
     expect(remote.lastPayload, {
       'type': 'REQUEST',
       'isAnonymous': true,
+      'assistanceType': 'DONATION',
       'title': 'حليب أطفال',
       'description': 'لرضيع',
       'category': 'طعام',
@@ -62,6 +65,7 @@ void main() {
 
     await repository.createRequest(
       isAnonymous: false,
+      assistanceType: AssistanceKind.loan,
       urgent: false,
       neighborhoodId: 'n1',
       title: '  عنوان الطلب  ',
@@ -72,6 +76,7 @@ void main() {
     final payload = remote.lastPayload!;
     expect(payload['type'], 'REQUEST');
     expect(payload['isAnonymous'], isFalse);
+    expect(payload['assistanceType'], 'LOAN');
     expect(payload['title'], 'عنوان الطلب');
     expect(payload['description'], 'وصف');
     expect(payload['category'], 'أدوات');
@@ -87,6 +92,7 @@ void main() {
     await expectLater(
       repository.createRequest(
         isAnonymous: true,
+        assistanceType: AssistanceKind.donation,
         urgent: false,
         neighborhoodId: 'n1',
         title: '  ',

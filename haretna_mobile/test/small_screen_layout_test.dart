@@ -176,6 +176,9 @@ void main() {
         find.byKey(const Key('request_title')),
         'أحتاج سلماً',
       );
+      final donation = find.byKey(const Key('assistance_type_DONATION'));
+      await tester.ensureVisible(donation);
+      await tester.tap(donation);
       await tester.ensureVisible(find.text('أثاث'));
       await tester.tap(find.text('أثاث'));
       await tester.ensureVisible(find.byKey(const Key('urgency_urgent')));
@@ -251,6 +254,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('request_title')), 'سلم');
+    await tester.tap(find.byKey(const Key('assistance_type_LOAN')));
     await tester.tap(find.text('أثاث'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('نشر الطلب'));

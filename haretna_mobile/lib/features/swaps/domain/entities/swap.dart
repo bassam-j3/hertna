@@ -45,8 +45,8 @@ enum SwapRole {
 }
 
 enum AssistanceKind {
-  loan('LOAN', 'إعارة مع إرجاع'),
   donation('DONATION', 'تبرع'),
+  loan('LOAN', 'إعارة'),
   service('SERVICE', 'خدمة');
 
   final String code;
@@ -181,6 +181,10 @@ class SwapConfirmationState {
 class SwapSnapshot {
   final String id;
   final String? title;
+
+  /// The type the requester chose, which the terms inherit; null when the
+  /// request never stated one (written by an older app).
+  final AssistanceKind? assistanceType;
   final SwapStatus status;
   final int version;
   final SwapRole myRole;
@@ -212,6 +216,7 @@ class SwapSnapshot {
     this.createdAt,
     this.updatedAt,
     this.postId,
+    this.assistanceType,
   });
 
   String get displayTitle =>
@@ -304,6 +309,9 @@ class SwapSnapshot {
     return SwapSnapshot(
       id: id,
       title: raw['title'] as String?,
+      assistanceType: raw['assistanceType'] is String
+          ? AssistanceKind.fromWire(raw['assistanceType'] as String)
+          : null,
       status: status,
       version: version.toInt(),
       myRole: role,

@@ -8,6 +8,7 @@ import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
 import '../controllers/posts_state.dart';
+import 'neighborhood_picker.dart';
 
 /// Label of the "no distance filter" chip; the band chips use
 /// [DistanceBand.label] so Home, the map and post cards share one wording.
@@ -187,38 +188,33 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
                         ),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              key: widget.neighborhoodFieldKey,
-                              value: _neighborhoodValue(state, neighborhoods),
-                              isExpanded: true,
-                              borderRadius: BorderRadius.circular(12),
-                              dropdownColor: c.card,
-                              icon: Icon(
-                                Icons.expand_more_rounded,
-                                color: c.textSecondary,
-                              ),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: c.textPrimary,
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text(allNeighborhoodsLabel),
-                                ),
-                                for (final row in neighborhoods)
-                                  DropdownMenuItem(
-                                    value: row.id,
+                          child: InkWell(
+                            key: widget.neighborhoodFieldKey,
+                            onTap: () => _pickNeighborhood(
+                              state,
+                              neighborhoods,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Row(
+                                children: [
+                                  Expanded(
                                     child: Text(
-                                      row.displayName,
+                                      _neighborhoodLabel(state, neighborhoods),
+                                      maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.textPrimary,
+                                      ),
                                     ),
                                   ),
-                              ],
-                              onChanged: (value) => _controller.setNeighborhood(
-                                value == null || value.isEmpty ? null : value,
+                                  Icon(
+                                    Icons.expand_more_rounded,
+                                    color: c.textSecondary,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -286,12 +282,25 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
     );
   }
 
-  String _neighborhoodValue(PostsState state, List<Neighborhood> rows) {
-    final selected = state.selectedNeighborhoodId;
-    if (selected != null && rows.any((row) => row.id == selected)) {
-      return selected;
+  String _neighborhoodLabel(PostsState state, List<Neighborhood> rows) {
+    for (final row in rows) {
+      if (row.id == state.selectedNeighborhoodId) return row.displayName;
     }
-    return '';
+    return allNeighborhoodsLabel;
+  }
+
+  Future<void> _pickNeighborhood(
+    PostsState state,
+    List<Neighborhood> rows,
+  ) async {
+    final picked = await NeighborhoodPickerSheet.show(
+      context,
+      neighborhoods: rows,
+      selectedId: state.selectedNeighborhoodId,
+      allLabel: allNeighborhoodsLabel,
+    );
+    if (picked == null || !mounted) return;
+    _controller.setNeighborhood(picked.isEmpty ? null : picked);
   }
 }
 

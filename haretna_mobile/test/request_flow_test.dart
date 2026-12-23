@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:haretna_mobile/features/swaps/domain/entities/swap.dart';
 import 'package:haretna_mobile/core/errors/failures.dart';
 import 'package:haretna_mobile/core/network/api_failure.dart';
 import 'package:haretna_mobile/core/network/auth_interceptor.dart';
@@ -70,6 +71,7 @@ void main() {
             await PostsRepositoryImpl(PostsRemoteDataSource(jsonDio(adapter)))
                 .createRequest(
           isAnonymous: isAnonymous,
+          assistanceType: AssistanceKind.donation,
           urgent: false,
           neighborhoodId: 'n1',
           title: 'إبرة مسكن',
@@ -80,6 +82,7 @@ void main() {
         expect(adapter.requests.single.data, {
           'type': 'REQUEST',
           'isAnonymous': isAnonymous,
+          'assistanceType': 'DONATION',
           'title': 'إبرة مسكن',
           'category': 'طبي',
           'urgent': false,

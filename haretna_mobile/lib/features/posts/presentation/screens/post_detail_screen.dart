@@ -15,6 +15,7 @@ import '../../../map/presentation/widgets/neighborhood_preview_map.dart';
 import '../../../swaps/data/repositories/swaps_repository_impl.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
+import '../widgets/assistance_type_pill.dart';
 
 /// Whether the signed-in viewer owns [post].
 ///
@@ -359,6 +360,8 @@ class _HeaderCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (post.assistanceType != null)
+                AssistanceTypePill(type: post.assistanceType!),
               HaretnaPill(label: post.categoryLabel, icon: Icons.sell_outlined),
               if (post.urgent)
                 const HaretnaPill(

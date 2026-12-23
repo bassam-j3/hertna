@@ -5,6 +5,7 @@ import '../../../../core/session/session_epoch.dart';
 import '../../data/repositories/posts_repository_impl.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/category_filter.dart';
+import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../../domain/repositories/posts_repository.dart';
@@ -274,6 +275,7 @@ class PostsController extends StateNotifier<PostsState> {
 
   Future<String?> createRequest({
     required bool isAnonymous,
+    required AssistanceKind assistanceType,
     required bool urgent,
     required String? neighborhoodId,
     String? title,
@@ -294,6 +296,7 @@ class PostsController extends StateNotifier<PostsState> {
       }
       await _repository.createRequest(
         isAnonymous: isAnonymous,
+        assistanceType: assistanceType,
         urgent: urgent,
         neighborhoodId: neighborhoodId,
         title: title,
