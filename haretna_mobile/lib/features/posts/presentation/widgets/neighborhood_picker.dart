@@ -1,13 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/haretna_colors.dart';
 import '../../domain/entities/neighborhood.dart';
 import '../../domain/neighborhood_groups.dart';
+import '../controllers/posts_controller.dart';
 
 /// Searchable neighborhood list grouped by city, with one chip per city, so a
 /// long list never has to be scrolled through.
-class NeighborhoodPickerSheet extends StatefulWidget {
-  final List<Neighborhood> neighborhoods;
+///
+/// It reads [source] itself and refreshes it on opening, so it fills in when
+/// the list was still loading, recovers from an earlier failure, and shows
+/// neighborhoods added since the app started.
+class NeighborhoodPickerSheet extends ConsumerStatefulWidget {
+  final AutoDisposeFutureProvider<List<Neighborhood>> source;
   final String? selectedId;
 
   /// Offers this label as a "no neighborhood" choice (returned as '').
@@ -15,7 +23,7 @@ class NeighborhoodPickerSheet extends StatefulWidget {
 
   const NeighborhoodPickerSheet({
     super.key,
-    required this.neighborhoods,
+    required this.source,
     this.selectedId,
     this.allLabel,
   });
@@ -23,7 +31,7 @@ class NeighborhoodPickerSheet extends StatefulWidget {
   /// The chosen neighborhood's ID, '' for [allLabel], or null if dismissed.
   static Future<String?> show(
     BuildContext context, {
-    required List<Neighborhood> neighborhoods,
+    AutoDisposeFutureProvider<List<Neighborhood>>? source,
     String? selectedId,
     String? allLabel,
   }) {
@@ -36,7 +44,7 @@ class NeighborhoodPickerSheet extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => NeighborhoodPickerSheet(
-        neighborhoods: neighborhoods,
+        source: source ?? neighborhoodsProvider,
         selectedId: selectedId,
         allLabel: allLabel,
       ),
@@ -44,20 +52,28 @@ class NeighborhoodPickerSheet extends StatefulWidget {
   }
 
   @override
-  State<NeighborhoodPickerSheet> createState() =>
+  ConsumerState<NeighborhoodPickerSheet> createState() =>
       _NeighborhoodPickerSheetState();
 }
 
-class _NeighborhoodPickerSheetState extends State<NeighborhoodPickerSheet> {
+class _NeighborhoodPickerSheetState
+    extends ConsumerState<NeighborhoodPickerSheet> {
   final _search = TextEditingController();
   String? _city;
 
   @override
   void initState() {
     super.initState();
-    for (final row in widget.neighborhoods) {
+    final loaded = ref.read(widget.source);
+    for (final row in loaded.valueOrNull ?? const <Neighborhood>[]) {
       if (row.id == widget.selectedId) _city = row.city;
     }
+    // Rows already shown stay on screen while the list is read again.
+    if (!loaded.isLoading) scheduleMicrotask(_reload);
+  }
+
+  void _reload() {
+    if (mounted) ref.invalidate(widget.source);
   }
 
   @override
@@ -70,9 +86,11 @@ class _NeighborhoodPickerSheetState extends State<NeighborhoodPickerSheet> {
   Widget build(BuildContext context) {
     final c = context.haretna;
     final media = MediaQuery.of(context);
-    final cities = citiesOf(widget.neighborhoods);
+    final list = ref.watch(widget.source);
+    final neighborhoods = list.valueOrNull ?? const <Neighborhood>[];
+    final cities = citiesOf(neighborhoods);
     final groups = groupNeighborhoods(
-      widget.neighborhoods,
+      neighborhoods,
       city: _city,
       search: _search.text,
     );
@@ -84,7 +102,30 @@ class _NeighborhoodPickerSheetState extends State<NeighborhoodPickerSheet> {
           selected: widget.selectedId == null || widget.selectedId!.isEmpty,
           value: '',
         ),
-      if (groups.isEmpty)
+      if (neighborhoods.isEmpty && list.isLoading)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 28),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (neighborhoods.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          child: Column(
+            children: [
+              Text(
+                'تعذر تحميل قائمة الأحياء. تحقق من الاتصال.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: c.textSecondary),
+              ),
+              TextButton(
+                key: const Key('neighborhood_retry'),
+                onPressed: _reload,
+                child: const Text('إعادة المحاولة'),
+              ),
+            ],
+          ),
+        )
+      else if (groups.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 28),
           child: Text(
@@ -182,9 +223,8 @@ class _NeighborhoodPickerSheetState extends State<NeighborhoodPickerSheet> {
                             fontWeight: _city == city
                                 ? FontWeight.bold
                                 : FontWeight.w500,
-                            color: _city == city
-                                ? c.onPrimaryFill
-                                : c.textPrimary,
+                            color:
+                                _city == city ? c.onPrimaryFill : c.textPrimary,
                           ),
                           selectedColor: c.primaryFill,
                           backgroundColor: c.card,

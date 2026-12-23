@@ -14,7 +14,7 @@ import 'neighborhood_picker.dart';
 /// [DistanceBand.label] so Home, the map and post cards share one wording.
 const String allDistancesLabel = 'كل المسافات';
 const String allCategoriesLabel = 'الكل';
-const String allNeighborhoodsLabel = 'كل الأحياء';
+const String allNeighborhoodsLabel = 'كل الأحياء المفعّلة';
 const String resetFiltersLabel = 'مسح الفلاتر';
 const String allRequestsLabel = 'كل الطلبات';
 const String myRequestsLabel = 'طلباتي';
@@ -190,10 +190,7 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
                         Expanded(
                           child: InkWell(
                             key: widget.neighborhoodFieldKey,
-                            onTap: () => _pickNeighborhood(
-                              state,
-                              neighborhoods,
-                            ),
+                            onTap: () => _pickNeighborhood(state),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: 48),
                               child: Row(
@@ -289,13 +286,9 @@ class _FeedFiltersBarState extends ConsumerState<FeedFiltersBar> {
     return allNeighborhoodsLabel;
   }
 
-  Future<void> _pickNeighborhood(
-    PostsState state,
-    List<Neighborhood> rows,
-  ) async {
+  Future<void> _pickNeighborhood(PostsState state) async {
     final picked = await NeighborhoodPickerSheet.show(
       context,
-      neighborhoods: rows,
       selectedId: state.selectedNeighborhoodId,
       allLabel: allNeighborhoodsLabel,
     );

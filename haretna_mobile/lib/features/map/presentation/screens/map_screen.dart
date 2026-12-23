@@ -73,8 +73,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _mapController.move(center, _defaultZoom);
   }
 
+  /// Where the map looks from: the chosen neighborhood, otherwise the one
+  /// distances are measured from.
+  String? _focusOf(PostsState state) =>
+      state.selectedNeighborhoodId ?? state.originNeighborhoodId;
+
+  void _follow(String? neighborhoodId) {
+    final rows = ref.read(neighborhoodsProvider).valueOrNull;
+    for (final row in rows ?? const <Neighborhood>[]) {
+      if (row.id == neighborhoodId && row.hasCanonicalCentroid) {
+        _recenter(LatLng(row.centroidLat!, row.centroidLng!));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      postsControllerProvider.select(_focusOf),
+      (_, focus) => _follow(focus),
+    );
     final c = context.haretna;
     final state = ref.watch(postsControllerProvider);
     final auth = ref.watch(authControllerProvider);
@@ -90,7 +108,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final center = mapHomeCenter(
       neighborhoods: neighborhoods,
       clusters: clusters,
-      ownNeighborhoodId: auth.user?.neighborhoodId,
+      ownNeighborhoodId: _focusOf(state) ?? auth.user?.neighborhoodId,
     );
 
     NeighborhoodCluster? selected;

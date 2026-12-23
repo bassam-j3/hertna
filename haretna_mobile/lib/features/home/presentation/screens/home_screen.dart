@@ -9,13 +9,16 @@ import '../../../../shared/widgets/haretna_logo.dart';
 import '../../../../shared/widgets/haretna_notice.dart';
 import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../../shared/widgets/haretna_state_view.dart';
+import '../../../auth/domain/entities/user.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/widgets/verification_gate.dart';
 import '../../../notifications/presentation/controllers/notifications_controller.dart';
+import '../../../posts/domain/entities/neighborhood.dart';
 import '../../../posts/presentation/controllers/posts_controller.dart';
 import '../../../posts/presentation/controllers/posts_state.dart';
 import '../../../posts/presentation/widgets/create_request_sheet.dart';
 import '../../../posts/presentation/widgets/feed_filters_bar.dart';
+import '../../../posts/presentation/widgets/neighborhood_picker.dart';
 import '../../../posts/presentation/widgets/post_card.dart';
 
 /// Stitch v2 Home feed: emblem + "حارتنا" header with the viewer's
@@ -195,7 +198,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SizedBox(width: 10),
             Flexible(
               child: _NeighborhoodPill(
-                label: user?.neighborhood ?? 'حي غير محدد',
+                label: _placeName(state, user),
+                onTap: () => _switchNeighborhood(state),
               ),
             ),
           ],
@@ -258,6 +262,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       ),
     );
+  }
+
+  /// Name of the neighborhood the feed is seen from.
+  String _placeName(PostsState state, User? user) {
+    final own = user?.neighborhood ?? 'حي غير محدد';
+    if (state.originNeighborhoodId == user?.neighborhoodId) return own;
+    final rows = ref.watch(neighborhoodsProvider).valueOrNull;
+    for (final row in rows ?? const <Neighborhood>[]) {
+      if (row.id == state.originNeighborhoodId) return row.name;
+    }
+    return own;
+  }
+
+  Future<void> _switchNeighborhood(PostsState state) async {
+    final picked = await NeighborhoodPickerSheet.show(
+      context,
+      selectedId: state.selectedNeighborhoodId,
+      allLabel: allNeighborhoodsLabel,
+    );
+    if (picked == null || !mounted) return;
+    ref
+        .read(postsControllerProvider.notifier)
+        .switchNeighborhood(picked.isEmpty ? null : picked);
   }
 
   Widget _buildFeed(PostsState state) {
@@ -391,37 +418,49 @@ class _InitiativesEntry extends StatelessWidget {
 
 class _NeighborhoodPill extends StatelessWidget {
   final String label;
+  final VoidCallback onTap;
 
-  const _NeighborhoodPill({required this.label});
+  const _NeighborhoodPill({required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final c = context.haretna;
-    return Container(
-      key: const Key('home_neighborhood_pill'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
+    return Semantics(
+      button: true,
+      label: 'تغيير الحي',
+      child: Material(
         color: c.surfaceLow,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.location_on_rounded, size: 14, color: c.primary),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: c.textPrimary,
-              ),
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('home_neighborhood_pill'),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.location_on_rounded, size: 14, color: c.primary),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+                Icon(Icons.expand_more_rounded,
+                    size: 18, color: c.textSecondary),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

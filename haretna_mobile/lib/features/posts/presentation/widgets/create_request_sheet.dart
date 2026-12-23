@@ -11,7 +11,6 @@ import '../../../../shared/widgets/haretna_notice.dart';
 import '../../../../shared/widgets/haretna_pill.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../swaps/domain/entities/swap.dart' show AssistanceKind;
-import '../../domain/entities/neighborhood.dart';
 import '../../domain/entities/post.dart';
 import '../controllers/posts_controller.dart';
 import 'assistance_type_pill.dart';
@@ -95,10 +94,9 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
     }
   }
 
-  Future<void> _pickNeighborhood(List<Neighborhood> rows) async {
+  Future<void> _pickNeighborhood() async {
     final picked = await NeighborhoodPickerSheet.show(
       context,
-      neighborhoods: rows,
       selectedId: _neighborhoodId,
     );
     if (picked == null || !mounted) return;
@@ -273,6 +271,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                     const SizedBox(height: 20),
                     const _FieldLabel('الحي'),
                     neighborhoods.when(
+                      skipError: true,
                       loading: () => const Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
                         child: LinearProgressIndicator(),
@@ -295,7 +294,7 @@ class _CreateRequestSheetState extends ConsumerState<CreateRequestSheet> {
                           borderRadius: BorderRadius.circular(12),
                           onTap: _submitting
                               ? null
-                              : () => _pickNeighborhood(rows),
+                              : _pickNeighborhood,
                           child: InputDecorator(
                             decoration: _inputDecoration(
                               context,

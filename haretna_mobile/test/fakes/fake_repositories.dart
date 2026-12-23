@@ -384,6 +384,8 @@ class FakePostsRepository implements PostsRepository {
   /// Every `getPosts` call, in order.
   final List<({FeedScope scope, String? search, int offset})> getPostsCalls =
       [];
+  /// `originNeighborhoodId` of every `getPosts` call, in order.
+  final List<String?> origins = [];
   bool? lastIsAnonymous;
   String? lastTitle;
   String? lastDescription;
@@ -414,6 +416,7 @@ class FakePostsRepository implements PostsRepository {
     FeedScope scope = FeedScope.all,
   }) async {
     getPostsCalls.add((scope: scope, search: search, offset: offset));
+    origins.add(originNeighborhoodId);
     final query = search?.trim().toLowerCase() ?? '';
     return (scope == FeedScope.mine ? myPosts : posts)
         .where(

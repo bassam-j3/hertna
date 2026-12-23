@@ -80,7 +80,7 @@ class _CredentialsSetupScreenState extends ConsumerState<CredentialsSetupScreen>
           widget.phoneChange ? 'إكمال تغيير الهاتف' : 'تعيين كلمة المرور',
         ),
       ),
-      body: SafeArea(
+      body: AuthBody(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Form(

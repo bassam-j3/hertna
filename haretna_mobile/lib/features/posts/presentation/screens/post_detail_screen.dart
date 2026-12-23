@@ -113,7 +113,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
       postDetailProvider((
         id: widget.postId,
         originNeighborhoodId:
-            ref.read(authControllerProvider).user?.neighborhoodId,
+            ref.read(postsControllerProvider).originNeighborhoodId,
       )),
     );
   }
@@ -139,7 +139,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
-    final origin = user?.neighborhoodId;
+    // The same origin as the feed, so the band matches the card just tapped.
+    final origin = ref.watch(
+      postsControllerProvider.select((state) => state.originNeighborhoodId),
+    );
     final provider = postDetailProvider((
       id: widget.postId,
       originNeighborhoodId: origin,

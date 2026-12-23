@@ -53,6 +53,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
     final c = context.haretna;
+    // On a short phone a smaller logo keeps the sign-up button in sight.
+    final compact = MediaQuery.sizeOf(context).height < 700;
 
     return Scaffold(
       backgroundColor: c.background,
@@ -98,7 +100,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               color: context.isDarkMode
                                   ? Colors.transparent
                                   : Colors.white,
-                              borderRadius: BorderRadius.circular(36),
+                              borderRadius:
+                                  BorderRadius.circular(compact ? 26 : 36),
                               boxShadow: context.isDarkMode
                                   ? null
                                   : [
@@ -109,7 +112,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ),
                                     ],
                             ),
-                            child: const HaretnaLogo.full(size: 148),
+                            child: HaretnaLogo.full(size: compact ? 96 : 148),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -139,6 +142,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             children: [
                               Text(
                                 'أهلاً بك من جديد',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
@@ -148,6 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 'ادخل برقم هاتفك وكلمة المرور.',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   color: c.textSecondary,
@@ -220,7 +225,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ? null
                               : () => _open('/signup'),
                           icon: const Icon(Icons.person_add_alt_1_rounded),
-                          label: const Text('إنشاء حساب جديد'),
+                          label: const _ButtonLabel('إنشاء حساب جديد'),
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
@@ -232,7 +237,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ? null
                               : () => _open('/activate'),
                           icon: const Icon(Icons.vpn_key_outlined),
-                          label: const Text('تفعيل حساب برمز إعداد'),
+                          label: const _ButtonLabel('تفعيل حساب برمز إعداد'),
                         ),
                         const SizedBox(height: 8),
                         TextButton.icon(
@@ -240,7 +245,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ? null
                               : () => _open('/recover'),
                           icon: const Icon(Icons.support_agent_rounded),
-                          label: const Text('استعادة الوصول أو تغيير الهاتف'),
+                          label: const _ButtonLabel(
+                              'استعادة الوصول أو تغيير الهاتف'),
                         ),
                         const SizedBox(height: 16),
                         const AuthNotice(
@@ -260,4 +266,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
     );
   }
+}
+
+/// Stays centred when large system text wraps it onto a second line.
+class _ButtonLabel extends StatelessWidget {
+  final String text;
+
+  const _ButtonLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) => Text(text, textAlign: TextAlign.center);
 }

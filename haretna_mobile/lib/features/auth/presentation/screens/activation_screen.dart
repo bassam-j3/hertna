@@ -63,7 +63,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
         leading: const AppBackButton(fallback: '/login'),
         title: const Text('تفعيل الحساب'),
       ),
-      body: SafeArea(
+      body: AuthBody(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Form(

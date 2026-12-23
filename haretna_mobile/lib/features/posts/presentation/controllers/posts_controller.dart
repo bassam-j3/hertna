@@ -58,21 +58,28 @@ class PostsController extends StateNotifier<PostsState> {
   /// public feed even when an older API omits `viewerIsOwner`.
   final String? viewerId;
 
+  /// The viewer's own neighborhood: where distances start from by default.
+  final String? homeNeighborhoodId;
+
   PostsController(
     this._repository, {
     String? originNeighborhoodId,
     this.viewerId,
-  }) : super(PostsState(originNeighborhoodId: originNeighborhoodId)) {
+  })  : homeNeighborhoodId = originNeighborhoodId,
+        super(PostsState(originNeighborhoodId: originNeighborhoodId)) {
     Future<void>.microtask(loadFirstPage);
   }
 
-  bool _isCurrent(String query, FeedScope scope) =>
-      state.searchQuery == query && state.scope == scope;
+  bool _isCurrent(String query, FeedScope scope, String? origin) =>
+      state.searchQuery == query &&
+      state.scope == scope &&
+      state.originNeighborhoodId == origin;
 
   Future<void> loadFirstPage() async {
     if (state.status == PostsStatus.loading && state.posts.isNotEmpty) return;
     final query = state.searchQuery;
     final scope = state.scope;
+    final origin = state.originNeighborhoodId;
     state = state.copyWith(
       status: PostsStatus.loading,
       errorMessage: null,
@@ -82,7 +89,7 @@ class PostsController extends StateNotifier<PostsState> {
       final page = await _fetchPage(offset: 0, search: query, scope: scope);
       if (!mounted) return;
       // A newer search or scope switch superseded this response.
-      if (!_isCurrent(query, scope)) return;
+      if (!_isCurrent(query, scope, origin)) return;
       state = state.copyWith(
         status: PostsStatus.loaded,
         posts: page.posts,
@@ -94,7 +101,7 @@ class PostsController extends StateNotifier<PostsState> {
       await _topUp();
     } on Failure catch (failure) {
       if (!mounted) return;
-      if (!_isCurrent(query, scope)) return;
+      if (!_isCurrent(query, scope, origin)) return;
       state = state.copyWith(
         status: PostsStatus.error,
         errorMessage: failure.message,
@@ -114,6 +121,7 @@ class PostsController extends StateNotifier<PostsState> {
     }
     final query = state.searchQuery;
     final scope = state.scope;
+    final origin = state.originNeighborhoodId;
     state = state.copyWith(isLoadingMore: true, errorMessage: null);
     try {
       final page = await _fetchPage(
@@ -122,7 +130,7 @@ class PostsController extends StateNotifier<PostsState> {
         scope: scope,
       );
       if (!mounted) return;
-      if (!_isCurrent(query, scope)) {
+      if (!_isCurrent(query, scope, origin)) {
         state = state.copyWith(isLoadingMore: false);
         return;
       }
@@ -241,6 +249,32 @@ class PostsController extends StateNotifier<PostsState> {
     _topUp();
   }
 
+  /// Moves the whole view to [neighborhoodId]: its requests, with distances
+  /// measured from it. Null returns to every neighborhood, seen from home.
+  void switchNeighborhood(String? neighborhoodId) {
+    final origin = neighborhoodId ?? homeNeighborhoodId;
+    if (!state.isMine &&
+        state.selectedNeighborhoodId == neighborhoodId &&
+        state.originNeighborhoodId == origin) {
+      return;
+    }
+    // The bands come from the server, so the rows are read again.
+    state = state.copyWith(
+      scope: FeedScope.all,
+      selectedNeighborhoodId: neighborhoodId,
+      selectedBand: null,
+      originNeighborhoodId: origin,
+      status: PostsStatus.initial,
+      posts: const [],
+      rawCount: 0,
+      hasMore: true,
+      isLoadingMore: false,
+      isRefreshing: false,
+      errorMessage: null,
+    );
+    loadFirstPage();
+  }
+
   void setBand(DistanceBand? band) {
     if (state.selectedBand == band) return;
     state = state.copyWith(selectedBand: band);
@@ -255,15 +289,18 @@ class PostsController extends StateNotifier<PostsState> {
   }
 
   /// Clears every feed filter ('مسح الفلاتر') and returns to the public feed.
-  /// Only a cleared search or a scope change needs a new server page; the
-  /// other filters are client-side.
+  /// Only a cleared search, scope or distance origin needs a new server page;
+  /// the other filters are client-side.
   void resetFilters() {
-    final needsReload = state.searchQuery.isNotEmpty || state.isMine;
+    final needsReload = state.searchQuery.isNotEmpty ||
+        state.isMine ||
+        state.originNeighborhoodId != homeNeighborhoodId;
     state = state.copyWith(
       selectedCategory: null,
       selectedNeighborhoodId: null,
       selectedBand: null,
       searchQuery: '',
+      originNeighborhoodId: homeNeighborhoodId,
       scope: FeedScope.all,
       posts: needsReload ? const [] : null,
       rawCount: needsReload ? 0 : null,

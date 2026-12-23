@@ -6,7 +6,6 @@ import '../../../../core/theme/haretna_colors.dart';
 import '../../../../core/utils/phone.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/back_navigation.dart';
-import '../../../posts/domain/entities/neighborhood.dart';
 import '../../../posts/presentation/widgets/neighborhood_picker.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_text_field.dart';
@@ -68,7 +67,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         leading: const AppBackButton(fallback: '/login'),
         title: const Text('إنشاء حساب جديد'),
       ),
-      body: SafeArea(
+      body: AuthBody(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Form(
@@ -179,11 +178,10 @@ class _NeighborhoodField extends ConsumerWidget {
   Future<void> _pick(
     BuildContext context,
     FormFieldState<String> field,
-    List<Neighborhood> rows,
   ) async {
     final picked = await NeighborhoodPickerSheet.show(
       context,
-      neighborhoods: rows,
+      source: signupNeighborhoodsProvider,
       selectedId: field.value,
     );
     if (picked == null || !field.mounted) return;
@@ -213,6 +211,8 @@ class _NeighborhoodField extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         neighborhoods.when(
+          // A failed refresh must not discard the form's choice.
+          skipError: true,
           loading: () => const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
             child: LinearProgressIndicator(),
@@ -236,7 +236,7 @@ class _NeighborhoodField extends ConsumerWidget {
               return InkWell(
                 key: const Key('signup_neighborhood'),
                 borderRadius: BorderRadius.circular(12),
-                onTap: enabled ? () => _pick(context, field, rows) : null,
+                onTap: enabled ? () => _pick(context, field) : null,
                 child: InputDecorator(
                   decoration: InputDecoration(
                     prefixIcon: Icon(

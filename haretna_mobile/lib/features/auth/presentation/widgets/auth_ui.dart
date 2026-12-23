@@ -6,6 +6,27 @@ import '../../../../shared/widgets/haretna_logo.dart';
 /// Branded building blocks shared by the login, activation, recovery,
 /// credentials-setup and sessions screens. Theme-aware (light + dark).
 
+/// Safe area with a centred form column, so a form does not stretch across a
+/// wide screen.
+class AuthBody extends StatelessWidget {
+  final Widget child;
+
+  const AuthBody({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 enum AuthTone { neutral, info, success, error, warning }
 
 /// Inline message strip with an icon.

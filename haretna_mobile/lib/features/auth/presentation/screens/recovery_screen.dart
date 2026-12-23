@@ -93,7 +93,7 @@ class _RecoveryScreenState extends ConsumerState<RecoveryScreen> {
         leading: AppBackButton(fallback: fallback),
         title: const Text('استعادة الوصول'),
       ),
-      body: SafeArea(
+      body: AuthBody(
         child: SingleChildScrollView(
           controller: _scrollController,
           padding: const EdgeInsets.all(20),

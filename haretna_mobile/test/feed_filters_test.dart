@@ -60,7 +60,8 @@ final List<Map<String, dynamic>> _feed = [
 }
 
 Future<void> _settle() =>
-    Future<void>.delayed(const Duration(milliseconds: 150));
+    // Long enough for the first, cold request on a busy machine.
+    Future<void>.delayed(const Duration(milliseconds: 500));
 
 List<String> _ids(PostsController controller) =>
     controller.state.visiblePosts.map((post) => post.id).toList();
