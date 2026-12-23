@@ -276,8 +276,12 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
         termsVersion: terms.version,
         expectedVersion: swap.version,
       ),
-      successMessage:
-          'تم تسجيل تأكيدك للتسليم. لا يكتمل التبادل قبل تأكيد الطرف الآخر.',
+      successMessage: _confirmedMessage(
+        'التسليم',
+        otherConfirmed:
+            swap.confirmationState.handoverBy(swap.counterpartAlias ?? ''),
+        completes: !swap.needsReturn,
+      ),
     );
   }
 
@@ -291,9 +295,25 @@ class SwapDetailController extends StateNotifier<SwapDetailState> {
         termsVersion: terms.version,
         expectedVersion: swap.version,
       ),
-      successMessage:
-          'تم تسجيل تأكيدك للإنجاز. الاكتمال يتطلب تأكيد الطرف الآخر.',
+      successMessage: _confirmedMessage(
+        'الإرجاع',
+        otherConfirmed:
+            swap.confirmationState.fulfillmentBy(swap.counterpartAlias ?? ''),
+        completes: true,
+      ),
     );
+  }
+
+  /// What the viewer's confirmation led to, given what the other side did.
+  static String _confirmedMessage(
+    String step, {
+    required bool otherConfirmed,
+    required bool completes,
+  }) {
+    if (!otherConfirmed) return 'سُجّل تأكيد $step. بانتظار تأكيد الطرف الآخر.';
+    return completes
+        ? 'اكتمل التبادل. يمكنك الآن تقييم الطرف الآخر.'
+        : 'اكتمل $step من الطرفين. يبقى التبادل مفتوحًا حتى تأكيد الإرجاع.';
   }
 
   Future<bool> withdraw() async {

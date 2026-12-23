@@ -268,7 +268,7 @@ void main() {
           tester, swap, 'أكّدتَ التسليم — بانتظار تأكيد الطرف الآخر');
     });
 
-    testWidgets('requester confirmed fulfillment, helper pending',
+    testWidgets('requester confirmed the return, helper pending',
         (tester) async {
       final swap = _swap(
         status: SwapStatus.active,
@@ -279,10 +279,10 @@ void main() {
         ),
       );
       await expectBanner(
-          tester, swap, 'أكّدتَ الإنجاز — بانتظار تأكيد الطرف الآخر');
+          tester, swap, 'أكّدتَ الإرجاع — بانتظار تأكيد الطرف الآخر');
     });
 
-    testWidgets('helper confirmed fulfillment, requester pending',
+    testWidgets('helper confirmed the return, requester pending',
         (tester) async {
       final swap = _swap(
         status: SwapStatus.active,
@@ -293,7 +293,7 @@ void main() {
         ),
       );
       await expectBanner(
-          tester, swap, 'أكّدتَ الإنجاز — بانتظار تأكيد الطرف الآخر');
+          tester, swap, 'أكّدتَ الإرجاع — بانتظار تأكيد الطرف الآخر');
     });
 
     testWidgets('no banner before anyone confirms', (tester) async {

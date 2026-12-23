@@ -248,7 +248,7 @@ class SwapDetailScreen extends ConsumerWidget {
                       ..._stageSections(
                         swap: swap,
                         confirmation: _Section(
-                          title: 'التسليم والإنجاز',
+                          title: 'التسليم',
                           child: _ConfirmationSection(
                             swap: swap,
                             busy: state.isBusy,
@@ -424,7 +424,7 @@ class SwapDetailScreen extends ConsumerWidget {
 
   /// While terms are not accepted yet the primary CTA ('تقديم شروط التبادل' /
   /// accept) lives in the actions card, so it comes first; afterwards the
-  /// handover/fulfillment card leads.
+  /// handover card leads.
   List<Widget> _stageSections({
     required SwapSnapshot swap,
     required Widget confirmation,
@@ -500,7 +500,7 @@ class SwapDetailScreen extends ConsumerWidget {
           context,
           title: 'تأكيد التسليم',
           message:
-              'هذا إقرار واقعي بأن التسليم تم فعلاً. أول إقرار يمنع الإلغاء العادي، ويبدأ التبادل بعد تأكيد الطرف الآخر. لا يمكن حذف الإقرار.',
+              'هذا إقرار واقعي بأن التسليم تم فعلاً. أول إقرار يمنع الإلغاء العادي. ${swap.needsReturn ? 'بعد تأكيد الطرفين تبقى الإعارة مفتوحة حتى تأكيد الإرجاع.' : 'يكتمل التبادل تلقائياً بمجرد تأكيد التسليم من الطرفين.'} لا يمكن حذف الإقرار.',
           confirmLabel: 'أؤكد التسليم',
         );
         if (!confirmed || !context.mounted) return;
@@ -509,10 +509,10 @@ class SwapDetailScreen extends ConsumerWidget {
       case SwapAction.fulfillment:
         final confirmed = await _confirm(
           context,
-          title: 'تأكيد الإنجاز',
+          title: 'تأكيد الإرجاع',
           message:
-              'هذا إقرار واقعي بأن الالتزام تم. يكتمل التبادل فقط بعد تأكيد الطرف الآخر، ثم يصبح التقييم الموثّق متاحاً.',
-          confirmLabel: 'أؤكد الإنجاز',
+              'هذا إقرار واقعي بأن الغرض المُعار أُعيد إلى صاحبه. يكتمل التبادل بعد تأكيد الطرفين، ثم يصبح التقييم متاحاً.',
+          confirmLabel: 'أؤكد الإرجاع',
         );
         if (!confirmed || !context.mounted) return;
         await controller.confirmFulfillment();
@@ -644,7 +644,10 @@ class _StatusCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-            child: SwapStageProgress(status: swap.status),
+            child: SwapStageProgress(
+              status: swap.status,
+              needsReturn: swap.needsReturn,
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -861,7 +864,7 @@ class _TermsTile extends StatelessWidget {
   }
 }
 
-/// State of one handover/fulfillment step in the read-only timeline.
+/// State of one handover/return step in the read-only timeline.
 enum _StepState { done, waiting, locked }
 
 class _ConfirmationSection extends StatelessWidget {
@@ -885,7 +888,7 @@ class _ConfirmationSection extends StatelessWidget {
     final confirmations = swap.confirmationState;
     final status = swap.status;
     final handoverOpen = status == SwapStatus.accepted;
-    final fulfillmentOpen = status == SwapStatus.active;
+    final returnOpen = status == SwapStatus.active;
     final termsPending = status == SwapStatus.pending;
 
     final steps = <({String label, _StepState state})>[
@@ -903,20 +906,22 @@ class _ConfirmationSection extends StatelessWidget {
           stageOpen: handoverOpen,
         ),
       ),
-      (
-        label: 'الإنجاز — صاحب الطلب',
-        state: _stepState(
-          done: confirmations.fulfillmentBy('requester'),
-          stageOpen: fulfillmentOpen,
+      if (swap.needsReturn) ...[
+        (
+          label: 'الإرجاع — صاحب الطلب',
+          state: _stepState(
+            done: confirmations.fulfillmentBy('requester'),
+            stageOpen: returnOpen,
+          ),
         ),
-      ),
-      (
-        label: 'الإنجاز — المساعد',
-        state: _stepState(
-          done: confirmations.fulfillmentBy('helper'),
-          stageOpen: fulfillmentOpen,
+        (
+          label: 'الإرجاع — المساعد',
+          state: _stepState(
+            done: confirmations.fulfillmentBy('helper'),
+            stageOpen: returnOpen,
+          ),
         ),
-      ),
+      ],
     ];
 
     final myAlias = swap.myRole.wire;
@@ -930,9 +935,9 @@ class _ConfirmationSection extends StatelessWidget {
       );
     } else if (swap.can(SwapAction.fulfillment)) {
       cta = _StageButton(
-        key: const Key('confirm_fulfillment'),
-        label: 'تأكيد الإنجاز',
-        icon: Icons.task_alt_rounded,
+        key: const Key('confirm_return'),
+        label: 'تأكيد الإرجاع',
+        icon: Icons.assignment_return_outlined,
         onPressed: busy ? null : () => onAction(SwapAction.fulfillment),
       );
     }
@@ -940,8 +945,8 @@ class _ConfirmationSection extends StatelessWidget {
     if (cta == null) {
       if (handoverOpen && confirmations.handoverBy(myAlias)) {
         waitingForOther = 'سجّلت تأكيد التسليم. بانتظار تأكيد الطرف الآخر.';
-      } else if (fulfillmentOpen && confirmations.fulfillmentBy(myAlias)) {
-        waitingForOther = 'سجّلت تأكيد الإنجاز. بانتظار تأكيد الطرف الآخر.';
+      } else if (returnOpen && confirmations.fulfillmentBy(myAlias)) {
+        waitingForOther = 'سجّلت تأكيد الإرجاع. بانتظار تأكيد الطرف الآخر.';
       }
     }
 
@@ -953,7 +958,7 @@ class _ConfirmationSection extends StatelessWidget {
           const _TimelineHint(
             key: Key('handover_locked_hint'),
             text:
-                'تُفعّل خطوة التسليم والإنجاز تلقائياً بعد تقديم الشروط وقبولها من صاحب الطلب',
+                'تُفعّل خطوة التسليم تلقائياً بعد تقديم الشروط وقبولها من صاحب الطلب',
           ),
           const SizedBox(height: 10),
         ],
@@ -979,7 +984,9 @@ class _ConfirmationSection extends StatelessWidget {
         ],
         const SizedBox(height: 8),
         Text(
-          'التسليم يكتمل بعد إقرار الطرفين، ثم يبدأ التبادل. لا يصبح التبادل مكتملاً إلا بإقرار إنجاز ثنائي.',
+          swap.needsReturn
+              ? 'بعد تأكيد التسليم من الطرفين تبقى الإعارة مفتوحة، وتكتمل عند تأكيد الإرجاع من الطرفين.'
+              : 'يكتمل التبادل تلقائياً بمجرد تأكيد التسليم من الطرفين.',
           style: TextStyle(
             fontSize: 11.5,
             height: 1.5,
@@ -1084,7 +1091,7 @@ class _TimelineHint extends StatelessWidget {
   }
 }
 
-/// One read-only row of the handover/fulfillment timeline. Deliberately not
+/// One read-only row of the handover/return timeline. Deliberately not
 /// tappable and not radio-like: a status icon (lock / clock / check), a
 /// connector line and a label.
 class _TimelineStep extends StatelessWidget {
@@ -1253,8 +1260,8 @@ class _ActionsSection extends StatelessWidget {
         icon: Icons.done_all_rounded,
       );
     }
-    // Handover/fulfillment confirmations are the primary CTA of the
-    // 'التسليم والإنجاز' card (see _ConfirmationSection).
+    // Handover/return confirmations are the primary CTA of the
+    // 'التسليم' card (see _ConfirmationSection).
     if (swap.can(SwapAction.reopen)) {
       if (reopenAvailable) {
         addPrimary(
@@ -1303,7 +1310,7 @@ class _ActionsSection extends StatelessWidget {
     if (actions.isEmpty) {
       if (swap.can(SwapAction.handover) || swap.can(SwapAction.fulfillment)) {
         return Text(
-          'الإجراء التالي متاح في بطاقة "التسليم والإنجاز".',
+          'الإجراء التالي متاح في بطاقة "التسليم".',
           style: TextStyle(
             fontSize: 12.5,
             height: 1.5,
@@ -1667,7 +1674,7 @@ class _Section extends StatelessWidget {
 
   static const Map<String, IconData> _icons = {
     'الشروط': Icons.description_outlined,
-    'التسليم والإنجاز': Icons.handshake_outlined,
+    'التسليم': Icons.handshake_outlined,
     'الإجراءات المتاحة': Icons.touch_app_outlined,
     'مشاركة مستقلة وإذونات': Icons.privacy_tip_outlined,
     'التقييم': Icons.star_rate_rounded,

@@ -59,8 +59,8 @@ const List<_Template> _templates = [
   _Template(
     'Fulfillment reported',
     'A fulfillment statement was recorded for an exchange you participate in.',
-    'تأكيد الإنجاز',
-    'سُجّل تأكيد إنجاز في تبادل تشارك فيه.',
+    'تأكيد الإرجاع',
+    'سُجّل تأكيد إرجاع في تبادل تشارك فيه.',
   ),
   _Template(
     'Application withdrawn',

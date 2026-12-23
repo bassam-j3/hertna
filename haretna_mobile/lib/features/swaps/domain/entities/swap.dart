@@ -3,7 +3,8 @@ import 'dart:convert';
 enum SwapStatus {
   pending('PENDING', 'بانتظار قرار صاحب الطلب'),
   accepted('ACCEPTED', 'مقبول — بانتظار التسليم'),
-  active('ACTIVE', 'قيد التنفيذ'),
+  /// After both handovers only a loan stays open, until it is returned.
+  active('ACTIVE', 'تم التسليم — لم يكتمل بعد'),
   completed('COMPLETED', 'مكتمل بتحقق ثنائي'),
   cancelled('CANCELLED', 'ملغي');
 
@@ -229,11 +230,17 @@ class SwapSnapshot {
     return accepted == null || proposal.version > accepted.version;
   }
 
+  /// Only a loan has a step between the handover and completion. The server
+  /// decides; the terms cover snapshots where it is the other side's turn.
+  bool get needsReturn =>
+      (terms ?? proposedTerms)?.returnRequired == true ||
+      can(SwapAction.fulfillment);
+
   bool can(SwapAction action) => allowedActions.contains(action);
 
   /// One-sided confirmation of the current stage, phrased for the viewer:
   /// they confirmed and wait for the counterpart, or the reverse. Null when
-  /// neither or both sides confirmed, or outside the handover/fulfillment
+  /// neither or both sides confirmed, or outside the handover/return
   /// stages.
   String? get partialConfirmationLabel {
     final me = myRole.wire;
@@ -247,8 +254,8 @@ class SwapSnapshot {
     } else if (status == SwapStatus.active) {
       final mine = c.fulfillmentBy(me);
       final theirs = c.fulfillmentBy(other);
-      if (mine && !theirs) return 'أكّدتَ الإنجاز — بانتظار تأكيد الطرف الآخر';
-      if (theirs && !mine) return 'أكّد الطرف الآخر الإنجاز — بانتظار تأكيدك';
+      if (mine && !theirs) return 'أكّدتَ الإرجاع — بانتظار تأكيد الطرف الآخر';
+      if (theirs && !mine) return 'أكّد الطرف الآخر الإرجاع — بانتظار تأكيدك';
     }
     return null;
   }

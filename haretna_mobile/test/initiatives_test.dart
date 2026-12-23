@@ -185,6 +185,28 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
+    testWidgets('a resident sees every published initiative, as on the web',
+        (tester) async {
+      Map<String, dynamic> row(String id, String title, String moderation) =>
+          {..._row(id, moderation: moderation), 'title': title};
+      final adapter = JsonAdapter((_) => (
+            status: 200,
+            body: [
+              row('a', 'حملة تنظيف الحي', 'APPROVED'),
+              row('b', 'ورشة إسعافات أولية', 'APPROVED'),
+              row('c', 'معرض تبادل الكتب', 'PENDING'),
+            ],
+          ));
+      final rows = await tester.runAsync(
+        InitiativesRepositoryImpl(InitiativesRemoteDataSource(jsonDio(adapter)))
+            .getInitiatives,
+      );
+      await pumpApp(tester, FakeInitiativesRepository(rows!));
+      expect(find.text('حملة تنظيف الحي'), findsOneWidget);
+      expect(find.text('ورشة إسعافات أولية'), findsOneWidget);
+      expect(find.text('معرض تبادل الكتب'), findsNothing);
+    });
+
     testWidgets('join shows the place, leave asks first, list is refreshed',
         (tester) async {
       final repo = FakeInitiativesRepository([_item('a')]);

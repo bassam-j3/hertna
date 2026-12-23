@@ -279,7 +279,7 @@ String swapNextStep(SwapSnapshot swap) {
     return 'الخطوة التالية: أقرّ تعديل الشروط';
   }
   if (swap.can(SwapAction.handover)) return 'الخطوة التالية: أكّد التسليم';
-  if (swap.can(SwapAction.fulfillment)) return 'الخطوة التالية: أكّد الإنجاز';
+  if (swap.can(SwapAction.fulfillment)) return 'الخطوة التالية: أكّد الإرجاع';
   switch (swap.status) {
     case SwapStatus.pending:
       return 'بانتظار الطرف الآخر';
@@ -292,21 +292,25 @@ String swapNextStep(SwapSnapshot swap) {
   }
 }
 
-/// Read-only four-stage progress strip: الشروط → التسليم → التنفيذ → الإنجاز.
+/// Read-only progress strip: الشروط → التسليم → مكتمل. A loan has one more
+/// stage before the last, الإرجاع.
 ///
 /// Purely visual; deliberately uses numbered dots and a plain check so it
 /// never looks like (or is counted as) the handover timeline's status icons.
 class SwapStageProgress extends StatelessWidget {
   final SwapStatus status;
+  final bool needsReturn;
   final bool compact;
 
   const SwapStageProgress({
     super.key,
     required this.status,
+    this.needsReturn = false,
     this.compact = false,
   });
 
-  static const _labels = ['الشروط', 'التسليم', 'التنفيذ', 'الإنجاز'];
+  List<String> get _labels =>
+      ['الشروط', 'التسليم', if (needsReturn) 'الإرجاع', 'مكتمل'];
 
   int get _current {
     switch (status) {
@@ -317,7 +321,7 @@ class SwapStageProgress extends StatelessWidget {
       case SwapStatus.active:
         return 2;
       case SwapStatus.completed:
-        return 4;
+        return _labels.length;
       case SwapStatus.cancelled:
         return -1;
     }

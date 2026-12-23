@@ -153,7 +153,10 @@ class SwapCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      SwapStageProgress(status: swap.status),
+                      SwapStageProgress(
+                        status: swap.status,
+                        needsReturn: swap.needsReturn,
+                      ),
                       if (swap.caseHold ||
                           swap.hasPendingProposal ||
                           swap.status == SwapStatus.active) ...[
@@ -182,7 +185,7 @@ class SwapCard extends StatelessWidget {
                             if (swap.status == SwapStatus.active)
                               SwapPill(
                                 label:
-                                    'إنجاز: ${swap.confirmationState.fulfillment.length}/2',
+                                    'إرجاع: ${swap.confirmationState.fulfillment.length}/2',
                                 color: c.textSecondary,
                               ),
                           ],
