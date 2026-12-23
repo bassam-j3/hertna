@@ -9,7 +9,7 @@ MUST/MUST NOT below are acceptance requirements. Names of new tables, fields, ro
 ## 1. Product scope and exclusions
 
 - Controlled admission in explicitly enabled pilot neighborhoods; no unrestricted launch. Prisma/PostgreSQL through NestJS is authoritative. Supabase is a storage adapter, not a parallel domain schema.
-- Every user-created post is `REQUEST`, including temporary loans, donations, and services. Use requester/helper; borrower/lender only describe loan participants. Matching-time terms determine return obligation, not a creation-form loan/gift selector. A legacy `OFFER` database enum may remain but cannot enable creation or pilot browsing of offers.
+- Every user-created post is `REQUEST`, including temporary loans, donations, and services. Use requester/helper; borrower/lender only describe loan participants. The requester states the kind of help at creation (A46) and the terms inherit it; the terms add the return date of a loan. A legacy `OFFER` database enum may remain but cannot enable creation or pilot browsing of offers.
 - Mobile is a regular-user client: account, requests, coarse map, exchanges, grants, disputes/appeals, ratings, and real notifications. It also reads, joins, and leaves initiatives (A43). No admin, user management, initiative curation, privileged registration selector, preset login, or mock authentication.
 - Web includes the regular-user experience plus role-scoped administration and initiatives. UI availability is not backend authorization. Unsupported mobile staff actions remain absent; declaring a client type is not a security control.
 - Chat is explicitly coming soon. No fabricated conversation, presence, delivery, campaign success, locations, or reputation. Coordination uses separately consented phone information.
@@ -107,7 +107,7 @@ No automatic promotion of a runner-up. Only requester-controlled reopening after
 
 ### Terms and confirmations
 
-Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and optional free-text conditions (empty when omitted, at most 4000 characters). Loan requires a return obligation and due date; donation/service forbid loan-return fields. This matching interface is not a post-creation kind selector. Do not infer assistance kind from category, urgency, or old required dates.
+Helper proposes a versioned terms snapshot: `assistanceKind: LOAN | DONATION | SERVICE`, `returnRequired`, optional planned start, loan-only due date, and optional free-text conditions (empty when omitted, at most 4000 characters). Loan requires a return obligation and due date; donation/service forbid loan-return fields. `assistanceKind` is inherited from the request's `assistanceType` (A46): it may be omitted, and a different value is refused with 400 `ASSISTANCE_TYPE_MISMATCH`. Only a request that never stated a type (`null`, written before A46 or by an older app) takes the helper's choice, which is then required. Do not infer assistance kind from category, urgency, or old required dates.
 
 Requester accepts an exact current proposal/version. Store accepted version immutably. Helper-proposed amendments require both participants' explicit agreement to that exact changed version before replacing the current accepted version. Existing terms remain in effect until both agree; historical handover/return evidence is never rewritten. Term amendments cannot retroactively invalidate an actual handover claim or create success. Reminders use the current agreed loan due date and cancel stale reminder work when an amendment takes effect.
 
@@ -196,7 +196,7 @@ All identifiers are opaque; server timestamps are UTC. Existing `SwapItem.borrow
 | `User` | Normalized unique phone, canonical neighborhoodId, typed role/status/admission, phoneVerifiedAt, auth/identity/phone data versions; no synthetic trust/help/verified defaults |
 | `Invitation`, `PhoneChallenge`, `CredentialSetup`, `RecoveryCase` | Purpose/subject/phone/neighborhood binding, secret hashes, expires/consumed/revoked timestamps, attempts, authorizer/verification/attestation references; no plaintext credentials or default ID scans |
 | `AuthSession`, `RefreshCredential` | userId, transport/client class, family/session ID, authenticatedAt, absoluteExpiresAt, revokedAt/reason; refresh hash, generation/parent, consumedAt; unique hashes and atomic consume |
-| `Post` | REQUEST, neighborhoodId, validated content, optionally anonymous (A42), availability, version, archival time, matchedSwap reference; no caller-authoritative distance |
+| `Post` | REQUEST, neighborhoodId, nullable `assistanceType` (LOAN, DONATION or SERVICE; null = not stated, A46), validated content, optionally anonymous (A42), availability, version, archival time, matchedSwap reference; no caller-authoritative distance |
 | `SwapItem` | Required valid post link for new rows, participant IDs/aliases, snapshotted neighborhoodId and safe request context, status/version, currentAcceptedTermsId, terminal reason/time, verification provenance; no cascade loss of active history |
 | `ExchangeTerms`, `TermsAcknowledgment` | Immutable version per swap, proposer, assistanceKind, returnRequired, optional plannedStart, loan-only dueAt, conditions, agreement actors/times; one accepted current version |
 | `ExchangeConfirmation`, `ExchangeObligation`, `RequestReopening` | Actual speaker/phase/source/terms-version/time, supervised recorder/verification reference; independent return obligation/proof; explicit eligible reopening provenance |
@@ -245,10 +245,10 @@ Cookie CSRF acquisition is `GET /auth/csrf` with non-secret token bound to pre-a
 | Route | Contract |
 | --- | --- |
 | `GET /neighborhoods`, `GET /posts`, `GET /posts/:id` | Authenticated enabled-neighborhood browse; `originNeighborhoodId`, pagination/category; REQUEST and audience-safe serialization, `distanceBand`/centroid only |
-| `POST /posts`, `PATCH /posts/:id`, `POST /posts/:id/archive` | Owner; validated content; anonymous requests refuse photos, tags, and location (A42); no loan/gift selector; archive retains linked active evidence |
+| `POST /posts`, `PATCH /posts/:id`, `POST /posts/:id/archive` | Owner; validated content; anonymous requests refuse photos, tags, and location (A42); `assistanceType` stated by the requester and fixed (409 `ASSISTANCE_TYPE_LOCKED`) while an application is pending (A46); archive retains linked active evidence |
 | `POST /posts/:id/reopen` | Owner, expectedVersion and eligible cancelled selected exchange ID; explicit pre-handover reopening only |
 | `POST /swaps`, `GET /swaps/my-swaps`, `GET /swaps/:id` | Create application with `postId` and valid proposed terms; server derives parties; participant-safe snapshot with `status`, `version`, `myRole`, `terms`, `confirmationState`, `caseHold`, `allowedActions` |
-| `POST /swaps/:id/terms` | Helper immutable proposal/amendment; accepted current version remains until bilateral agreement |
+| `POST /swaps/:id/terms` | Helper immutable proposal/amendment; kind inherited from the request (A46); accepted current version remains until bilateral agreement |
 | `POST /swaps/:id/accept` | Requester accepts exact `termsVersion` and current swap/request version; atomic winner/competitor transaction |
 | `POST /swaps/:id/terms/:version/acknowledgments` | Self acknowledgment of exact amendment, no participant-ID spoofing |
 | `POST /swaps/:id/handover`, `POST /swaps/:id/fulfillment` | Self actual statement on accepted terms version; ordered bilateral progression, record-only under case hold. `fulfillment` is the return of a loan; for a donation/service it is a deprecated no-op kept for older apps (A45) |

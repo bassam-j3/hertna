@@ -11,6 +11,7 @@ import {
   Min,
   Allow,
 } from 'class-validator';
+import { AssistanceKind } from '@prisma/client';
 import {
   ANONYMOUS_CATEGORY_CODES,
   ANONYMOUS_NEED_CODES,
@@ -42,6 +43,12 @@ export class CreatePostDto {
   @IsOptional()
   @IsIn(['REQUEST'])
   type?: 'REQUEST';
+
+  // The help the requester needs (A46); the exchange terms inherit it. Both
+  // apps always send it. Older app builds omit it, which stores "not stated".
+  @IsOptional()
+  @IsIn(Object.values(AssistanceKind))
+  assistanceType?: AssistanceKind;
 
   @IsBoolean()
   @IsOptional()

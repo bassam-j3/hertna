@@ -12,6 +12,9 @@ _Avoid:_ Post, Offer. _Code alias:_ `Post` (the legacy `OFFER` value exists but 
 The neighbor who published a Request and receives help.
 _Avoid:_ borrower. _Code alias:_ `borrower`.
 
+### Assistance Type (نوع المساعدة)
+What the requester asks for: a donation (تبرع, kept), a loan (إعارة, returned) or a service (خدمة, work done). The requester chooses it; the Helper cannot change it.
+
 ### Helper (المساعد)
 A neighbor who applies to help with someone else's Request.
 _Avoid:_ lender. _Code alias:_ `lender`.
@@ -24,7 +27,7 @@ _Avoid:_ Swap. _Code alias:_ `SwapItem`.
 `PENDING` (applied) → `ACCEPTED` (requester accepted terms) → `ACTIVE` (both confirmed handover) → `COMPLETED`. A donation or service completes at the two-sided handover; a loan stays `ACTIVE` until both confirm the return. `CANCELLED` is reachable by withdrawal, decline, non-selection, cancellation before handover, or a dispute outcome.
 
 ### Terms (شروط المبادلة)
-The versioned agreement inside an Exchange: assistance kind (loan, donation, service), and for loans a due date. Acceptance always refers to one terms version.
+The versioned agreement inside an Exchange: the Assistance Type taken from the Request, and for loans a due date. Acceptance always refers to one terms version.
 
 ### Obligation (التزام)
 A loan's duty to return, tracked separately from the Exchange status; it can outlive a cancelled Exchange.

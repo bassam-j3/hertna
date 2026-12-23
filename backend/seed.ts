@@ -24,17 +24,13 @@
  * Phones are random and printed at the end: QA and staff accounts use
  * +96393XXXXXXX; the two lifecycle-demo accounts use +96399XXXXXXX.
  *
- * Neighborhoods (pilot-enabled; coarse neighborhood centroids, ~1 km precision)
- *   الميدان          دمشق  33.4975, 36.2985
- *   المزة            دمشق  33.5030, 36.2550
- *   الشعلان          دمشق  33.5165, 36.2880
- *   المالكي          دمشق  33.5225, 36.2790
- *   الحاضر - حماة    حماة  35.1385, 36.7530
- *   القصور - حماة    حماة  35.1460, 36.7590
- *   النصر - حماة     حماة  35.1230, 36.7350
- *   حي غير مفعّل في التجربة  DISABLED (exclusion demo; nothing listed)
- * Distance bands: same neighborhood -> نفس الحي; another neighborhood in the
- * same city (< 10 km) -> قريب; Damascus <-> Hama (~180 km) -> بعيد.
+ * Neighborhoods: the four-city reference list (دمشق، حمص، حلب، حماة) in
+ * src/neighborhoods/reference-neighborhoods.ts, all enabled, plus one DISABLED
+ * row (exclusion demo; nothing listed). Requests use seven of them, in دمشق
+ * and حماة. To add the list to a database already in use, without a reset, run
+ * scripts/sync-neighborhoods.ts instead of this seed.
+ * Distance bands: same neighborhood -> نفس الحي; another neighborhood within
+ * 10 km -> قريب; another city -> بعيد.
  *
  * Accounts (all ADMITTED through invitation -> phone challenge -> setup)
  *   super_admin  مدير النظام الأول      الميدان  (suggested RETENTION_ACTOR_ID)
@@ -44,8 +40,8 @@
  *   user         أم سامر               الميدان       QA
  *   user         سامي                  المزة         QA
  *   user         ليلى                  الشعلان       QA
- *   user         رنا                   الحاضر - حماة  QA
- *   user         نور                   القصور - حماة  QA
+ *   user         رنا                   الحاضر (حماة)  QA
+ *   user         نور                   القصور (حماة)  QA
  *   user         تجريبي — وليد         الميدان       lifecycle demo only
  *   user         تجريبي — هالة         الميدان       lifecycle demo only
  *
@@ -54,10 +50,10 @@
  * is one they created.
  *
  * OPEN requests (12; newest first in the feed)
- *   نور       بطانيات للشتاء                 ملابس            النصر - حماة
- *   نور       حليب أطفال       (anonymous)   طعام             القصور - حماة
- *   رنا       طاولة دراسة صغيرة              أثاث             الحاضر - حماة
- *   رنا       معطف شتوي لطفل   (urgent)      ملابس            الحاضر - حماة
+ *   نور       بطانيات للشتاء                 ملابس            النصر (حماة)
+ *   نور       حليب أطفال       (anonymous)   طعام             القصور (حماة)
+ *   رنا       طاولة دراسة صغيرة              أثاث             الحاضر (حماة)
+ *   رنا       معطف شتوي لطفل   (urgent)      ملابس            الحاضر (حماة)
  *   ليلى      نقل كرسي لوالدتي               نقل              المالكي
  *   ليلى      جهاز قياس ضغط لأسبوع (urgent)  طبي              الشعلان
  *   سامي      توصيل أغراض من السوق           نقل              المزة
@@ -85,7 +81,8 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type AssistanceKind } from '@prisma/client';
+import { syncReferenceNeighborhoods } from './src/neighborhoods/reference-neighborhoods';
 
 type Role = 'super_admin' | 'committee' | 'user';
 interface Actor {
@@ -135,62 +132,35 @@ async function main() {
     });
     if (pilotUsers > 0) refuse('DEMO_SEED_REQUIRES_EMPTY_PILOT_USERS');
 
-    // --- neighborhoods: seven pilot-enabled across Damascus and Hama (so the
-    // dropdown, the map and all three distance bands have something to show),
-    // one NOT enabled (exclusion demo). Centroids are coarse neighborhood
-    // estimates (~1 km), never personal coordinates.
-    const hood = (
-      city: string,
-      name: string,
-      slug: string,
-      lat: number,
-      lng: number,
-      pilotEnabled = true,
-    ) =>
-      prisma.neighborhood.create({
-        data: {
-          city,
-          name,
-          slug: `${slug}-demo-${randomUUID().slice(0, 8)}`,
-          pilotEnabled,
-          centroidLat: lat,
-          centroidLng: lng,
-        },
-      });
-    const home = await hood('دمشق', 'الميدان', 'midan', 33.4975, 36.2985);
-    const mazzeh = await hood('دمشق', 'المزة', 'mazzeh', 33.503, 36.255);
-    const shaalan = await hood('دمشق', 'الشعلان', 'shaalan', 33.5165, 36.288);
-    const malki = await hood('دمشق', 'المالكي', 'malki', 33.5225, 36.279);
-    const hader = await hood(
-      'حماة',
-      'الحاضر - حماة',
-      'hama-hader',
-      35.1385,
-      36.753,
-    );
-    const qusour = await hood(
-      'حماة',
-      'القصور - حماة',
-      'hama-qusour',
-      35.146,
-      36.759,
-    );
-    const nasr = await hood(
-      'حماة',
-      'النصر - حماة',
-      'hama-nasr',
-      35.123,
-      36.735,
-    );
-    await hood(
-      'دمشق',
-      'حي غير مفعّل في التجربة',
-      'disabled',
-      33.52,
-      36.31,
-      false,
-    );
-    const enabledHoods = [home, mazzeh, shaalan, malki, hader, qusour, nasr];
+    // --- neighborhoods: the four-city reference list (enabled) and one NOT
+    // enabled (exclusion demo). Coarse public centres, never personal ones.
+    await syncReferenceNeighborhoods(prisma);
+    await prisma.neighborhood.upsert({
+      where: { city_slug: { city: 'دمشق', slug: 'disabled-demo' } },
+      update: {},
+      create: {
+        city: 'دمشق',
+        name: 'حي غير مفعّل في التجربة',
+        slug: 'disabled-demo',
+        pilotEnabled: false,
+        centroidLat: 33.52,
+        centroidLng: 36.31,
+      },
+    });
+    const enabledHoods = await prisma.neighborhood.findMany({
+      where: { pilotEnabled: true, archivedAt: null },
+      orderBy: [{ city: 'asc' }, { name: 'asc' }],
+    });
+    const hood = (slug: string) =>
+      enabledHoods.find((row) => row.slug === slug) ??
+      refuse('DEMO_SEED_NEIGHBORHOOD_MISSING');
+    const home = hood('midan');
+    const mazzeh = hood('mazzeh');
+    const shaalan = hood('shaalan');
+    const malki = hood('malki');
+    const hader = hood('hama-hader');
+    const qusour = hood('hama-qusour');
+    const nasr = hood('hama-nasr');
 
     // --- accounts are created UNADMITTED, then admitted through the truthful
     // invitation -> phone challenge -> credential setup chain authorized by a
@@ -423,6 +393,7 @@ async function main() {
         title: string,
         description: string,
         category: (typeof CATEGORY)[keyof typeof CATEGORY],
+        assistanceType: AssistanceKind,
         options: { urgent?: boolean; hood?: Actor['hood'] } = {},
       ) =>
         String(
@@ -431,6 +402,7 @@ async function main() {
               title,
               description,
               category,
+              assistanceType,
               urgent: options.urgent ?? false,
               neighborhoodId: (options.hood ?? owner.hood).id,
             })
@@ -439,6 +411,7 @@ async function main() {
       const anonymousFood = (owner: Actor, quantity: number) =>
         call(owner, 'POST', '/posts', {
           isAnonymous: true,
+          assistanceType: 'DONATION',
           anonymousCategoryCode: 'FOOD',
           anonymousNeedCode: 'ITEM',
           anonymousQuantity: quantity,
@@ -489,12 +462,14 @@ async function main() {
         'سلم خشبي لمدة يومين',
         'أحتاج سلماً لتركيب ستارة في الصالون.',
         CATEGORY.tools,
+        'LOAN',
       );
       await request(
         abuKhaled,
         'مثقب كهربائي لتعليق رفوف',
         'لساعة واحدة فقط، وأعيده في نفس اليوم.',
         CATEGORY.tools,
+        'LOAN',
       );
       await anonymousFood(umSamer, 2);
       await request(
@@ -502,24 +477,28 @@ async function main() {
         'رف كتب صغير',
         'لترتيب كتب المدرسة في غرفة الأولاد.',
         CATEGORY.furniture,
+        'DONATION',
       );
       await request(
         sami,
         'مكواة ملابس ليوم واحد',
         'تعطلت المكواة قبل مناسبة عائلية.',
         CATEGORY.household,
+        'LOAN',
       );
       await request(
         sami,
         'توصيل أغراض من السوق',
         'أكياس خضار من سوق الشيخ سعد إلى البيت.',
         CATEGORY.transport,
+        'SERVICE',
       );
       await request(
         layla,
         'جهاز قياس ضغط لأسبوع',
         'لمتابعة ضغط والدتي بعد زيارة الطبيب.',
         CATEGORY.medical,
+        'LOAN',
         { urgent: true },
       );
       await request(
@@ -527,6 +506,7 @@ async function main() {
         'نقل كرسي لوالدتي',
         'كرسي مريح من بيتي إلى بيت والدتي في المالكي، مسافة قصيرة.',
         CATEGORY.transport,
+        'SERVICE',
         { hood: malki },
       );
       await request(
@@ -534,6 +514,7 @@ async function main() {
         'معطف شتوي لطفل',
         'مقاس ست سنوات، لطفل في الحي، البرد اشتد هذا الأسبوع.',
         CATEGORY.clothing,
+        'DONATION',
         { urgent: true },
       );
       await request(
@@ -541,10 +522,12 @@ async function main() {
         'طاولة دراسة صغيرة',
         'لطالبة في المرحلة الإعدادية، أي حالة مقبولة.',
         CATEGORY.furniture,
+        'DONATION',
       );
       // The app's current anonymous form: free text, author withheld (A42).
       await call(nour, 'POST', '/posts', {
         isAnonymous: true,
+        assistanceType: 'DONATION',
         title: 'حليب أطفال',
         description: 'لرضيع عمره ستة أشهر، علبة واحدة تكفي.',
         category: 'طعام',
@@ -555,6 +538,7 @@ async function main() {
         'بطانيات للشتاء',
         'لعائلة وصلت حديثاً إلى حي النصر القريب.',
         CATEGORY.clothing,
+        'DONATION',
         { hood: nasr },
       );
 
@@ -569,6 +553,7 @@ async function main() {
           'مساعدة في نقل خزانة',
           'الطابق الثالث بدون مصعد.',
           CATEGORY.furniture,
+          'SERVICE',
         ),
         {
           assistanceKind: 'SERVICE',
@@ -588,6 +573,7 @@ async function main() {
           'غسالة صغيرة مستعملة',
           'بحالة جيدة.',
           CATEGORY.household,
+          'DONATION',
         ),
         donation,
       );
@@ -752,7 +738,9 @@ async function main() {
         const count = openPosts.filter(
           (post) => post.neighborhoodId === place.id,
         ).length;
-        process.stdout.write(`  ${place.name}: ${count}\n`);
+        if (count > 0) {
+          process.stdout.write(`  ${place.city} — ${place.name}: ${count}\n`);
+        }
       }
       process.stdout.write('\nUnread notifications:\n');
       for (const actor of actors) {

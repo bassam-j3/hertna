@@ -638,6 +638,8 @@ model Post {
   description           String               @db.Text
   category              String
   type                  PostType             @default(REQUEST)
+  /// The help the requester asked for (A46). Null: the author never chose one.
+  assistanceType        AssistanceKind?
   urgent                Boolean              @default(false)
   distanceKm            Float?
   location              String

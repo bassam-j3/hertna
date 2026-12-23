@@ -67,6 +67,7 @@ const PARTICIPANT_SNAPSHOT_INCLUDE = {
     select: {
       ...PARTICIPANT_POST_CONTENT_SELECT,
       availability: true,
+      assistanceType: true,
       matchedSwapId: true,
     },
   },
@@ -298,6 +299,8 @@ export class SwapsService {
       // request-ID free (W10 reopen no longer needs a title lookup).
       ...(role === 'requester' ? { postId: swap.postId } : {}),
       title: participantRequestTitle(swap.post),
+      // The type the requester chose; the helper's terms inherit it (A46).
+      assistanceType: swap.post?.assistanceType ?? null,
       status: swap.status,
       version: swap.version,
       myRole: role,
@@ -317,6 +320,29 @@ export class SwapsService {
       termsHistory,
       createdAt: swap.createdAt,
       updatedAt: swap.updatedAt,
+    };
+  }
+
+  /**
+   * The requester chose the kind of help (A46): terms inherit it and naming
+   * another one is refused. Only a request that never stated a type (written
+   * by an older app) still takes the kind from the helper.
+   */
+  private inheritAssistanceType(
+    body: Record<string, unknown>,
+    requested: AssistanceKind | null,
+  ): Record<string, unknown> {
+    if (!requested) return body;
+    const { assistanceKind: named, returnRequired } = body ?? {};
+    if (named !== undefined && named !== null && named !== requested) {
+      throw new BadRequestException(
+        withDetail('SWAP_RESOURCE_UNAVAILABLE', 'ASSISTANCE_TYPE_MISMATCH'),
+      );
+    }
+    return {
+      ...body,
+      assistanceKind: requested,
+      returnRequired: returnRequired ?? requested === AssistanceKind.LOAN,
     };
   }
 
@@ -536,7 +562,15 @@ export class SwapsService {
       ) {
         throw new ConflictException('SWAP_RESOURCE_UNAVAILABLE');
       }
-      const termsInput = this.validateTermsInput(body);
+      const request = swap.postId
+        ? await tx.post.findUnique({
+            where: { id: swap.postId },
+            select: { assistanceType: true },
+          })
+        : null;
+      const termsInput = this.validateTermsInput(
+        this.inheritAssistanceType(body, request?.assistanceType ?? null),
+      );
       const last = await tx.exchangeTerms.findFirst({
         where: { swapId },
         orderBy: { version: 'desc' },

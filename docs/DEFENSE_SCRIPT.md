@@ -28,10 +28,10 @@ QA/defense deployment with demo-seed data. Terminology comes from
 
 ## 1:30-5:00 — Exchange happy path (3.5 min)
 
-1. **A** (web) creates a request, e.g. "أحتاج سلّماً ليومين". Point out that there is no loan/gift selector at creation.
+1. **A** (web) creates a request, e.g. "أحتاج سلّماً ليومين". A picks "إعارة" under "نوع المساعدة المطلوبة": the requester decides the kind of help, not the helper.
 2. **B** opens the feed. Point at the **distance band** ("نفس الحي" / "قريب"): it is computed
    between neighborhood centroids, never from GPS.
-3. **B** applies and proposes terms: `LOAN` with a due date. Terms are versioned.
+3. **B** applies and proposes terms: the type is locked to إعارة, so B only sets the due date. Terms are versioned.
 4. **A** accepts that exact terms version. The request becomes `MATCHED` and leaves every Home
    feed (A never saw their own request there; it lives under "طلباتي"); any other pending applicants are closed as `NOT_SELECTED` in the same transaction.
 5. Handover: **A** confirms, then **B** confirms, and the loan becomes `ACTIVE`. Mention that one claim alone

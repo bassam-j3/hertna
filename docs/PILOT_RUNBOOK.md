@@ -168,14 +168,15 @@ No password exists in the repository, CI or the deployment descriptors.
 ### 2.2 Demo seed (QA/defense data, laptop only)
 
 The QA/defense environment is populated by the W14 Arabic demo seed. It
-creates seven pilot-enabled neighborhoods with coarse centroids — Damascus:
-الميدان، المزة، الشعلان، المالكي; Hama: الحاضر، القصور، النصر — plus one
-disabled neighborhood (exclusion demo), two super_admins, one committee member
+creates the 116 reference neighborhoods of Damascus, Homs, Aleppo and Hama
+(`backend/src/neighborhoods/reference-neighborhoods.ts`, coarse centers) plus
+one disabled neighborhood (exclusion demo), two super_admins, one committee member
 assigned to الميدان, six clean QA users (أبو خالد and أم سامر in الميدان، سامي
 in المزة، ليلى in الشعلان، رنا in الحاضر، نور in القصور), 12 OPEN requests
-spread over all seven neighborhoods (six categories, two urgent, two
+in seven neighborhoods — الميدان، المزة، الشعلان، المالكي in Damascus and
+الحاضر، القصور، النصر in Hama (six categories, two urgent, two
 anonymous), and two approved and one pending initiative. The header comment
-of `backend/seed.ts` lists every account, request and centroid and what QA
+of `backend/seed.ts` lists every account and request and what QA
 should see.
 
 - The QA accounts start with **zero** exchanges, disputes, ratings and
@@ -183,8 +184,8 @@ should see.
   one they created. The seed checks this and fails otherwise.
 - Each user's Home feed (`GET /posts`) is every OPEN request except their own
   (10 of 12 for each QA user); own requests are under `GET /posts?scope=mine`.
-  Bands: same neighborhood "نفس الحي", same city "قريب", Damascus ↔ Hama
-  "بعيد". The seed prints the feeds of أبو خالد and رنا and the per-neighborhood
+  Bands: same neighborhood "نفس الحي", another within 10 km "قريب", farther
+  or in another city "بعيد". The seed prints the feeds of أبو خالد and رنا and the per-neighborhood
   counts.
 - Lifecycle fixtures for the defense demo (a completed exchange rated 5/5 both
   ways, and a dispute with a committee decision and an appeal) exist only
@@ -225,6 +226,27 @@ should see.
   a rerun: reset the staging database (§2.3) and run again.
 - Unset `PILOT_DEMO_SEED` afterwards. Never delete users by hand: the W02
   triggers forbid deleting PILOT rows.
+
+#### Adding the neighborhoods to a database already in use
+
+This does **not** need a reset. After the deploy, from `backend/` on the
+operator laptop:
+
+```bash
+DATABASE_URL='<Neon direct connection string>' npx ts-node scripts/sync-neighborhoods.ts
+```
+
+PowerShell (one line):
+
+```powershell
+$env:DATABASE_URL='<Neon direct connection string>'; npx ts-node scripts/sync-neighborhoods.ts; Remove-Item Env:DATABASE_URL
+```
+
+It adds the missing reference neighborhoods, enabled, and corrects the name and
+center of those already there (including the first demo seed's). It touches no
+account, request or exchange, deletes nothing, keeps a neighborhood you
+disabled disabled, and prints `NEIGHBORHOODS_SYNCED created=… updated=…
+unchanged=…`. Repeating it is safe.
 
 ### 2.3 Staging reset and reseed (Neon)
 

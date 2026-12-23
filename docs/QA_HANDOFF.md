@@ -16,7 +16,7 @@ Normative behaviour is in [PILOT_SPEC.md](PILOT_SPEC.md).
 | API base | `<origin>/api` |
 | Health check | `GET <origin>/api/health` |
 | Hosting | One Render web service (free tier, single instance), Neon PostgreSQL, Cloudflare R2 (private buckets, read only through the API). See [ADR-0002](adr/0002-single-origin-render-service.md) and [ADR-0003](adr/0003-private-r2-through-api-fail-closed.md). |
-| Data | Demo data from the W14 Arabic demo seed: seven pilot neighborhoods in Damascus (الميدان، المزة، الشعلان، المالكي) and Hama (الحاضر، القصور، النصر) plus one disabled one, 12 `OPEN` requests spread across them, and two approved initiatives (visible to residents) and one pending (staff only). The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
+| Data | Demo data from the W14 Arabic demo seed: 116 neighborhoods in Damascus, Homs, Aleppo and Hama plus one disabled one, 12 `OPEN` requests in seven of them (الميدان، المزة، الشعلان، المالكي in Damascus; الحاضر، القصور، النصر in Hama), and two approved initiatives (visible to residents) and one pending (staff only). The six QA user accounts start with **no** exchanges, disputes, ratings or notifications: every exchange you see is one you created. A completed/rated exchange and a dispute with a decision and an appeal exist only between the two lifecycle-demo accounts "تجريبي — وليد" / "تجريبي — هالة" (phones `+96399…`). |
 
 Real resident admission is **CLOSED**. Use only the demo accounts, and never
 enter real personal data.
@@ -55,13 +55,13 @@ Two super_admins exist on purpose: appeals and initiative approval need a
 
 | Feature | Web | Mobile | Notes |
 | --- | --- | --- | --- |
-| Login / logout / session list | yes | yes | Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
+| Login / logout / session list | yes | yes | Web logout: header button on every page, and "حسابي". Web uses cookies + CSRF; mobile uses bearer tokens in secure storage |
 | Invitation activation, account recovery | yes | yes | Supervised: a staff member issues the challenge |
-| Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another neighborhood in the same city = "قريب", Damascus ↔ Hama = "بعيد" |
+| Browse requests with distance band | yes | yes | Bands are computed between neighborhood centroids; pick an origin neighborhood or the band shows "unknown". Same neighborhood = "نفس الحي", another within 10 km = "قريب", farther or in another city = "بعيد". The neighborhood list is grouped by city, with a search box |
 | Map | yes | yes | Neighborhood centroids only, never people's locations. The web map is drawn without street tiles because the page CSP allows no external image host |
-| Create / edit / archive own request | yes | yes | Edits allowed only while `OPEN` |
+| Create / edit / archive own request | yes | yes | The requester must pick the type: تبرع / إعارة / خدمة (A46). Edits allowed only while `OPEN` |
 | Anonymous request | yes | yes | Same form as a named request, without a photo (A42) |
-| Apply as Helper, propose terms (loan/donation/service) | yes | yes | |
+| Apply as Helper, propose terms | yes | yes | The type comes from the request and is read-only; a return date is asked only for a loan |
 | Accept terms, handover x2, return x2 (loans only) | yes | yes | Each participant confirms for themselves. A donation or service completes at the second handover confirmation (A45) |
 | Consent disclosure (identity / phone / meeting point) | yes | yes | Separate, one-directional, revocable |
 | Rating after completion | yes | yes | Only after `COMPLETED` |

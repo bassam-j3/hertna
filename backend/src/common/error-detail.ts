@@ -7,6 +7,9 @@ export const ERROR_DETAILS = [
   'DESCRIPTION_INVALID',
   'NEIGHBORHOOD_INVALID',
   'ANONYMOUS_MEDIA_NOT_ALLOWED',
+  'ASSISTANCE_TYPE_INVALID',
+  'ASSISTANCE_TYPE_LOCKED',
+  'ASSISTANCE_TYPE_MISMATCH',
   'PHOTO_TYPE_UNSUPPORTED',
   'PHOTO_TOO_LARGE',
   'APPLICATION_ALREADY_ACTIVE',
@@ -29,6 +32,7 @@ const DETAIL_BY_FIELD = new Map<string, ErrorDetail>([
   ['category', 'CATEGORY_REQUIRED'],
   ['description', 'DESCRIPTION_INVALID'],
   ['neighborhoodId', 'NEIGHBORHOOD_INVALID'],
+  ['assistanceType', 'ASSISTANCE_TYPE_INVALID'],
 ]);
 
 /** Exception body carrying a safe code plus a safe detail. */

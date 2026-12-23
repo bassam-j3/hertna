@@ -27,7 +27,7 @@ backend/src/
 ├── http-exception.filter.ts# تحويل الأخطاء إلى رموز آمنة دون تسريب تفاصيل داخلية
 ├── auth/                   # الدخول، الجلسات، تدوير رموز التحديث، الكوكيز وحماية CSRF، الدعوات والاسترداد
 ├── users/                  # الملف الشخصي للمستخدم نفسه والصورة الرمزية
-├── neighborhoods/          # الأحياء المفعّلة ومراكزها، وحساب نطاق المسافة (distance-band.ts)
+├── neighborhoods/          # الأحياء المفعّلة ومراكزها، وحساب نطاق المسافة (distance-band.ts)، وقائمة أحياء المدن الأربع (reference-neighborhoods.ts)
 ├── posts/                  # الطلبات: إنشاء، تصفح، تعديل، أرشفة، إعادة فتح
 ├── swaps/                  # المبادلات: التقدّم، الشروط، القبول، التسليم وإرجاع الإعارة، الموافقات على الإفصاح (consents.service.ts)
 ├── disputes/               # النزاعات والقرارات والاستئناف وأدلة القضايا (disputes-admin.controller.ts للمراجعين)
@@ -49,6 +49,7 @@ backend/src/
 ملفات أخرى مهمة:
 
 - `backend/prisma/schema.prisma` وهو المرجع الوحيد لبنية قاعدة البيانات. أما `backend/prisma/migrations/` ففيها تسع ترحيلات من W02، ويضيف W14 ترحيلاً عاشراً إضافياً (`w14_s3_provider`).
+- `backend/scripts/sync-neighborhoods.ts`: إضافة أحياء دمشق وحمص وحلب وحماة إلى قاعدة بيانات مستخدمة دون المساس ببقية البيانات.
 - `backend/scripts/pilot-bootstrap-super-admin.ts`: إنشاء أول مدير نظام بشكل مضبوط، وكلمة المرور تُقرأ من ملف لا من سطر الأوامر.
 - `backend/test/`: مجموعة اختبارات E2E تعمل على قاعدة PostgreSQL حقيقية داخل حاوية Docker خاصة بكل تشغيل (`run-owned.cjs`)، وتشمل `security-redteam.e2e-spec.ts` (اختبارات OWASP API في W13).
 

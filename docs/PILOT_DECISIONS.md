@@ -36,7 +36,7 @@ Multiple pending helper applications are permitted, but only one helper may be a
 
 ### A6 — Matching-time loan terms
 
-Decouple assistance terms from request creation. Requester and helper agree and store the return obligation and loan-only due date during matching. Do not reintroduce loan/gift kind selectors in the mobile creation form. A22 settles helper proposals, exact-version acceptance, and bilateral amendments.
+Decouple assistance terms from request creation. Requester and helper agree and store the return obligation and loan-only due date during matching. Do not reintroduce loan/gift kind selectors in the mobile creation form (superseded by A46: the requester now states the kind of help at creation; the due date is still agreed in the terms). A22 settles helper proposals, exact-version acceptance, and bilateral amendments.
 
 ### A7 — Bilateral handover and fulfillment
 
@@ -212,10 +212,23 @@ A loan keeps one more step, the return, because the handover starts a loan rathe
 
 While a case holds an exchange, handover statements are recorded only; if the case ends in RESUME, a handover confirmed by both sides then takes effect. Exchanges that were waiting for the removed step are finished by a background job. Older apps that still send it get a success answer without effect.
 
+### A46 — The requester chooses the kind of help (2026-12-23)
+
+Requested by the product owner on 2026-12-23. Supersedes the "no kind selector at creation" rule of A6. The requester knows whether they need something to keep, to borrow, or done for them, so the creation form (named and anonymous) asks for **نوع المساعدة المطلوبة**: `DONATION` (تبرع), `LOAN` (إعارة) or `SERVICE` (خدمة). Neither app preselects one. The post is still a `REQUEST`; there are still no offers.
+
+- The request carries `assistanceType`; feeds, details and the exchange show it.
+- The helper's terms inherit it and cannot change it: a different kind is refused with `ASSISTANCE_TYPE_MISMATCH`. The helper still proposes the return date (loans only), start and conditions, and A22 versioning is unchanged.
+- The requester may correct the type while the request is `OPEN` and no application is pending; otherwise the change is refused with `ASSISTANCE_TYPE_LOCKED`, because helpers applied to what they read.
+- Requests written before this change, or by an older app, have no stated type (`null`). It is not guessed. For those only, the helper still picks the kind in the terms, as before.
+
+### A47 — Reference neighborhoods of four governorates (2026-12-23)
+
+Requested by the product owner on 2026-12-23. The pilot list covers Damascus (with adjoining towns such as جرمانا and صحنايا), Homs, Aleppo and Hama, in `backend/src/neighborhoods/reference-neighborhoods.ts`. Centers are coarse public ones from OpenStreetMap (© OpenStreetMap contributors, ODbL), rounded to about 100 m; the four rows marked `estimated` (مشروع دمر، الحمرا في حمص، الشهباء في حلب، الكرامة في حماة) are not mapped there by name and were placed by hand. `scripts/sync-neighborhoods.ts` adds the list to a database in use without touching any other data. A12 and A32 are unchanged: distances stay centroid bands, with no GPS.
+
 ## Previously confirmed scope
 
 - Mobile is a regular end-user client. Administration, user management, and community initiatives are web-only.
-- Mobile post creation is REQUEST-only, with no OFFER or loan/gift kind selectors in `post_type_selector.dart` or `create_post_bottom_sheet.dart`.
+- Mobile post creation is REQUEST-only, with no OFFER. (Its former "no loan/gift kind selectors" rule is superseded by A46.)
 - Prisma/NestJS is the authoritative backend; retaining the legacy database OFFER enum does not permit user-created offers.
 - Initiative lowercase presentation statuses intentionally differ from uppercase exchange statuses. The initiative API currently uses uppercase enum values; clients require explicit mapping, not a shared enum or a silent fallback to completed.
 

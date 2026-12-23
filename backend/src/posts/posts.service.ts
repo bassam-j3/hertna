@@ -10,6 +10,7 @@ import { UpdatePostDto } from './dto/update-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClockService } from '../common/clock.service';
 import {
+  AssistanceKind,
   PostType,
   Prisma,
   SwapStatus,
@@ -95,6 +96,7 @@ interface MutablePost {
   userId: string | null;
   recordContract: 'PILOT' | 'QUARANTINED';
   availability: RequestAvailability | null;
+  assistanceType?: AssistanceKind | null;
 }
 
 function prismaCode(error: unknown): unknown {
@@ -292,6 +294,7 @@ export class PostsService {
         legacyFrozen: true,
         availability: true,
         type: true,
+        assistanceType: true,
         isAnonymous: true,
         urgent: true,
         title: true,
@@ -463,6 +466,7 @@ export class PostsService {
         category,
         location: '',
         type: PostType.REQUEST,
+        assistanceType: dto.assistanceType ?? null,
         urgent: dto.urgent ?? false,
         image: null,
         tags: [],
@@ -517,6 +521,7 @@ export class PostsService {
         location: '',
         category: categoryCode,
         type: PostType.REQUEST,
+        assistanceType: dto.assistanceType ?? null,
         urgent: dto.urgent ?? false,
         image: null,
         tags: [],
@@ -558,6 +563,7 @@ export class PostsService {
         description: dto.description || '',
         category,
         type: PostType.REQUEST,
+        assistanceType: dto.assistanceType ?? null,
         urgent: dto.urgent ?? false,
         location: dto.location || '',
         image: dto.image ?? null,
@@ -621,6 +627,7 @@ export class PostsService {
         data.neighborhood = { connect: { id: neighborhoodId } };
       }
     }
+    this.applyAssistanceType(data, dto);
     if (Object.keys(data).length === 0) {
       throw new BadRequestException();
     }
@@ -665,6 +672,8 @@ export class PostsService {
         data.neighborhood = { connect: { id: neighborhoodId } };
       }
     }
+
+    this.applyAssistanceType(data, dto);
 
     // A41: once any helper has applied, the anonymous request is tied to an
     // exchange; publishing its author would disclose the requester to that
@@ -730,6 +739,7 @@ export class PostsService {
         data.neighborhood = { connect: { id: neighborhoodId } };
       }
     }
+    this.applyAssistanceType(data, dto);
     if (Object.keys(data).length === 0) {
       throw new BadRequestException();
     }
@@ -785,6 +795,19 @@ export class PostsService {
     });
   }
 
+  private applyAssistanceType(
+    data: Prisma.PostUpdateInput,
+    dto: UpdatePostDto,
+  ): void {
+    if (dto.assistanceType === undefined) return;
+    if (dto.assistanceType === null) {
+      throw new BadRequestException(
+        withDetail('REQUEST_INVALID', 'ASSISTANCE_TYPE_INVALID'),
+      );
+    }
+    data.assistanceType = dto.assistanceType;
+  }
+
   /** Row-level guard so a concurrent accept cannot be overwritten. */
   private mutableGuard(post: MutablePost): {
     recordContract: 'PILOT' | 'QUARANTINED';
@@ -803,8 +826,30 @@ export class PostsService {
   private async persistOwnerUpdate(
     existing: MutablePost,
     data: Prisma.PostUpdateInput,
-    db: Prisma.TransactionClient = this.prisma,
-  ) {
+    tx?: Prisma.TransactionClient,
+  ): Promise<Record<string, unknown>> {
+    if (
+      !tx &&
+      data.assistanceType !== undefined &&
+      data.assistanceType !== existing.assistanceType
+    ) {
+      // A46: proposed terms carry the request's type, so it cannot change
+      // under a waiting helper. The parent lock serializes this with a new
+      // application or proposal.
+      return this.prisma.$transaction(async (locked) => {
+        await locked.$queryRaw`SELECT id FROM posts WHERE id = ${existing.id} FOR UPDATE`;
+        const pending = await locked.swapItem.count({
+          where: { postId: existing.id, status: SwapStatus.PENDING },
+        });
+        if (pending > 0) {
+          throw new ConflictException(
+            withDetail('POST_RESOURCE_UNAVAILABLE', 'ASSISTANCE_TYPE_LOCKED'),
+          );
+        }
+        return this.persistOwnerUpdate(existing, data, locked);
+      });
+    }
+    const db = tx ?? this.prisma;
     try {
       const versioned: Prisma.PostUpdateInput =
         existing.recordContract === 'PILOT'
